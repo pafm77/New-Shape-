@@ -647,7 +647,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   );
 
   return (
-    <div className="min-h-screen bg-[#121214] text-[#F4F4F5] pb-20 lg:pb-0 lg:flex">
+    <div className="min-h-screen bg-[#121214] text-[#F4F4F5] pb-24 lg:pb-0 lg:flex">
       {/* Desktop Sidebar — Idêntica ao Painel PT */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-[#323238] bg-[#18181B] p-4">
         <div className="mb-6">
@@ -1411,25 +1411,40 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       </div>
 
       {/* Mobile Bottom Nav — Idêntica ao Painel PT */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#323238] bg-[#18181B]/95 backdrop-blur-md lg:hidden">
-        {navItems.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold ${
-              tab === item.id ? 'text-[#FACC15]' : 'text-[#A1A1AA]'
-            }`}
-          >
-            {item.icon}
-            <span>{item.mobileLabel}</span>
-            {item.badge !== undefined && item.badge > 0 && (
-              <span className="absolute right-2 top-1 rounded-full bg-[#EAB308] px-1.5 text-[9px] font-extrabold text-[#121214]">
-                {item.badge}
-              </span>
-            )}
-          </button>
-        ))}
+      <nav
+        aria-label="Navegação do aluno"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#323238] bg-[#18181B]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
+      >
+        <div className="mx-auto grid w-full max-w-md grid-cols-5 items-center px-2 py-1.5">
+          {navItems.map((item) => {
+            const isActive = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-center text-[10px] font-bold transition-colors ${
+                  isActive ? 'text-[#FACC15]' : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
+                }`}
+              >
+                <span
+                  className={`relative inline-flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+                    isActive ? 'bg-[#3D3314]' : 'bg-transparent'
+                  }`}
+                >
+                  {item.icon}
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="absolute -right-1 -top-1 flex min-w-[16px] items-center justify-center rounded-full bg-[#EAB308] px-1 text-[9px] font-extrabold leading-4 text-[#121214] shadow-sm">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                </span>
+                <span className="w-full truncate leading-none">{item.mobileLabel}</span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {/* Student Definições Modal */}

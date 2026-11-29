@@ -29,11 +29,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.MakeupCreditCalculator
@@ -188,35 +191,62 @@ fun StudentMainScaffold(
             },
             bottomBar = {
                 if (!isWide) {
-                    NavigationBar(containerColor = CharcoalSurface, tonalElevation = 4.dp) {
-                        navItems.forEachIndexed { idx, (label, icon, tag) ->
-                            val badgeCount = if (idx == 4) unreadChatCount else 0
-                            NavigationBarItem(
-                                selected = selectedTab == idx,
-                                onClick = { selectedTab = idx },
-                                modifier = Modifier.testTag(tag),
-                                icon = {
-                                    BadgedBox(
-                                        badge = {
-                                            if (badgeCount > 0) {
-                                                Badge(containerColor = DangerRed, contentColor = TextPrimaryDark) {
-                                                    Text(badgeCount.toString())
+                    Surface(
+                        color = CharcoalSurface,
+                        tonalElevation = 4.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.navigationBars),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            NavigationBar(
+                                modifier = Modifier.widthIn(max = 520.dp),
+                                containerColor = Color.Transparent,
+                                tonalElevation = 0.dp,
+                                windowInsets = WindowInsets(0, 0, 0, 0)
+                            ) {
+                                navItems.forEachIndexed { idx, (label, icon, tag) ->
+                                    val badgeCount = if (idx == 4) unreadChatCount else 0
+                                    NavigationBarItem(
+                                        selected = selectedTab == idx,
+                                        onClick = { selectedTab = idx },
+                                        modifier = Modifier.testTag(tag),
+                                        icon = {
+                                            BadgedBox(
+                                                badge = {
+                                                    if (badgeCount > 0) {
+                                                        Badge(containerColor = DangerRed, contentColor = TextPrimaryDark) {
+                                                            Text(badgeCount.toString())
+                                                        }
+                                                    }
                                                 }
+                                            ) {
+                                                Icon(icon, contentDescription = label)
                                             }
-                                        }
-                                    ) {
-                                        Icon(icon, contentDescription = label)
-                                    }
-                                },
-                                label = { Text(label, fontSize = 10.sp, maxLines = 1, softWrap = false) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = NewShapeGold,
-                                    selectedTextColor = NewShapeGold,
-                                    indicatorColor = NewShapeGoldMuted,
-                                    unselectedIconColor = TextSecondaryDark,
-                                    unselectedTextColor = TextSecondaryDark
-                                )
-                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = NewShapeGold,
+                                            selectedTextColor = NewShapeGold,
+                                            indicatorColor = NewShapeGoldMuted,
+                                            unselectedIconColor = TextSecondaryDark,
+                                            unselectedTextColor = TextSecondaryDark
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                 }

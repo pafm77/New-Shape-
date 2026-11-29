@@ -19,9 +19,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.PtNotificationRecord
@@ -293,45 +296,72 @@ fun PtMainScaffold(
             },
             bottomBar = {
                 if (!isWide) {
-                    NavigationBar(containerColor = CharcoalSurface, tonalElevation = 4.dp) {
-                        navItems.forEachIndexed { idx, (label, icon, tag) ->
-                            val badgeCount = when (idx) {
-                                0 -> state.pendingQueue.size
-                                4 -> (if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0) + state.unreadPtChatCount
-                                else -> 0
-                            }
-                            NavigationBarItem(
-                                selected = selectedTab == idx,
-                                onClick = {
-                                    selectedTab = idx
-                                    if (idx != 4) {
-                                        mgmtInitialSubTab = 0
-                                        mgmtChatClientId = null
+                    Surface(
+                        color = CharcoalSurface,
+                        tonalElevation = 4.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.navigationBars),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            NavigationBar(
+                                modifier = Modifier.widthIn(max = 520.dp),
+                                containerColor = Color.Transparent,
+                                tonalElevation = 0.dp,
+                                windowInsets = WindowInsets(0, 0, 0, 0)
+                            ) {
+                                navItems.forEachIndexed { idx, (label, icon, tag) ->
+                                    val badgeCount = when (idx) {
+                                        0 -> state.pendingQueue.size
+                                        4 -> (if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0) + state.unreadPtChatCount
+                                        else -> 0
                                     }
-                                },
-                                modifier = Modifier.testTag(tag),
-                                icon = {
-                                    BadgedBox(
-                                        badge = {
-                                            if (badgeCount > 0) {
-                                                Badge(containerColor = NewShapeGold, contentColor = TextOnGold) {
-                                                    Text(badgeCount.toString())
-                                                }
+                                    NavigationBarItem(
+                                        selected = selectedTab == idx,
+                                        onClick = {
+                                            selectedTab = idx
+                                            if (idx != 4) {
+                                                mgmtInitialSubTab = 0
+                                                mgmtChatClientId = null
                                             }
-                                        }
-                                    ) {
-                                        Icon(icon, contentDescription = label)
-                                    }
-                                },
-                                label = { Text(label, fontSize = 10.sp, maxLines = 1, softWrap = false) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = NewShapeGold,
-                                    selectedTextColor = NewShapeGold,
-                                    indicatorColor = NewShapeGoldMuted,
-                                    unselectedIconColor = TextSecondaryDark,
-                                    unselectedTextColor = TextSecondaryDark
-                                )
-                            )
+                                        },
+                                        modifier = Modifier.testTag(tag),
+                                        icon = {
+                                            BadgedBox(
+                                                badge = {
+                                                    if (badgeCount > 0) {
+                                                        Badge(containerColor = NewShapeGold, contentColor = TextOnGold) {
+                                                            Text(badgeCount.toString())
+                                                        }
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(icon, contentDescription = label)
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                fontSize = 10.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = NewShapeGold,
+                                            selectedTextColor = NewShapeGold,
+                                            indicatorColor = NewShapeGoldMuted,
+                                            unselectedIconColor = TextSecondaryDark,
+                                            unselectedTextColor = TextSecondaryDark
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                 }
