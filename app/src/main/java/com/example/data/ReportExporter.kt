@@ -639,7 +639,7 @@ object ReportExporter {
 
         canvas.drawText("Colocar a App no Ecrã Principal", 36f, 68f, textPaint("#FFFFFF", 22.5f, bold = true))
         canvas.drawText(
-            "Acede aos teus treinos, agenda, nutrição e avaliações com 1 toque — no iPhone e Android.",
+            "Acede aos teus treinos, agenda e avaliações com 1 toque — no iPhone e Android.",
             36f,
             92f,
             textPaint("#D4D4D8", 10.2f)

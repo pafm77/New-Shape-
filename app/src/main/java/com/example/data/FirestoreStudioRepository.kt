@@ -126,41 +126,6 @@ class FirestoreStudioRepository(
     fun observeWorkoutPlanItems(uid: String): Flow<List<WorkoutPlanItemRecord>> =
         observeSubcollection<WorkoutPlanItemRecord>(uid, "workout_plan_items") { it.sortedBy { i -> i.orderIndex } }
 
-    fun observeFoods(uid: String): Flow<List<FoodItemRecord>> = flow {
-        require(uid.isNotBlank()) { "UID inválido para consulta Firestore." }
-        val path = "users/$uid/foods"
-        emitAll(
-            userDoc(uid).collection("foods")
-                .whereEqualTo("custom", true)
-                .snapshots()
-                .map { snapshot ->
-                    val customList = snapshot.toObjects(FoodItemRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    val merged = LinkedHashMap<String, FoodItemRecord>()
-                    SeedCatalog.defaultFoods.forEach { fd ->
-                        merged[fd.id] = fd.copy(userId = uid, custom = false)
-                    }
-                    customList.forEach { fd ->
-                        merged[fd.id] = fd
-                    }
-                    merged.values.sortedBy { it.name }
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val toLog = firestoreError ?: (error as? Exception)
-                    if (toLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(toLog, OperationType.LIST, path)
-                    }
-                    throw error
-                }
-        )
-    }
-
-    fun observeNutritionEntries(uid: String): Flow<List<NutritionEntryRecord>> =
-        observeSubcollection(uid, "nutrition_entries")
-
     fun observeChatMessages(uid: String): Flow<List<ChatMessageRecord>> =
         observeSubcollection<ChatMessageRecord>(uid, "chat_messages") { it.sortedBy { m -> m.timestampMillis } }
 
@@ -422,7 +387,7 @@ class FirestoreStudioRepository(
         val settingsRef = userDoc(uid).collection("settings").document("studio")
         val settingsSnap = settingsRef.get().await()
         if (settingsSnap.exists() && settingsSnap.getBoolean("seeded") == true) {
-            // Already seeded: avoid scanning exercises/foods/assessments (default catalogs are bundled locally)
+            // Already seeded: avoid scanning exercises/assessments (default catalogs are bundled locally)
             val existingCode = settingsSnap.getString("studentPortalCode").orEmpty()
             val missingCode = existingCode.length < 8
             val missingCutoff = !settingsSnap.contains("cutoffMinutes")
@@ -447,7 +412,7 @@ class FirestoreStudioRepository(
         } else {
             val writes = mutableListOf<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>()
 
-            // Default exercises and foods are bundled locally in SeedCatalog (only custom items live in Firestore)
+            // Default exercises are bundled locally in SeedCatalog (only custom items live in Firestore)
             // Templates
             SeedCatalog.defaultTemplates.forEach { tpl ->
                 val ref = userDoc(uid).collection("templates").document(tpl.templateKey)
@@ -627,7 +592,7 @@ class FirestoreStudioRepository(
             val sampleFid = listOf(
                 listOf("fid_1", "client_ana", 12, now - dayMs * 60, now + dayMs * 305, "Plano Anual 3x/sem"),
                 listOf("fid_2", "client_bruno", 6, now - dayMs * 145, now + dayMs * 35, "Plano Semestral 2x/sem"),
-                listOf("fid_3", "client_eva", 12, now - dayMs * 30, now + dayMs * 335, "Plano Anual + Nutrição")
+                listOf("fid_3", "client_eva", 12, now - dayMs * 30, now + dayMs * 335, "Plano Anual Personalizado")
             )
             sampleFid.forEach { f ->
                 writes += userDoc(uid).collection("fidelizacoes").document(f[0] as String) to mapOf(
@@ -672,34 +637,6 @@ class FirestoreStudioRepository(
                     "restSeconds" to (wpi[7] as Int),
                     "notes" to (wpi[8] as String),
                     "orderIndex" to (wpi[9] as Int),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            }
-
-            // Nutrition Entries for Ana
-            val sampleNut = listOf(
-                listOf("ne_1", MealType.PEQUENO_ALMOCO.name, "fd_20", "Flocos de Aveia", 60.0, 225.0, 8.1, 36.0, 4.2),
-                listOf("ne_2", MealType.PEQUENO_ALMOCO.name, "fd_13", "Whey Protein Concentrada", 30.0, 120.0, 23.4, 2.4, 1.8),
-                listOf("ne_3", MealType.ALMOCO.name, "fd_1", "Peito de Frango Grelhado", 150.0, 247.5, 46.5, 0.0, 5.4),
-                listOf("ne_4", MealType.ALMOCO.name, "fd_15", "Arroz Basmati Cozido", 180.0, 234.0, 4.9, 50.4, 0.5),
-                listOf("ne_5", MealType.LANCHE_TARDE.name, "fd_10", "Queijo Quark 0% MG", 150.0, 93.0, 18.0, 5.3, 0.3),
-                listOf("ne_6", MealType.LANCHE_TARDE.name, "fd_25", "Banana", 100.0, 89.0, 1.1, 23.0, 0.3),
-                listOf("ne_7", MealType.JANTAR.name, "fd_5", "Salmão Grelhado", 140.0, 291.2, 28.0, 0.0, 18.2),
-                listOf("ne_8", MealType.JANTAR.name, "fd_17", "Batata Doce Cozida/Assada", 160.0, 144.0, 3.2, 33.6, 0.2)
-            )
-            sampleNut.forEach { n ->
-                writes += userDoc(uid).collection("nutrition_entries").document(n[0] as String) to mapOf(
-                    "userId" to uid,
-                    "clientId" to "client_ana",
-                    "mealType" to (n[1] as String),
-                    "foodId" to (n[2] as String),
-                    "foodName" to (n[3] as String),
-                    "grams" to (n[4] as Double),
-                    "kcal" to (n[5] as Double),
-                    "protein" to (n[6] as Double),
-                    "carbs" to (n[7] as Double),
-                    "fat" to (n[8] as Double),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -965,7 +902,6 @@ class FirestoreStudioRepository(
                 "workout_load_logs",
                 "workout_feedback",
                 "announcement_reads",
-                "nutrition_entries",
                 "physical_assessments",
                 "chat_messages",
                 "pt_notifications",
@@ -3020,99 +2956,6 @@ class FirestoreStudioRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.WRITE, "users/$uidOrUnknown/waitlist_entries/${entry.id}")
-        Result.failure(e)
-    }
-
-    // --- Foods & Nutrition ---
-    suspend fun addCustomFood(name: String, category: String, kcal: Double, protein: Double, carbs: Double, fat: Double): Result<Unit> = try {
-        val uid = requireUserId()
-        userDoc(uid).collection("foods").document().set(
-            mapOf(
-                "userId" to uid,
-                "name" to name.trim().take(120),
-                "category" to category.take(40),
-                "kcalPer100g" to kcal.coerceAtLeast(0.0),
-                "proteinPer100g" to protein.coerceAtLeast(0.0),
-                "carbsPer100g" to carbs.coerceAtLeast(0.0),
-                "fatPer100g" to fat.coerceAtLeast(0.0),
-                "custom" to true,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.CREATE, "users/$uidOrUnknown/foods")
-        Result.failure(e)
-    }
-
-    suspend fun deleteFood(foodId: String): Result<Unit> = try {
-        val uid = requireUserId()
-        userDoc(uid).collection("foods").document(foodId).delete().await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.DELETE, "users/$uidOrUnknown/foods/$foodId")
-        Result.failure(e)
-    }
-
-    suspend fun deleteCustomFoods(foodIds: List<String>): Result<Int> = try {
-        val uid = requireUserId()
-        val uniqueIds = foodIds.filter { it.isNotBlank() }.distinct()
-        uniqueIds.chunked(400).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { fid ->
-                batch.delete(userDoc(uid).collection("foods").document(fid))
-            }
-            batch.commit().await()
-        }
-        Result.success(uniqueIds.size)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.DELETE, "users/$uidOrUnknown/foods")
-        Result.failure(e)
-    }
-
-    suspend fun addNutritionEntry(clientId: String, mealType: MealType, food: FoodItemRecord, grams: Double): Result<Unit> = try {
-        val uid = requireUserId()
-        val safeGrams = grams.coerceIn(1.0, 10000.0)
-        val factor = safeGrams / 100.0
-        userDoc(uid).collection("nutrition_entries").document().set(
-            mapOf(
-                "userId" to uid,
-                "clientId" to clientId,
-                "mealType" to mealType.name,
-                "foodId" to food.id,
-                "foodName" to food.name.take(120),
-                "grams" to safeGrams,
-                "kcal" to (food.kcalPer100g * factor),
-                "protein" to (food.proteinPer100g * factor),
-                "carbs" to (food.carbsPer100g * factor),
-                "fat" to (food.fatPer100g * factor),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.CREATE, "users/$uidOrUnknown/nutrition_entries")
-        Result.failure(e)
-    }
-
-    suspend fun removeNutritionEntry(entryId: String): Result<Unit> = try {
-        val uid = requireUserId()
-        userDoc(uid).collection("nutrition_entries").document(entryId).delete().await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.DELETE, "users/$uidOrUnknown/nutrition_entries/$entryId")
         Result.failure(e)
     }
 

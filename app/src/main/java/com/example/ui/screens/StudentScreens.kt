@@ -97,7 +97,6 @@ fun StudentMainScaffold(
     val navItems = listOf(
         Triple("Agenda", Icons.Default.CalendarMonth, "student_nav_agenda"),
         Triple("Treino", Icons.Default.FitnessCenter, "student_nav_workout"),
-        Triple("Nutrição", Icons.Default.Restaurant, "student_nav_nutrition"),
         Triple("Avaliação", Icons.Default.MonitorWeight, "student_nav_assessment"),
         Triple("Mensal.", Icons.Default.Payments, "student_nav_billing"),
         Triple("Chat", Icons.AutoMirrored.Filled.Chat, "student_nav_chat")
@@ -191,7 +190,7 @@ fun StudentMainScaffold(
                 if (!isWide) {
                     NavigationBar(containerColor = CharcoalSurface, tonalElevation = 4.dp) {
                         navItems.forEachIndexed { idx, (label, icon, tag) ->
-                            val badgeCount = if (idx == 5) unreadChatCount else 0
+                            val badgeCount = if (idx == 4) unreadChatCount else 0
                             NavigationBarItem(
                                 selected = selectedTab == idx,
                                 onClick = { selectedTab = idx },
@@ -232,7 +231,7 @@ fun StudentMainScaffold(
                     NavigationRail(containerColor = CharcoalSurface) {
                         Spacer(Modifier.height(12.dp))
                         navItems.forEachIndexed { idx, (label, icon, tag) ->
-                            val badgeCount = if (idx == 5) unreadChatCount else 0
+                            val badgeCount = if (idx == 4) unreadChatCount else 0
                             NavigationRailItem(
                                 selected = selectedTab == idx,
                                 onClick = { selectedTab = idx },
@@ -271,10 +270,9 @@ fun StudentMainScaffold(
                         when (selectedTab) {
                             0 -> StudentBookingScreen(student = student, state = state, viewModel = viewModel)
                             1 -> StudentWorkoutScreen(student = student, state = state, viewModel = viewModel)
-                            2 -> StudentNutritionScreen(student = student, state = state, viewModel = viewModel)
-                            3 -> StudentAssessmentScreen(student = student, state = state, viewModel = viewModel)
-                            4 -> StudentBillingScreen(student = student, state = state)
-                            5 -> PrivateChatScreen(
+                            2 -> StudentAssessmentScreen(student = student, state = state, viewModel = viewModel)
+                            3 -> StudentBillingScreen(student = student, state = state)
+                            4 -> PrivateChatScreen(
                                 client = student,
                                 messages = state.chatMessages.filter { it.clientId == student.id },
                                 viewerRole = "STUDENT",
@@ -1886,52 +1884,6 @@ private fun StudentExerciseLoadRow(
                 testTag = "student_save_load_${item.id}"
             )
         }
-    }
-}
-
-@Composable
-private fun StudentNutritionScreen(
-    student: ClientRecord,
-    state: StudioUiState,
-    viewModel: NewShapeViewModel
-) {
-    val entries = remember(state.nutritionEntries, student.id) {
-        state.nutritionEntries.filter { it.clientId == student.id }
-    }
-    var addMealTarget by remember { mutableStateOf<MealType?>(null) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text("As Minhas Refeições", style = MaterialTheme.typography.headlineMedium, color = TextPrimaryDark)
-            Text("Adiciona os teus alimentos em cada refeição", style = MaterialTheme.typography.bodySmall, color = TextSecondaryDark)
-        }
-        item {
-            DailyMacrosSummaryCard(entries = entries)
-        }
-        items(MealType.entries.toList(), key = { it.name }) { meal ->
-            MealCard(
-                meal = meal,
-                entries = entries.filter { it.mealType == meal.name },
-                onAddFood = { addMealTarget = meal },
-                onRemoveEntry = { entryId -> viewModel.removeNutritionEntry(entryId) }
-            )
-        }
-    }
-
-    addMealTarget?.let { meal ->
-        AddFoodToMealDialog(
-            mealLabel = meal.label,
-            foods = state.foodItems,
-            onDismiss = { addMealTarget = null },
-            onAdd = { food, grams ->
-                viewModel.addNutritionEntry(student.id, meal, food, grams)
-                addMealTarget = null
-            }
-        )
     }
 }
 

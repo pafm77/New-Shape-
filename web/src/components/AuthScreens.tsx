@@ -547,8 +547,8 @@ export const AuthRoleScreen: React.FC<{
           <NewShapeLogo />
           <p className="mt-2 text-sm text-[#A1A1AA]">
             {lockedStudentOnly
-              ? 'Portal do Aluno · Treinos, Nutrição, Avaliações & Chat'
-              : 'Gestão de Treinos, Nutrição & Marcações'}
+              ? 'Portal do Aluno · Treinos, Avaliações & Chat'
+              : 'Gestão de Treinos, Avaliações & Marcações'}
           </p>
           {!lockedStudentOnly && userEmail && (
             <p className="mt-1 text-xs font-semibold text-[#FACC15]">
@@ -596,7 +596,7 @@ export const AuthRoleScreen: React.FC<{
             <h2 className="text-xl font-bold text-[#F4F4F5]">Painel do Personal Trainer</h2>
             <p className="mt-1.5 text-sm text-[#A1A1AA]">
               Gere a fila de marcações por confirmar, semanas e vagas, clientes, planos de treino
-              e exercícios, nutrição com macros, avaliação física (IMC/TMB + gráfico), finanças,
+              e exercícios, avaliação física (IMC/TMB + gráfico), finanças,
               fidelizações e chat privado.
             </p>
             <div className="mt-5">
@@ -878,7 +878,7 @@ export const AuthRoleScreen: React.FC<{
                       </span>
                       <span className="block leading-relaxed text-[#A1A1AA]">
                         Autorizo o tratamento dos meus dados pessoais (nome, telemóvel, marcações,
-                        treinos, nutrição e avaliações físicas) pelo estúdio New Shape, nos termos
+                        treinos e avaliações físicas) pelo estúdio New Shape, nos termos
                         do Regulamento Geral sobre a Proteção de Dados (RGPD).
                       </span>
                     </span>

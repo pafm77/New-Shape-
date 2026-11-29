@@ -374,7 +374,7 @@ private fun PorConfirmarSection(
                     else -> "$cleanBaseUrl/aluno"
                 }
             }
-            val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos, nutrição e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
+            val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
             PortalLinksCardAndroid(
                 ptLink = ptLink,
                 studentLink = studentLink,

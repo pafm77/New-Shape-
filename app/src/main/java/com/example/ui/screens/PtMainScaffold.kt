@@ -54,7 +54,7 @@ fun PtMainScaffold(
     val openClientAssessment: (String) -> Unit = { clientId ->
         assessmentClientId = clientId.takeIf { it.isNotBlank() }
         assessmentJumpNonce += 1
-        selectedTab = 4
+        selectedTab = 3
     }
 
     val openPtSettings: () -> Unit = {
@@ -109,7 +109,6 @@ fun PtMainScaffold(
         Triple("Início", Icons.Default.Home, "pt_nav_home"),
         Triple("Alunos", Icons.Default.People, "pt_nav_clients"),
         Triple("Treino", Icons.Default.FitnessCenter, "pt_nav_training"),
-        Triple("Nutrição", Icons.Default.Restaurant, "pt_nav_nutrition"),
         Triple("Avaliação", Icons.Default.MonitorWeight, "pt_nav_assessment"),
         Triple("Gestão", Icons.Default.Dashboard, "pt_nav_management")
     )
@@ -298,14 +297,14 @@ fun PtMainScaffold(
                         navItems.forEachIndexed { idx, (label, icon, tag) ->
                             val badgeCount = when (idx) {
                                 0 -> state.pendingQueue.size
-                                5 -> (if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0) + state.unreadPtChatCount
+                                4 -> (if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0) + state.unreadPtChatCount
                                 else -> 0
                             }
                             NavigationBarItem(
                                 selected = selectedTab == idx,
                                 onClick = {
                                     selectedTab = idx
-                                    if (idx != 5) {
+                                    if (idx != 4) {
                                         mgmtInitialSubTab = 0
                                         mgmtChatClientId = null
                                     }
@@ -349,14 +348,14 @@ fun PtMainScaffold(
                         navItems.forEachIndexed { idx, (label, icon, tag) ->
                             val badgeCount = when (idx) {
                                 0 -> state.pendingQueue.size
-                                5 -> (if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0) + state.unreadPtChatCount
+                                4 -> (if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0) + state.unreadPtChatCount
                                 else -> 0
                             }
                             NavigationRailItem(
                                 selected = selectedTab == idx,
                                 onClick = {
                                     selectedTab = idx
-                                    if (idx != 5) {
+                                    if (idx != 4) {
                                         mgmtInitialSubTab = 0
                                         mgmtChatClientId = null
                                     }
@@ -403,22 +402,22 @@ fun PtMainScaffold(
                                 onJumpToPtApprovals = {
                                     if (state.isSuperAdmin) {
                                         mgmtInitialSubTab = 4
-                                        selectedTab = 5
+                                        selectedTab = 4
                                     }
                                 },
                                 onJumpToFinance = {
                                     if (state.isSuperAdmin) {
                                         mgmtInitialSubTab = 0
-                                        selectedTab = 5
+                                        selectedTab = 4
                                     }
                                 },
                                 onJumpToFidelizacoes = {
                                     mgmtInitialSubTab = if (state.isSuperAdmin) 2 else 1
-                                    selectedTab = 5
+                                    selectedTab = 4
                                 },
                                 onJumpToAttendance = {
                                     mgmtInitialSubTab = if (state.isSuperAdmin) 1 else 0
-                                    selectedTab = 5
+                                    selectedTab = 4
                                 },
                                 onJumpToAssessment = { cid ->
                                     openClientAssessment(cid)
@@ -428,22 +427,20 @@ fun PtMainScaffold(
                                 state = state,
                                 viewModel = viewModel,
                                 onJumpToWorkout = { selectedTab = 2 },
-                                onJumpToNutrition = { selectedTab = 3 },
                                 onJumpToChat = { cid ->
                                     mgmtInitialSubTab = if (state.isSuperAdmin) 3 else 2
                                     mgmtChatClientId = cid
-                                    selectedTab = 5
+                                    selectedTab = 4
                                 }
                             )
                             2 -> PtTrainingTab(state = state, viewModel = viewModel)
-                            3 -> PtNutritionTab(state = state, viewModel = viewModel)
-                            4 -> PtAssessmentTab(
+                            3 -> PtAssessmentTab(
                                 state = state,
                                 viewModel = viewModel,
                                 initialClientId = assessmentClientId,
                                 jumpNonce = assessmentJumpNonce
                             )
-                            5 -> PtManagementTab(
+                            4 -> PtManagementTab(
                                 state = state,
                                 viewModel = viewModel,
                                 initialSubTab = mgmtInitialSubTab,
@@ -475,7 +472,7 @@ fun PtMainScaffold(
                 showNotificationsDialog = false
                 mgmtInitialSubTab = if (state.isSuperAdmin) 3 else 2
                 mgmtChatClientId = clientId
-                selectedTab = 5
+                selectedTab = 4
             },
             onOpenTraining = {
                 showNotificationsDialog = false

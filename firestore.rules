@@ -172,30 +172,6 @@ service cloud.firestore {
              (!('supersetGroup' in data) || (data.supersetGroup is string && data.supersetGroup.size() <= 40));
     }
 
-    function isValidFoodItem(data) {
-      return data.userId is string && data.userId.size() <= 128 &&
-             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
-             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
-             data.kcalPer100g is number && data.kcalPer100g >= 0 &&
-             data.proteinPer100g is number && data.proteinPer100g >= 0 &&
-             data.carbsPer100g is number && data.carbsPer100g >= 0 &&
-             data.fatPer100g is number && data.fatPer100g >= 0 &&
-             data.custom is bool;
-    }
-
-    function isValidNutritionEntry(data) {
-      return data.userId is string && data.userId.size() <= 128 &&
-             data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128 &&
-             data.mealType is string && data.mealType.size() >= 1 && data.mealType.size() <= 40 &&
-             data.foodId is string && data.foodId.size() <= 128 &&
-             data.foodName is string && data.foodName.size() >= 1 && data.foodName.size() <= 120 &&
-             data.grams is number && data.grams > 0 && data.grams <= 10000 &&
-             data.kcal is number && data.kcal >= 0 &&
-             data.protein is number && data.protein >= 0 &&
-             data.carbs is number && data.carbs >= 0 &&
-             data.fat is number && data.fat >= 0;
-    }
-
     function isValidChatMessage(data) {
       return data.userId is string && data.userId.size() <= 128 &&
              data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128 &&
@@ -570,42 +546,6 @@ service cloud.firestore {
                            (isStudioMember(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['loadKg', 'lastLoadKg', 'lastLoggedAtMillis', 'updatedAt']))
                          );
         allow delete: if isOwner(userId) && isValidId(itemId);
-      }
-
-      match /foods/{foodId} {
-        allow get: if canAccessStudio(userId) && isValidId(foodId);
-        allow list: if canAccessStudio(userId);
-        allow create: if isOwner(userId) && isValidId(foodId) &&
-                         incoming().userId == request.auth.uid &&
-                         incoming().keys().hasAll(['userId', 'name', 'category', 'kcalPer100g', 'proteinPer100g', 'carbsPer100g', 'fatPer100g', 'custom', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'name', 'category', 'kcalPer100g', 'proteinPer100g', 'carbsPer100g', 'fatPer100g', 'custom', 'createdAt', 'updatedAt']) &&
-                         isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) &&
-                         isValidFoodItem(incoming());
-        allow update: if isOwner(userId) && isValidId(foodId) &&
-                         isValidFoodItem(incoming()) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'kcalPer100g', 'proteinPer100g', 'carbsPer100g', 'fatPer100g', 'updatedAt']);
-        allow delete: if isOwner(userId) && isValidId(foodId);
-      }
-
-      match /nutrition_entries/{entryId} {
-        allow get: if canAccessStudio(userId) && isValidId(entryId);
-        allow list: if canAccessStudio(userId);
-        allow create: if canAccessStudio(userId) && isValidId(entryId) &&
-                         incoming().userId == userId &&
-                         incoming().keys().hasAll(['userId', 'clientId', 'mealType', 'foodId', 'foodName', 'grams', 'kcal', 'protein', 'carbs', 'fat', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'clientId', 'mealType', 'foodId', 'foodName', 'grams', 'kcal', 'protein', 'carbs', 'fat', 'createdAt', 'updatedAt']) &&
-                         isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) &&
-                         isValidNutritionEntry(incoming());
-        allow update: if canAccessStudio(userId) && isValidId(entryId) &&
-                         isValidNutritionEntry(incoming()) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['grams', 'kcal', 'protein', 'carbs', 'fat', 'updatedAt']);
-        allow delete: if canAccessStudio(userId) && isValidId(entryId);
       }
 
       match /chat_messages/{messageId} {

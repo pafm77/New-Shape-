@@ -27,8 +27,6 @@ import {
   Timer,
   UserCheck,
   Users,
-  Utensils,
-  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -37,12 +35,9 @@ import {
   ChatMessageRecord,
   ClientRecord,
   FidelizacaoRecord,
-  FoodItemRecord,
   formatBlockItemLabel,
   groupWorkoutPlanItems,
   MakeupCreditRecord,
-  MealTypeKey,
-  NutritionEntryRecord,
   PaymentRecord,
   PhysicalAssessmentRecord,
   StudioAnnouncementRecord,
@@ -64,7 +59,6 @@ import {
   formatPhoneDisplay,
   formatShortDate,
   getEffectiveReminderLeadMinutes,
-  MEAL_TYPES,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
 import {
@@ -99,7 +93,6 @@ import {
   SecondaryButton,
   StatusPill,
 } from './UiPrimitives';
-import { AddFoodToMealModal, DailyMacrosSummaryCard } from './PtNutritionSection';
 import { AssessmentDashboard, NewAssessmentModal } from './PtAssessmentSection';
 import { StrengthEvolutionChartCard, StudentConsistencyCard } from './StudentProgressCharts';
 import { PrivateChatPanel } from './PtManagementSection';
@@ -136,8 +129,6 @@ interface StudentPortalProps {
   workoutPlans: WorkoutPlanRecord[];
   workoutPlanItems: WorkoutPlanItemRecord[];
   workoutLoadLogs: WorkoutLoadLogRecord[];
-  foodItems: FoodItemRecord[];
-  nutritionEntries: NutritionEntryRecord[];
   assessments: PhysicalAssessmentRecord[];
   chatMessages: ChatMessageRecord[];
   studioAnnouncements?: StudioAnnouncementRecord[];
@@ -154,7 +145,7 @@ interface StudentPortalProps {
   onBanner: (msg: string) => void;
 }
 
-type StudentTab = 'agenda' | 'treino' | 'nutricao' | 'avaliacao' | 'mensalidade' | 'chat';
+type StudentTab = 'agenda' | 'treino' | 'avaliacao' | 'mensalidade' | 'chat';
 
 export const StudentPortal: React.FC<StudentPortalProps> = ({
   uid,
@@ -169,8 +160,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   workoutPlans,
   workoutPlanItems,
   workoutLoadLogs,
-  foodItems,
-  nutritionEntries,
   assessments,
   chatMessages,
   studioAnnouncements = [],
@@ -187,10 +176,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   onBanner,
 }) => {
   const [tab, setTab] = useState<StudentTab>('agenda');
-  const [addMealTarget, setAddMealTarget] = useState<{
-    key: MealTypeKey;
-    label: string;
-  } | null>(null);
   const [showNewAssessmentModal, setShowNewAssessmentModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [pinFormMode, setPinFormMode] = useState<'idle' | 'create' | 'change' | 'remove'>('idle');
@@ -550,11 +535,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     [workoutPlans, client.id, todayIso]
   );
 
-  const clientNutrition = useMemo(
-    () => nutritionEntries.filter((e) => e.clientId === client.id),
-    [nutritionEntries, client.id]
-  );
-
   const clientAssessments = useMemo(
     () =>
       assessments
@@ -622,12 +602,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       label: 'Treino',
       mobileLabel: 'Treino',
       icon: <Dumbbell className="h-4 w-4" />,
-    },
-    {
-      id: 'nutricao',
-      label: 'Nutrição',
-      mobileLabel: 'Nutrição',
-      icon: <Utensils className="h-4 w-4" />,
     },
     {
       id: 'avaliacao',
@@ -1220,96 +1194,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   exerciseName={historyTarget.exerciseName}
                   workoutLoadLogs={workoutLoadLogs}
                   onClose={() => setHistoryTarget(null)}
-                />
-              )}
-            </div>
-          )}
-
-          {tab === 'nutricao' && (
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-xl font-bold text-[#F4F4F5]">As Minhas Refeições & Macros</h2>
-                <p className="text-xs text-[#A1A1AA]">
-                  Adiciona os teus alimentos em cada refeição — o teu PT acompanha o teu plano
-                </p>
-              </div>
-              <DailyMacrosSummaryCard entries={clientNutrition} />
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {MEAL_TYPES.map((meal) => {
-                  const entries = clientNutrition.filter((e) => e.mealType === meal.key);
-                  const mKcal = entries.reduce((s, e) => s + e.kcal, 0);
-                  const mProt = entries.reduce((s, e) => s + e.protein, 0);
-                  const mCarbs = entries.reduce((s, e) => s + e.carbs, 0);
-                  const mFat = entries.reduce((s, e) => s + e.fat, 0);
-                  return (
-                    <BrandCard key={meal.key}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-base font-bold text-[#F4F4F5]">{meal.label}</h3>
-                          <p className="text-xs font-medium text-[#EAB308]">
-                            {mKcal.toFixed(0)} kcal · P {mProt.toFixed(0)}g · HC {mCarbs.toFixed(0)}g ·
-                            G {mFat.toFixed(0)}g
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setAddMealTarget(meal)}
-                          className="rounded-lg px-2.5 py-1 text-xs font-bold text-[#FACC15] hover:bg-[#242429]"
-                        >
-                          + Alimento
-                        </button>
-                      </div>
-                      {entries.length === 0 ? (
-                        <p className="mt-2 text-xs text-[#A1A1AA]">Sem alimentos registados.</p>
-                      ) : (
-                        <div className="mt-2.5 space-y-2 border-t border-[#323238] pt-2.5">
-                          {entries.map((entry) => (
-                            <div
-                              key={entry.id}
-                              className="flex items-center justify-between gap-2 rounded-xl bg-[#242429] px-3 py-2 text-xs"
-                            >
-                              <div>
-                                <p className="font-bold text-[#F4F4F5]">
-                                  {entry.foodName} ({entry.grams.toFixed(0)}g)
-                                </p>
-                                <p className="text-[#A1A1AA]">
-                                  {entry.kcal.toFixed(0)} kcal · P {entry.protein.toFixed(1)}g · HC{' '}
-                                  {entry.carbs.toFixed(1)}g · G {entry.fat.toFixed(1)}g
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => repo.removeNutritionEntry(uid, entry.id)}
-                                aria-label="Remover alimento"
-                                className="text-[#EF4444] hover:opacity-80"
-                              >
-                                <X className="h-4 w-4" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </BrandCard>
-                  );
-                })}
-              </div>
-
-              {addMealTarget && (
-                <AddFoodToMealModal
-                  mealLabel={addMealTarget.label}
-                  foods={foodItems}
-                  onClose={() => setAddMealTarget(null)}
-                  onAdd={async (food, grams) => {
-                    await repo.addNutritionEntry(
-                      uid,
-                      client.id,
-                      addMealTarget.key,
-                      food,
-                      grams
-                    );
-                    setAddMealTarget(null);
-                    onBanner('Alimento adicionado!');
-                  }}
                 />
               )}
             </div>

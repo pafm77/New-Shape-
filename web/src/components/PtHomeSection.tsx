@@ -2731,7 +2731,7 @@ const PortalLinksCard: React.FC<{
     uid,
     settings.studentPortalCode
   );
-  const studentInviteText = `Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos, nutrição e avaliações) através deste link:\n${studentLink}\n\nEntras apenas com o teu número de telemóvel!`;
+  const studentInviteText = `Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n${studentLink}\n\nEntras apenas com o teu número de telemóvel!`;
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const currentHost = typeof window !== 'undefined' ? window.location.host : '';
   const normalizedSavedBase = settings.siteBaseUrl.trim().replace(/\/+$/, '');

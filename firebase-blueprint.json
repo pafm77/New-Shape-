@@ -181,44 +181,6 @@
       },
       "required": ["userId", "planId", "exerciseId", "exerciseName", "muscleGroup", "sets", "reps", "loadKg", "restSeconds", "notes", "orderIndex", "createdAt", "updatedAt"]
     },
-    "FoodItem": {
-      "title": "FoodItem",
-      "description": "Alimento com macronutrientes por 100g",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string" },
-        "name": { "type": "string" },
-        "category": { "type": "string" },
-        "kcalPer100g": { "type": "number" },
-        "proteinPer100g": { "type": "number" },
-        "carbsPer100g": { "type": "number" },
-        "fatPer100g": { "type": "number" },
-        "custom": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["userId", "name", "category", "kcalPer100g", "proteinPer100g", "carbsPer100g", "fatPer100g", "custom", "createdAt", "updatedAt"]
-    },
-    "NutritionEntry": {
-      "title": "NutritionEntry",
-      "description": "Alimento adicionado a uma refeição do plano nutricional do aluno",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string" },
-        "clientId": { "type": "string" },
-        "mealType": { "type": "string" },
-        "foodId": { "type": "string" },
-        "foodName": { "type": "string" },
-        "grams": { "type": "number" },
-        "kcal": { "type": "number" },
-        "protein": { "type": "number" },
-        "carbs": { "type": "number" },
-        "fat": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["userId", "clientId", "mealType", "foodId", "foodName", "grams", "kcal", "protein", "carbs", "fat", "createdAt", "updatedAt"]
-    },
     "ChatMessage": {
       "title": "ChatMessage",
       "description": "Mensagem privada entre PT e aluno",
@@ -487,14 +449,6 @@
     "/users/{userId}/workout_plan_items/{itemId}": {
       "schema": { "$ref": "#/entities/WorkoutPlanItem" },
       "description": "Exercícios pertencentes a planos de treino"
-    },
-    "/users/{userId}/foods/{foodId}": {
-      "schema": { "$ref": "#/entities/FoodItem" },
-      "description": "Lista de alimentos com macros"
-    },
-    "/users/{userId}/nutrition_entries/{entryId}": {
-      "schema": { "$ref": "#/entities/NutritionEntry" },
-      "description": "Refeições e macros por aluno"
     },
     "/users/{userId}/chat_messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },

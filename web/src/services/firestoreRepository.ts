@@ -24,11 +24,8 @@ import {
   ClientRecord,
   ExerciseRecord,
   FidelizacaoRecord,
-  FoodItemRecord,
   ImportResult,
-  MealTypeKey,
   MessageTemplateRecord,
-  NutritionEntryRecord,
   PaymentRecord,
   PhysicalAssessmentRecord,
   PtAccountRecord,
@@ -58,7 +55,6 @@ import {
   calculateBmrMifflinStJeor,
   createSessionModel,
   DEFAULT_EXERCISES,
-  DEFAULT_FOODS,
   DEFAULT_TEMPLATES,
   DEFAULT_WEB_BASE_URL,
   formatWeekKey,
@@ -94,8 +90,6 @@ export interface StudioStreams {
   exercises: (items: ExerciseRecord[]) => void;
   workoutPlans: (items: WorkoutPlanRecord[]) => void;
   workoutPlanItems: (items: WorkoutPlanItemRecord[]) => void;
-  foods: (items: FoodItemRecord[]) => void;
-  nutritionEntries: (items: NutritionEntryRecord[]) => void;
   physicalAssessments: (items: PhysicalAssessmentRecord[]) => void;
   chatMessages: (items: ChatMessageRecord[]) => void;
   templates: (items: MessageTemplateRecord[]) => void;
@@ -130,17 +124,6 @@ function mergeExercisesWithDefaults(uid: string, customItems: ExerciseRecord[]):
   return Array.from(byId.values()).sort(
     (a, b) => a.muscleGroup.localeCompare(b.muscleGroup) || a.name.localeCompare(b.name)
   );
-}
-
-function mergeFoodsWithDefaults(uid: string, customItems: FoodItemRecord[]): FoodItemRecord[] {
-  const byId = new Map<string, FoodItemRecord>();
-  DEFAULT_FOODS.forEach((fd) => {
-    byId.set(fd.id, { ...fd, userId: uid, custom: false });
-  });
-  customItems.forEach((fd) => {
-    byId.set(fd.id, fd);
-  });
-  return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function subscribeStudioData(
@@ -267,8 +250,6 @@ export function subscribeStudioData(
     handlers.exercises([]);
     handlers.workoutPlans([]);
     handlers.workoutPlanItems([]);
-    handlers.foods(mergeFoodsWithDefaults(uid, []));
-    handlers.nutritionEntries([]);
     handlers.physicalAssessments([]);
     handlers.chatMessages([]);
     handlers.templates([]);
@@ -543,44 +524,6 @@ export function subscribeStudioData(
       handlers.workoutPlanItems
     );
   }
-
-  // Foods: bundled ~380-food catalog is served locally; only custom foods are read from Firestore
-  listenQuery<FoodItemRecord>(
-    query(subcol(uid, 'foods'), where('custom', '==', true)),
-    (id, d) => ({
-      id,
-      userId: String(d.userId ?? uid),
-      name: String(d.name ?? ''),
-      category: String(d.category ?? ''),
-      kcalPer100g: Number(d.kcalPer100g ?? 0),
-      proteinPer100g: Number(d.proteinPer100g ?? 0),
-      carbsPer100g: Number(d.carbsPer100g ?? 0),
-      fatPer100g: Number(d.fatPer100g ?? 0),
-      custom: Boolean(d.custom ?? true),
-    }),
-    (customList) => mergeFoodsWithDefaults(uid, customList),
-    handlers.foods
-  );
-
-  listen<NutritionEntryRecord>(
-    'nutrition_entries',
-    (id, d) => ({
-      id,
-      userId: String(d.userId ?? uid),
-      clientId: String(d.clientId ?? ''),
-      mealType: (String(d.mealType ?? 'ALMOCO') as MealTypeKey),
-      foodId: String(d.foodId ?? ''),
-      foodName: String(d.foodName ?? ''),
-      grams: Number(d.grams ?? 0),
-      kcal: Number(d.kcal ?? 0),
-      protein: Number(d.protein ?? 0),
-      carbs: Number(d.carbs ?? 0),
-      fat: Number(d.fat ?? 0),
-    }),
-    (list) => list,
-    handlers.nutritionEntries,
-    true
-  );
 
   listen<PhysicalAssessmentRecord>(
     'physical_assessments',
@@ -965,7 +908,7 @@ export async function ensureSeeded(uid: string, isSuperAdmin = false): Promise<v
   const dayMs = 86_400_000;
 
   if (settingsSnap.exists() && settingsSnap.data()?.seeded === true) {
-    // Already seeded: avoid scanning exercises/foods/assessments (static catalogs are bundled locally)
+    // Already seeded: avoid scanning exercises/assessments (static catalogs are bundled locally)
     const settingsData = settingsSnap.data();
     const currentCode = settingsData?.studentPortalCode;
     const missingPortalCode = typeof currentCode !== 'string' || currentCode.length < 8;
@@ -996,7 +939,7 @@ export async function ensureSeeded(uid: string, isSuperAdmin = false): Promise<v
 
   const writes: Array<[DocumentReference, Record<string, unknown>]> = [];
 
-  // Default exercises and foods are bundled locally in the app (only custom items are written to Firestore)
+  // Default exercises are bundled locally in the app (only custom items are written to Firestore)
   DEFAULT_TEMPLATES.forEach((tpl) => {
     writes.push([
       doc(subcol(uid, 'templates'), tpl.templateKey),
@@ -1172,7 +1115,7 @@ export async function ensureSeeded(uid: string, isSuperAdmin = false): Promise<v
   [
     ['fid_1', 'client_ana', 12, now - dayMs * 60, now + dayMs * 305, 'Plano Anual 3x/sem'],
     ['fid_2', 'client_bruno', 6, now - dayMs * 145, now + dayMs * 35, 'Plano Semestral 2x/sem'],
-    ['fid_3', 'client_eva', 12, now - dayMs * 30, now + dayMs * 335, 'Plano Anual + Nutrição'],
+    ['fid_3', 'client_eva', 12, now - dayMs * 30, now + dayMs * 335, 'Plano Anual Personalizado'],
   ].forEach(([fid, cid, dur, st, end, notes]) => {
     writes.push([
       doc(subcol(uid, 'fidelizacoes'), String(fid)),
@@ -1223,35 +1166,6 @@ export async function ensureSeeded(uid: string, isSuperAdmin = false): Promise<v
         restSeconds: Number(rest),
         notes: String(notes),
         orderIndex: Number(idx),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-    ]);
-  });
-
-  [
-    ['ne_1', 'PEQUENO_ALMOCO', 'fd_20', 'Flocos de Aveia', 60, 225, 8.1, 36, 4.2],
-    ['ne_2', 'PEQUENO_ALMOCO', 'fd_13', 'Whey Protein Concentrada', 30, 120, 23.4, 2.4, 1.8],
-    ['ne_3', 'ALMOCO', 'fd_1', 'Peito de Frango Grelhado', 150, 247.5, 46.5, 0, 5.4],
-    ['ne_4', 'ALMOCO', 'fd_15', 'Arroz Basmati Cozido', 180, 234, 4.9, 50.4, 0.5],
-    ['ne_5', 'LANCHE_TARDE', 'fd_10', 'Queijo Quark 0% MG', 150, 93, 18, 5.3, 0.3],
-    ['ne_6', 'LANCHE_TARDE', 'fd_25', 'Banana', 100, 89, 1.1, 23, 0.3],
-    ['ne_7', 'JANTAR', 'fd_5', 'Salmão Grelhado', 140, 291.2, 28, 0, 18.2],
-    ['ne_8', 'JANTAR', 'fd_17', 'Batata Doce Cozida/Assada', 160, 144, 3.2, 33.6, 0.2],
-  ].forEach(([id, meal, fid, fname, g, kcal, p, c, f]) => {
-    writes.push([
-      doc(subcol(uid, 'nutrition_entries'), String(id)),
-      {
-        userId: uid,
-        clientId: 'client_ana',
-        mealType: String(meal),
-        foodId: String(fid),
-        foodName: String(fname),
-        grams: Number(g),
-        kcal: Number(kcal),
-        protein: Number(p),
-        carbs: Number(c),
-        fat: Number(f),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       },
@@ -1463,7 +1377,6 @@ export async function deleteClientAccount(uid: string, clientId: string): Promis
     'workout_load_logs',
     'workout_feedback',
     'announcement_reads',
-    'nutrition_entries',
     'physical_assessments',
     'chat_messages',
     'pt_notifications',
@@ -3113,74 +3026,6 @@ export async function promoteWaitlistEntry(
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
-}
-
-// --- Nutrition & Foods ---
-export async function addCustomFood(
-  uid: string,
-  name: string,
-  category: string,
-  kcalPer100g: number,
-  proteinPer100g: number,
-  carbsPer100g: number,
-  fatPer100g: number
-): Promise<void> {
-  await setDoc(doc(subcol(uid, 'foods')), {
-    userId: uid,
-    name: name.trim().slice(0, 120),
-    category: category.trim().slice(0, 40),
-    kcalPer100g: Math.max(0, kcalPer100g),
-    proteinPer100g: Math.max(0, proteinPer100g),
-    carbsPer100g: Math.max(0, carbsPer100g),
-    fatPer100g: Math.max(0, fatPer100g),
-    custom: true,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function deleteFood(uid: string, foodId: string): Promise<void> {
-  await deleteDoc(doc(subcol(uid, 'foods'), foodId));
-}
-
-export async function deleteCustomFoods(uid: string, foodIds: string[]): Promise<number> {
-  const uniqueIds = Array.from(new Set(foodIds.filter(Boolean)));
-  for (let i = 0; i < uniqueIds.length; i += 400) {
-    const batch = writeBatch(db);
-    uniqueIds.slice(i, i + 400).forEach((id) => {
-      batch.delete(doc(subcol(uid, 'foods'), id));
-    });
-    await batch.commit();
-  }
-  return uniqueIds.length;
-}
-
-export async function addNutritionEntry(
-  uid: string,
-  clientId: string,
-  mealType: MealTypeKey,
-  food: FoodItemRecord,
-  grams: number
-): Promise<void> {
-  const factor = grams / 100;
-  await setDoc(doc(subcol(uid, 'nutrition_entries')), {
-    userId: uid,
-    clientId,
-    mealType,
-    foodId: food.id,
-    foodName: food.name,
-    grams,
-    kcal: Number((food.kcalPer100g * factor).toFixed(1)),
-    protein: Number((food.proteinPer100g * factor).toFixed(1)),
-    carbs: Number((food.carbsPer100g * factor).toFixed(1)),
-    fat: Number((food.fatPer100g * factor).toFixed(1)),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function removeNutritionEntry(uid: string, entryId: string): Promise<void> {
-  await deleteDoc(doc(subcol(uid, 'nutrition_entries'), entryId));
 }
 
 // --- Physical Assessments ---

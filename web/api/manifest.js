@@ -12,7 +12,7 @@ export default function handler(req, res) {
   const cid = sanitizeParam(Array.isArray(query.cid) ? query.cid[0] : query.cid);
 
   let id = '/';
-  let name = 'New Shape · Treinos, Nutrição & Marcações';
+  let name = 'New Shape · Treinos, Avaliações & Marcações';
   let shortName = 'New Shape';
   let startUrl = '/';
 
@@ -34,7 +34,7 @@ export default function handler(req, res) {
     id,
     name,
     short_name: shortName,
-    description: 'Treinos, marcações, nutrição, avaliações físicas e chat — New Shape.',
+    description: 'Treinos, marcações, avaliações físicas e chat — New Shape.',
     start_url: startUrl,
     scope: '/',
     display: 'standalone',

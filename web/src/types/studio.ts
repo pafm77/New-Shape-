@@ -1,13 +1,5 @@
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'ALTERED' | 'CANCELLED';
 
-export type MealTypeKey =
-  | 'PEQUENO_ALMOCO'
-  | 'LANCHE_MANHA'
-  | 'ALMOCO'
-  | 'LANCHE_TARDE'
-  | 'JANTAR'
-  | 'CEIA';
-
 export type TrainingType = 'PERSONALIZADO' | 'GRUPO';
 
 export type AttendanceStatus = '' | 'PENDING' | 'PRESENT' | 'ABSENT';
@@ -271,32 +263,6 @@ export interface WaitlistEntryRecord {
   weekKey: string;
   clientId: string;
   createdAtMillis: number;
-}
-
-export interface FoodItemRecord {
-  id: string;
-  userId: string;
-  name: string;
-  category: string;
-  kcalPer100g: number;
-  proteinPer100g: number;
-  carbsPer100g: number;
-  fatPer100g: number;
-  custom: boolean;
-}
-
-export interface NutritionEntryRecord {
-  id: string;
-  userId: string;
-  clientId: string;
-  mealType: MealTypeKey;
-  foodId: string;
-  foodName: string;
-  grams: number;
-  kcal: number;
-  protein: number;
-  carbs: number;
-  fat: number;
 }
 
 export interface ChatMessageRecord {

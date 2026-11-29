@@ -302,49 +302,6 @@ data class WaitlistEntryRecord(
 
 @Keep
 @IgnoreExtraProperties
-data class FoodItemRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val name: String = "",
-    val category: String = "",
-    val kcalPer100g: Double = 0.0,
-    val proteinPer100g: Double = 0.0,
-    val carbsPer100g: Double = 0.0,
-    val fatPer100g: Double = 0.0,
-    val custom: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
-
-enum class MealType(val label: String) {
-    PEQUENO_ALMOCO("Pequeno-almoço"),
-    LANCHE_MANHA("Lanche da Manhã"),
-    ALMOCO("Almoço"),
-    LANCHE_TARDE("Lanche da Tarde"),
-    JANTAR("Jantar"),
-    CEIA("Ceia")
-}
-
-@Keep
-@IgnoreExtraProperties
-data class NutritionEntryRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val clientId: String = "",
-    val mealType: String = MealType.ALMOCO.name,
-    val foodId: String = "",
-    val foodName: String = "",
-    val grams: Double = 0.0,
-    val kcal: Double = 0.0,
-    val protein: Double = 0.0,
-    val carbs: Double = 0.0,
-    val fat: Double = 0.0,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
 data class ChatMessageRecord(
     @DocumentId val id: String = "",
     val userId: String = "",

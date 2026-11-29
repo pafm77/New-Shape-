@@ -23,7 +23,6 @@ import {
   Trash2,
   UserCheck,
   Users,
-  Utensils,
 } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
@@ -34,10 +33,8 @@ import {
   ClientRecord,
   ExerciseRecord,
   FidelizacaoRecord,
-  FoodItemRecord,
   MakeupCreditRecord,
   MessageTemplateRecord,
-  NutritionEntryRecord,
   PaymentRecord,
   PendingConfirmationCard,
   PhysicalAssessmentRecord,
@@ -84,13 +81,12 @@ import { AuthRoleScreen, PtEmailSignInScreen } from './components/AuthScreens';
 import { PtHomeSection, PtHomeSubTab } from './components/PtHomeSection';
 import { PtClientsSection } from './components/PtClientsSection';
 import { PtTrainingSection } from './components/PtTrainingSection';
-import { PtNutritionSection } from './components/PtNutritionSection';
 import { PtAssessmentSection } from './components/PtAssessmentSection';
 import { ManagementSubTab, PtManagementSection } from './components/PtManagementSection';
 import { StudentPortal } from './components/StudentPortal';
 import { BrandCard, GoldButton, Modal, SecondaryButton, StatusPill } from './components/UiPrimitives';
 
-type PtMainTab = 'home' | 'clients' | 'training' | 'nutrition' | 'assessment' | 'management';
+type PtMainTab = 'home' | 'clients' | 'training' | 'assessment' | 'management';
 
 const LS_PORTAL_PT_UID = 'newshape_portal_pt_uid';
 const LS_PORTAL_CODE = 'newshape_portal_code';
@@ -285,8 +281,6 @@ export function App() {
   const [announcementReads, setAnnouncementReads] = useState<AnnouncementReadRecord[]>([]);
   const [workoutFeedback, setWorkoutFeedback] = useState<WorkoutFeedbackRecord[]>([]);
   const [makeupCredits, setMakeupCredits] = useState<MakeupCreditRecord[]>([]);
-  const [foods, setFoods] = useState<FoodItemRecord[]>([]);
-  const [nutritionEntries, setNutritionEntries] = useState<NutritionEntryRecord[]>([]);
   const [assessments, setAssessments] = useState<PhysicalAssessmentRecord[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessageRecord[]>([]);
   const [templates, setTemplates] = useState<MessageTemplateRecord[]>([]);
@@ -625,8 +619,6 @@ export function App() {
         announcementReads: setAnnouncementReads,
         workoutFeedback: setWorkoutFeedback,
         makeupCredits: setMakeupCredits,
-        foods: setFoods,
-        nutritionEntries: setNutritionEntries,
         physicalAssessments: setAssessments,
         chatMessages: setChatMessages,
         templates: setTemplates,
@@ -1258,8 +1250,6 @@ export function App() {
           workoutPlans={workoutPlans}
           workoutPlanItems={workoutPlanItems}
           workoutLoadLogs={workoutLoadLogs}
-          foodItems={foods}
-          nutritionEntries={nutritionEntries}
           assessments={assessments}
           chatMessages={chatMessages}
           studioAnnouncements={studioAnnouncements}
@@ -1309,7 +1299,6 @@ export function App() {
     },
     { id: 'clients', label: 'Alunos', icon: <Users className="h-4 w-4" /> },
     { id: 'training', label: 'Treino', icon: <Dumbbell className="h-4 w-4" /> },
-    { id: 'nutrition', label: 'Nutrição', icon: <Utensils className="h-4 w-4" /> },
     { id: 'assessment', label: 'Avaliação', icon: <Scale className="h-4 w-4" /> },
     {
       id: 'management',
@@ -1597,10 +1586,6 @@ export function App() {
                 setJumpClientId(cid);
                 setPtTab('training');
               }}
-              onJumpToNutrition={(cid) => {
-                setJumpClientId(cid);
-                setPtTab('nutrition');
-              }}
               onJumpToChat={(cid) => {
                 setJumpClientId(cid);
                 setMgmtSubTab('chat');
@@ -1637,17 +1622,6 @@ export function App() {
                 const url = buildWhatsAppUrl(phone, msg, effectiveSettings.whatsappWebMode);
                 window.open(url, '_blank', 'noopener,noreferrer');
               }}
-              onBanner={showBanner}
-            />
-          )}
-
-          {ptTab === 'nutrition' && (
-            <PtNutritionSection
-              uid={studioUid}
-              clients={clients}
-              foodItems={foods}
-              nutritionEntries={nutritionEntries}
-              initialClientId={jumpClientId}
               onBanner={showBanner}
             />
           )}

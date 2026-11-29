@@ -53,7 +53,6 @@ fun PtClientsTab(
     state: StudioUiState,
     viewModel: NewShapeViewModel,
     onJumpToWorkout: () -> Unit,
-    onJumpToNutrition: () -> Unit,
     onJumpToChat: (String) -> Unit
 ) {
     var selectedClientId by remember { mutableStateOf<String?>(null) }
@@ -75,7 +74,6 @@ fun PtClientsTab(
             viewModel = viewModel,
             onBack = { selectedClientId = null },
             onJumpToWorkout = onJumpToWorkout,
-            onJumpToNutrition = onJumpToNutrition,
             onJumpToChat = { onJumpToChat(selectedClient.id) }
         )
         return
@@ -575,7 +573,6 @@ fun PtClientProfileScreen(
     viewModel: NewShapeViewModel,
     onBack: () -> Unit,
     onJumpToWorkout: () -> Unit,
-    onJumpToNutrition: () -> Unit,
     onJumpToChat: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -809,12 +806,6 @@ fun PtClientProfileScreen(
                                 text = "Treino",
                                 icon = Icons.Default.FitnessCenter,
                                 onClick = onJumpToWorkout,
-                                modifier = Modifier.weight(1f)
-                            )
-                            DarkSecondaryButton(
-                                text = "Nutrição",
-                                icon = Icons.Default.Restaurant,
-                                onClick = onJumpToNutrition,
                                 modifier = Modifier.weight(1f)
                             )
                             DarkSecondaryButton(
@@ -1686,7 +1677,7 @@ fun PtClientProfileScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Remove permanentemente a conta de ${client.name} e todos os dados associados (marcações, planos de treino, nutrição, avaliações, mensalidades, fidelizações e chat).",
+                                    text = "Remove permanentemente a conta de ${client.name} e todos os dados associados (marcações, planos de treino, avaliações, mensalidades, fidelizações e chat).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondaryDark
                                 )
@@ -3121,7 +3112,7 @@ private fun DeleteClientConfirmDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Esta ação é permanente e não pode ser anulada. Serão eliminados o perfil do aluno, marcações, planos de treino, cargas, nutrição, avaliações físicas, mensalidades, fidelizações e mensagens de chat.",
+                    text = "Esta ação é permanente e não pode ser anulada. Serão eliminados o perfil do aluno, marcações, planos de treino, cargas, avaliações físicas, mensalidades, fidelizações e mensagens de chat.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondaryDark
                 )

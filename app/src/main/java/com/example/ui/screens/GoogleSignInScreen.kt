@@ -90,7 +90,7 @@ fun GoogleSignInScreen(
             NewShapeLogo()
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "Personal Training · Marcações · Nutrição",
+                text = "Personal Training · Marcações · Avaliações",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondaryDark
             )
@@ -107,7 +107,7 @@ fun GoogleSignInScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Inicia sessão com a tua conta Google para sincronizares alunos, marcações semanais, planos de treino, nutrição, finanças e chat privado no Firebase Firestore.",
+                    text = "Inicia sessão com a tua conta Google para sincronizares alunos, marcações semanais, planos de treino, avaliações físicas, finanças e chat privado no Firebase Firestore.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondaryDark
                 )

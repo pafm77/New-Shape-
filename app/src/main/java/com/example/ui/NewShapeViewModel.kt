@@ -65,8 +65,6 @@ data class StudioUiState(
     val exercises: List<ExerciseRecord> = emptyList(),
     val workoutPlans: List<WorkoutPlanRecord> = emptyList(),
     val workoutPlanItems: List<WorkoutPlanItemRecord> = emptyList(),
-    val foodItems: List<FoodItemRecord> = emptyList(),
-    val nutritionEntries: List<NutritionEntryRecord> = emptyList(),
     val physicalAssessments: List<PhysicalAssessmentRecord> = emptyList(),
     val chatMessages: List<ChatMessageRecord> = emptyList(),
     val messageTemplates: List<MessageTemplateRecord> = emptyList(),
@@ -270,11 +268,7 @@ class NewShapeViewModel(
     }
 
     private val extraDataFlow = combine(
-        combine(
-            repository.observeFoods(currentUserId),
-            repository.observeNutritionEntries(currentUserId),
-            repository.observePhysicalAssessments(currentUserId)
-        ) { foods, nutrition, assessments -> Triple(foods, nutrition, assessments) },
+        repository.observePhysicalAssessments(currentUserId),
         combine(
             repository.observeChatMessages(currentUserId),
             repository.observeTemplates(currentUserId),
@@ -283,10 +277,8 @@ class NewShapeViewModel(
         repository.observeWorkoutLoadLogs(currentUserId),
         repository.observeWaitlistEntries(currentUserId),
         engagementDataFlow
-    ) { (foods, nutrition, assessments), (chats, templates, settings), loadLogs, waitlist, engagement ->
+    ) { assessments, (chats, templates, settings), loadLogs, waitlist, engagement ->
         ExtraSlice(
-            foodItems = foods,
-            nutritionEntries = nutrition,
             physicalAssessments = assessments,
             chatMessages = chats,
             messageTemplates = templates,
@@ -347,8 +339,6 @@ class NewShapeViewModel(
             exercises = mgmt.exercises,
             workoutPlans = mgmt.workoutPlans,
             workoutPlanItems = mgmt.workoutPlanItems,
-            foodItems = extra.foodItems,
-            nutritionEntries = extra.nutritionEntries,
             physicalAssessments = extra.physicalAssessments,
             chatMessages = extra.chatMessages,
             messageTemplates = extra.messageTemplates,
@@ -1636,57 +1626,6 @@ class NewShapeViewModel(
         }
     }
 
-    // --- Nutrition ---
-    fun addNutritionEntry(clientId: String, mealType: MealType, food: FoodItemRecord, grams: Double) {
-        if (grams <= 0.0) return
-        viewModelScope.launch {
-            repository.addNutritionEntry(clientId, mealType, food, grams)
-                .onFailure { _statusBanner.value = it.localizedMessage }
-        }
-    }
-
-    fun removeNutritionEntry(entryId: String) {
-        viewModelScope.launch {
-            repository.removeNutritionEntry(entryId)
-                .onFailure { _statusBanner.value = it.localizedMessage }
-        }
-    }
-
-    fun addCustomFood(name: String, category: String, kcal: Double, protein: Double, carbs: Double, fat: Double) {
-        if (name.isBlank()) return
-        viewModelScope.launch {
-            repository.addCustomFood(name, category, kcal, protein, carbs, fat)
-                .onSuccess { _statusBanner.value = "Alimento \"$name\" adicionado." }
-                .onFailure { _statusBanner.value = it.localizedMessage }
-        }
-    }
-
-    fun deleteFood(foodId: String, foodName: String = "") {
-        viewModelScope.launch {
-            repository.deleteFood(foodId)
-                .onSuccess {
-                    _statusBanner.value = if (foodName.isNotBlank()) {
-                        "Alimento \"$foodName\" removido."
-                    } else {
-                        "Alimento removido."
-                    }
-                }
-                .onFailure { _statusBanner.value = it.localizedMessage }
-        }
-    }
-
-    fun deleteAllCustomFoods() {
-        val customIds = currentData?.foodItems?.filter { it.custom }?.map { it.id }.orEmpty()
-        if (customIds.isEmpty()) return
-        viewModelScope.launch {
-            repository.deleteCustomFoods(customIds)
-                .onSuccess { removed ->
-                    _statusBanner.value = "$removed alimentos importados/adicionados removidos!"
-                }
-                .onFailure { _statusBanner.value = it.localizedMessage }
-        }
-    }
-
     // --- Physical Assessments ---
     fun addPhysicalAssessment(
         clientId: String,
@@ -1973,8 +1912,6 @@ private data class EngagementSlice(
 )
 
 private data class ExtraSlice(
-    val foodItems: List<FoodItemRecord>,
-    val nutritionEntries: List<NutritionEntryRecord>,
     val physicalAssessments: List<PhysicalAssessmentRecord>,
     val chatMessages: List<ChatMessageRecord>,
     val messageTemplates: List<MessageTemplateRecord>,

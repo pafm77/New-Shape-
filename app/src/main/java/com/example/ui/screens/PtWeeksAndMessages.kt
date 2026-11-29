@@ -1385,7 +1385,7 @@ fun MensagensOnlySection(
         else if (ptUid.isNotBlank()) "$cleanBaseUrl/aluno?pt=$ptUid"
         else "$cleanBaseUrl/aluno"
     }
-    val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos, nutrição e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
+    val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1503,7 +1503,7 @@ fun PtSettingsSection(
         else if (ptUid.isNotBlank()) "$cleanBaseUrl/aluno?pt=$ptUid"
         else "$cleanBaseUrl/aluno"
     }
-    val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos, nutrição e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
+    val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

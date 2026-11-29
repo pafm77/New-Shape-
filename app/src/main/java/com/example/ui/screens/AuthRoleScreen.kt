@@ -151,7 +151,7 @@ fun AuthRoleScreen(
             NewShapeLogo()
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Gestão de Treinos, Nutrição & Marcações",
+                text = "Gestão de Treinos, Avaliações & Marcações",
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondaryDark
             )
@@ -202,7 +202,7 @@ fun AuthRoleScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Gere a fila de marcações por confirmar, horários semanais, perfis de alunos, planos de treino, nutrição, avaliações físicas, finanças, fidelizações e chat privado.",
+                        text = "Gere a fila de marcações por confirmar, horários semanais, perfis de alunos, planos de treino, avaliações físicas, finanças, fidelizações e chat privado.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondaryDark
                     )
@@ -627,7 +627,7 @@ fun AuthRoleScreen(
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = "Autorizo o tratamento dos meus dados pessoais (nome, telemóvel, marcações, treinos, nutrição e avaliações físicas) pelo estúdio New Shape, nos termos do RGPD.",
+                                        text = "Autorizo o tratamento dos meus dados pessoais (nome, telemóvel, marcações, treinos e avaliações físicas) pelo estúdio New Shape, nos termos do RGPD.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondaryDark
                                     )

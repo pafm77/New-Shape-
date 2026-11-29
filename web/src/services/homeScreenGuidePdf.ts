@@ -242,7 +242,7 @@ export function buildHomeScreenGuidePdfBytes(portalUrl: string): Uint8Array {
   drawText(ops, 'Colocar a App no Ecrã Principal', 36, 68, 23, 'F2', [255, 255, 255]);
   drawText(
     ops,
-    'Acede aos teus treinos, agenda, nutrição e avaliações com 1 toque — no iPhone e Android.',
+    'Acede aos teus treinos, agenda e avaliações com 1 toque — no iPhone e Android.',
     36,
     92,
     10.5,
