@@ -8,6 +8,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.tasks.await
 import java.util.Calendar
+import java.util.TimeZone
 
 data class ImportResult(
     val added: Int,
@@ -37,15 +39,30 @@ class FirestoreStudioRepository(
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
 
-    private inline fun <reified T : Any> observeSubcollection(
+    /** Stable Monday 00:00 UTC cutoff so Firestore SQLite disk cache hits across launches all week. */
+    private fun startOfIsoWeekWeeksAgoMillis(weeksAgo: Int): Long {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            val dow = get(Calendar.DAY_OF_WEEK)
+            val daysSinceMonday = if (dow == Calendar.SUNDAY) 6 else dow - Calendar.MONDAY
+            add(Calendar.DAY_OF_YEAR, -daysSinceMonday - weeksAgo * 7)
+        }
+        return cal.timeInMillis
+    }
+
+    private inline fun <reified T : Any> observeQuery(
         uid: String,
-        subcollection: String,
+        path: String,
+        query: Query,
         crossinline sort: (List<T>) -> List<T> = { it }
     ): Flow<List<T>> = flow {
         require(uid.isNotBlank()) { "UID inválido para consulta Firestore." }
-        val path = "users/$uid/$subcollection"
         emitAll(
-            userDoc(uid).collection(subcollection)
+            query
                 .snapshots()
                 .map { snapshot ->
                     val list = snapshot.toObjects(T::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -65,19 +82,51 @@ class FirestoreStudioRepository(
         )
     }
 
+    private inline fun <reified T : Any> observeSubcollection(
+        uid: String,
+        subcollection: String,
+        crossinline sort: (List<T>) -> List<T> = { it }
+    ): Flow<List<T>> = observeQuery(
+        uid = uid,
+        path = "users/$uid/$subcollection",
+        query = userDoc(uid).collection(subcollection),
+        sort = sort
+    )
+
     fun observeClients(uid: String): Flow<List<ClientRecord>> =
         observeSubcollection<ClientRecord>(uid, "clients") { list ->
             list.sortedWith(compareByDescending<ClientRecord> { it.newClient }.thenBy { it.name.lowercase() })
         }
 
-    fun observeWeeks(uid: String): Flow<List<TrainingWeekRecord>> =
-        observeSubcollection<TrainingWeekRecord>(uid, "weeks") { it.sortedBy { w -> w.startDateMillis } }
+    fun observeWeeks(uid: String, includeFullHistory: Boolean = false): Flow<List<TrainingWeekRecord>> {
+        val col = userDoc(uid).collection("weeks")
+        val q: Query = if (includeFullHistory) {
+            col
+        } else {
+            col.whereGreaterThanOrEqualTo("startDateMillis", startOfIsoWeekWeeksAgoMillis(16))
+        }
+        return observeQuery(uid, "users/$uid/weeks", q) { it.sortedBy { w -> w.startDateMillis } }
+    }
 
-    fun observeSessions(uid: String): Flow<List<TrainingSessionRecord>> =
-        observeSubcollection<TrainingSessionRecord>(uid, "sessions") { it.sortedBy { s -> s.startMillis } }
+    fun observeSessions(uid: String, includeFullHistory: Boolean = false): Flow<List<TrainingSessionRecord>> {
+        val col = userDoc(uid).collection("sessions")
+        val q: Query = if (includeFullHistory) {
+            col
+        } else {
+            col.whereGreaterThanOrEqualTo("startMillis", startOfIsoWeekWeeksAgoMillis(12))
+        }
+        return observeQuery(uid, "users/$uid/sessions", q) { it.sortedBy { s -> s.startMillis } }
+    }
 
-    fun observeBookings(uid: String): Flow<List<BookingRecord>> =
-        observeSubcollection<BookingRecord>(uid, "bookings") { it.sortedBy { b -> b.requestedAtMillis } }
+    fun observeBookings(uid: String, includeFullHistory: Boolean = false): Flow<List<BookingRecord>> {
+        val col = userDoc(uid).collection("bookings")
+        val q: Query = if (includeFullHistory) {
+            col
+        } else {
+            col.whereGreaterThanOrEqualTo("requestedAtMillis", startOfIsoWeekWeeksAgoMillis(12))
+        }
+        return observeQuery(uid, "users/$uid/bookings", q) { it.sortedBy { b -> b.requestedAtMillis } }
+    }
 
     fun observeWeekResponses(uid: String): Flow<List<WeekResponseRecord>> =
         observeSubcollection(uid, "week_responses")
@@ -127,7 +176,13 @@ class FirestoreStudioRepository(
         observeSubcollection<WorkoutPlanItemRecord>(uid, "workout_plan_items") { it.sortedBy { i -> i.orderIndex } }
 
     fun observeChatMessages(uid: String): Flow<List<ChatMessageRecord>> =
-        observeSubcollection<ChatMessageRecord>(uid, "chat_messages") { it.sortedBy { m -> m.timestampMillis } }
+        observeQuery(
+            uid = uid,
+            path = "users/$uid/chat_messages",
+            query = userDoc(uid).collection("chat_messages")
+                .orderBy("timestampMillis", Query.Direction.DESCENDING)
+                .limit(300)
+        ) { it.sortedBy { m -> m.timestampMillis } }
 
     fun observeTemplates(uid: String): Flow<List<MessageTemplateRecord>> =
         observeSubcollection(uid, "templates")
@@ -136,22 +191,57 @@ class FirestoreStudioRepository(
         observeSubcollection<PhysicalAssessmentRecord>(uid, "physical_assessments") { it.sortedBy { a -> a.dateMillis } }
 
     fun observePtNotifications(uid: String): Flow<List<PtNotificationRecord>> =
-        observeSubcollection<PtNotificationRecord>(uid, "pt_notifications") { it.sortedByDescending { n -> n.timestampMillis } }
+        observeQuery(
+            uid = uid,
+            path = "users/$uid/pt_notifications",
+            query = userDoc(uid).collection("pt_notifications")
+                .orderBy("timestampMillis", Query.Direction.DESCENDING)
+                .limit(60)
+        ) { it.sortedByDescending { n -> n.timestampMillis } }
 
     fun observeWorkoutLoadLogs(uid: String): Flow<List<WorkoutLoadLogRecord>> =
-        observeSubcollection<WorkoutLoadLogRecord>(uid, "workout_load_logs") { it.sortedBy { l -> l.loggedAtMillis } }
+        observeQuery(
+            uid = uid,
+            path = "users/$uid/workout_load_logs",
+            query = userDoc(uid).collection("workout_load_logs")
+                .orderBy("loggedAtMillis", Query.Direction.DESCENDING)
+                .limit(300)
+        ) { it.sortedBy { l -> l.loggedAtMillis } }
 
     fun observeWaitlistEntries(uid: String): Flow<List<WaitlistEntryRecord>> =
-        observeSubcollection<WaitlistEntryRecord>(uid, "waitlist_entries") { it.sortedBy { w -> w.createdAtMillis } }
+        observeQuery(
+            uid = uid,
+            path = "users/$uid/waitlist_entries",
+            query = userDoc(uid).collection("waitlist_entries")
+                .whereGreaterThanOrEqualTo("createdAtMillis", startOfIsoWeekWeeksAgoMillis(4))
+        ) { it.sortedBy { w -> w.createdAtMillis } }
 
     fun observeStudioAnnouncements(uid: String): Flow<List<StudioAnnouncementRecord>> =
-        observeSubcollection<StudioAnnouncementRecord>(uid, "studio_announcements") { it.sortedByDescending { a -> a.createdAtMillis } }
+        observeQuery(
+            uid = uid,
+            path = "users/$uid/studio_announcements",
+            query = userDoc(uid).collection("studio_announcements")
+                .orderBy("createdAtMillis", Query.Direction.DESCENDING)
+                .limit(30)
+        ) { it.sortedByDescending { a -> a.createdAtMillis } }
 
     fun observeAnnouncementReads(uid: String): Flow<List<AnnouncementReadRecord>> =
-        observeSubcollection<AnnouncementReadRecord>(uid, "announcement_reads") { it.sortedByDescending { r -> r.readAtMillis } }
+        observeQuery(
+            uid = uid,
+            path = "users/$uid/announcement_reads",
+            query = userDoc(uid).collection("announcement_reads")
+                .orderBy("readAtMillis", Query.Direction.DESCENDING)
+                .limit(200)
+        ) { it.sortedByDescending { r -> r.readAtMillis } }
 
     fun observeWorkoutFeedback(uid: String): Flow<List<WorkoutFeedbackRecord>> =
-        observeSubcollection<WorkoutFeedbackRecord>(uid, "workout_feedback") { it.sortedByDescending { f -> f.timestampMillis } }
+        observeQuery(
+            uid = uid,
+            path = "users/$uid/workout_feedback",
+            query = userDoc(uid).collection("workout_feedback")
+                .orderBy("timestampMillis", Query.Direction.DESCENDING)
+                .limit(120)
+        ) { it.sortedByDescending { f -> f.timestampMillis } }
 
     fun observeMakeupCredits(uid: String): Flow<List<MakeupCreditRecord>> =
         observeSubcollection<MakeupCreditRecord>(uid, "makeup_credits") { it.sortedByDescending { c -> c.occurredAtMillis } }

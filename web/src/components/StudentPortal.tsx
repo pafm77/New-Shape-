@@ -143,9 +143,10 @@ interface StudentPortalProps {
   onSwitchToPt?: () => void;
   onSignOut: () => void;
   onBanner: (msg: string) => void;
+  onTabChange?: (tab: StudentTab) => void;
 }
 
-type StudentTab = 'agenda' | 'treino' | 'avaliacao' | 'mensalidade' | 'chat';
+export type StudentTab = 'agenda' | 'treino' | 'avaliacao' | 'mensalidade' | 'chat';
 
 export const StudentPortal: React.FC<StudentPortalProps> = ({
   uid,
@@ -174,8 +175,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   onSwitchToPt,
   onSignOut,
   onBanner,
+  onTabChange,
 }) => {
   const [tab, setTab] = useState<StudentTab>('agenda');
+  useEffect(() => {
+    onTabChange?.(tab);
+  }, [tab, onTabChange]);
   const [showNewAssessmentModal, setShowNewAssessmentModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [pinFormMode, setPinFormMode] = useState<'idle' | 'create' | 'change' | 'remove'>('idle');
@@ -1406,7 +1411,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       </div>
 
       {/* Mobile Bottom Nav — Idêntica ao Painel PT */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-[#323238] bg-[#18181B]/95 backdrop-blur-md lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#323238] bg-[#18181B]/95 backdrop-blur-md lg:hidden">
         {navItems.map((item) => (
           <button
             key={item.id}

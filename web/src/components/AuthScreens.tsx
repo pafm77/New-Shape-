@@ -275,8 +275,9 @@ export const AuthRoleScreen: React.FC<{
   initialPendingPinClientId?: string | null;
   onSignOut: () => void;
   onEnterPt: () => void;
-  onEnterStudent: (clientId: string) => void;
+  onEnterStudent: (clientId: string, verifiedPinHash?: string) => void;
   onSetStudentPin: (clientId: string, loginPinHash: string) => Promise<void>;
+  onLookupStudentByPhone?: (cleanPhone: string) => Promise<ClientRecord | null>;
   onRegisterNewStudent: (
     fullName: string,
     cleanPhone: string,
@@ -294,6 +295,7 @@ export const AuthRoleScreen: React.FC<{
   onEnterPt,
   onEnterStudent,
   onSetStudentPin,
+  onLookupStudentByPhone,
   onRegisterNewStudent,
 }) => {
   const [roleTab, setRoleTab] = useState<'PT' | 'STUDENT'>(
@@ -306,6 +308,7 @@ export const AuthRoleScreen: React.FC<{
   const [pendingClientId, setPendingClientId] = useState<string | null>(
     initialPendingPinClientId
   );
+  const [lookedUpClient, setLookedUpClient] = useState<ClientRecord | null>(null);
   const [phone, setPhone] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -345,7 +348,8 @@ export const AuthRoleScreen: React.FC<{
 
   const lockoutRemainingSec = Math.max(0, Math.ceil((lockoutUntilMs - nowMs) / 1000));
   const pendingClient = pendingClientId
-    ? clients.find((c) => c.id === pendingClientId) || null
+    ? clients.find((c) => c.id === pendingClientId) ||
+      (lookedUpClient?.id === pendingClientId ? lookedUpClient : null)
     : null;
   const pendingFirstName = pendingClient
     ? pendingClient.name.trim().split(/\s+/)[0] || pendingClient.name
@@ -354,6 +358,7 @@ export const AuthRoleScreen: React.FC<{
   const resetToPhoneStep = () => {
     setStudentStep('phone');
     setPendingClientId(null);
+    setLookedUpClient(null);
     setPinInput('');
     setPinConfirmInput('');
     setFailedAttempts(0);
@@ -362,7 +367,20 @@ export const AuthRoleScreen: React.FC<{
     setInfo(null);
   };
 
-  const handleStudentLogin = (e: React.FormEvent) => {
+  const resolveClientByPhone = async (clean: string): Promise<ClientRecord | null> => {
+    const localMatch = clients.find((c) => c.phone === clean);
+    if (localMatch) return localMatch;
+    if (onLookupStudentByPhone) {
+      const remoteMatch = await onLookupStudentByPhone(clean);
+      if (remoteMatch) {
+        setLookedUpClient(remoteMatch);
+        return remoteMatch;
+      }
+    }
+    return null;
+  };
+
+  const handleStudentLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
@@ -371,21 +389,28 @@ export const AuthRoleScreen: React.FC<{
       setError('Indica um número de telemóvel válido (9 dígitos, começado por 9 ou 2).');
       return;
     }
-    const existing = clients.find((c) => c.phone === clean);
-    if (existing) {
-      setPendingClientId(existing.id);
-      setPinInput('');
-      setPinConfirmInput('');
-      setFailedAttempts(0);
-      setLockoutUntilMs(0);
-      if (existing.loginPinHash) {
-        setStudentStep('verify_pin');
+    setSubmitting(true);
+    try {
+      const existing = await resolveClientByPhone(clean);
+      if (existing) {
+        setPendingClientId(existing.id);
+        setPinInput('');
+        setPinConfirmInput('');
+        setFailedAttempts(0);
+        setLockoutUntilMs(0);
+        if (existing.loginPinHash) {
+          setStudentStep('verify_pin');
+        } else {
+          setStudentStep('setup_pin');
+        }
       } else {
-        setStudentStep('setup_pin');
+        setInfo('Número ainda não registado. Preenche o teu 1º nome e sobrenome para criar conta.');
+        setIsRegisterMode(true);
       }
-    } else {
-      setInfo('Número ainda não registado. Preenche o teu 1º nome e sobrenome para criar conta.');
-      setIsRegisterMode(true);
+    } catch {
+      setError('Não foi possível verificar o telemóvel. Tenta novamente.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -415,7 +440,7 @@ export const AuthRoleScreen: React.FC<{
         setFailedAttempts(0);
         setLockoutUntilMs(0);
         setPinInput('');
-        onEnterStudent(pendingClient.id);
+        onEnterStudent(pendingClient.id, pendingClient.loginPinHash);
       } else {
         const nextFailed = failedAttempts + 1;
         setPinInput('');
@@ -458,7 +483,7 @@ export const AuthRoleScreen: React.FC<{
       await onSetStudentPin(pendingClient.id, pinHash);
       setPinInput('');
       setPinConfirmInput('');
-      onEnterStudent(pendingClient.id);
+      onEnterStudent(pendingClient.id, pinHash);
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : '';
       setError(rawMsg || 'Não foi possível guardar o PIN. Podes entrar sem PIN e tentar em Definições.');
@@ -481,15 +506,24 @@ export const AuthRoleScreen: React.FC<{
       setError('Indica um número de telemóvel válido (9 dígitos, começado por 9 ou 2).');
       return;
     }
-    const existing = clients.find((c) => c.phone === clean);
-    if (existing) {
-      setIsRegisterMode(false);
-      setPendingClientId(existing.id);
-      setPinInput('');
-      setPinConfirmInput('');
-      setStudentStep(existing.loginPinHash ? 'verify_pin' : 'setup_pin');
+    setSubmitting(true);
+    try {
+      const existing = await resolveClientByPhone(clean);
+      if (existing) {
+        setIsRegisterMode(false);
+        setPendingClientId(existing.id);
+        setPinInput('');
+        setPinConfirmInput('');
+        setStudentStep(existing.loginPinHash ? 'verify_pin' : 'setup_pin');
+        setSubmitting(false);
+        return;
+      }
+    } catch {
+      setError('Não foi possível verificar o telemóvel. Tenta novamente.');
+      setSubmitting(false);
       return;
     }
+    setSubmitting(false);
     if (pinInput.length > 0 || pinConfirmInput.length > 0) {
       if (!isValidFourDigitPin(pinInput)) {
         setError('O PIN opcional tem de ter exatamente 4 dígitos numéricos.');
@@ -890,9 +924,9 @@ export const AuthRoleScreen: React.FC<{
 
               {!isRegisterMode ? (
                 <div className="space-y-2 pt-1">
-                  <GoldButton fullWidth type="submit">
+                  <GoldButton fullWidth type="submit" disabled={submitting}>
                     <User className="h-4 w-4" />
-                    Continuar
+                    {submitting ? 'A verificar...' : 'Continuar'}
                   </GoldButton>
                   <SecondaryButton
                     fullWidth

@@ -41,6 +41,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 
@@ -90,6 +92,15 @@ private fun AppNavigation() {
             factory = viewModelFactory {
                 initializer {
                     val db = FirebaseFirestore.getInstance(databaseId)
+                    runCatching {
+                        db.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                            .setLocalCacheSettings(
+                                PersistentCacheSettings.newBuilder()
+                                    .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                                    .build()
+                            )
+                            .build()
+                    }
                     val repository = FirestoreStudioRepository(db = db, auth = Firebase.auth)
                     NewShapeViewModel(
                         repository = repository,

@@ -373,7 +373,7 @@ class NewShapeViewModel(
         }
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
+            started = SharingStarted.WhileSubscribed(120_000L),
             initialValue = StudioStreamState.Loading
         )
 

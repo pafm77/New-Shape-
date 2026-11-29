@@ -83,7 +83,7 @@ import { PtClientsSection } from './components/PtClientsSection';
 import { PtTrainingSection } from './components/PtTrainingSection';
 import { PtAssessmentSection } from './components/PtAssessmentSection';
 import { ManagementSubTab, PtManagementSection } from './components/PtManagementSection';
-import { StudentPortal } from './components/StudentPortal';
+import { StudentPortal, StudentTab } from './components/StudentPortal';
 import { BrandCard, GoldButton, Modal, SecondaryButton, StatusPill } from './components/UiPrimitives';
 
 type PtMainTab = 'home' | 'clients' | 'training' | 'assessment' | 'management';
@@ -294,6 +294,14 @@ export function App() {
 
   // UI state
   const [ptTab, setPtTab] = useState<PtMainTab>('home');
+  const [studentTab, setStudentTab] = useState<StudentTab>('agenda');
+  const [includeFullHistory, setIncludeFullHistory] = useState(false);
+  const [lazyFlags, setLazyFlags] = useState({
+    training: false,
+    assessments: false,
+    studentFinance: false,
+    ptAnnouncements: false,
+  });
   const [requestedHomeSubTab, setRequestedHomeSubTab] = useState<{
     tab: PtHomeSubTab;
     nonce: number;
@@ -610,16 +618,10 @@ export function App() {
         weekResponses: setWeekResponses,
         payments: setPayments,
         fidelizacoes: setFidelizacoes,
-        exercises: setExercises,
-        workoutPlans: setWorkoutPlans,
-        workoutPlanItems: setWorkoutPlanItems,
-        workoutLoadLogs: setWorkoutLoadLogs,
         waitlistEntries: setWaitlistEntries,
         studioAnnouncements: setStudioAnnouncements,
         announcementReads: setAnnouncementReads,
-        workoutFeedback: setWorkoutFeedback,
         makeupCredits: setMakeupCredits,
-        physicalAssessments: setAssessments,
         chatMessages: setChatMessages,
         templates: setTemplates,
         ptNotifications: (list) => {
@@ -653,12 +655,12 @@ export function App() {
         onError: (err) => handleFirestoreError(err),
       },
       {
-        includePayments: (isExternalStudentPortal && !isStudioOwner) || isSuperAdmin,
+        includePayments: isSuperAdmin && !isExternalStudentPortal,
         includePtNotifications: isStudioOwner,
         includeTemplates: isStudioOwner,
-        includeExercises: isStudioOwner,
         scopedClientId: externalScopedClientId,
         minimalAuthOnly: isExternalStudentPortal && !externalScopedClientId,
+        includeFullHistory,
       }
     );
 
@@ -670,7 +672,114 @@ export function App() {
     isSuperAdmin,
     isExternalStudentPortal,
     externalScopedClientId,
+    includeFullHistory,
   ]);
+
+  // Reset lazy bundle flags when studio or logged-in student changes
+  useEffect(() => {
+    setLazyFlags({
+      training: false,
+      assessments: false,
+      studentFinance: false,
+      ptAnnouncements: false,
+    });
+    setExercises([]);
+    setWorkoutPlans([]);
+    setWorkoutPlanItems([]);
+    setWorkoutLoadLogs([]);
+    setWorkoutFeedback([]);
+    setAssessments([]);
+    if (isExternalStudentPortal) {
+      setPayments([]);
+      setFidelizacoes([]);
+    }
+  }, [studioUid, externalScopedClientId, isExternalStudentPortal]);
+
+  // Activate lazy Firestore bundles only when the user actually visits secondary tabs
+  useEffect(() => {
+    setLazyFlags((prev) => {
+      const nextTraining =
+        prev.training ||
+        (role === 'PT' && (ptTab === 'clients' || ptTab === 'training' || ptTab === 'assessment')) ||
+        (role === 'STUDENT' && (studentTab === 'treino' || studentTab === 'avaliacao'));
+      const nextAssessments =
+        prev.assessments ||
+        (role === 'PT' && (ptTab === 'clients' || ptTab === 'assessment')) ||
+        (role === 'STUDENT' && studentTab === 'avaliacao');
+      const nextStudentFinance =
+        prev.studentFinance ||
+        (Boolean(externalScopedClientId) && role === 'STUDENT' && studentTab === 'mensalidade');
+      const nextPtAnnouncements =
+        prev.ptAnnouncements || (isStudioOwner && role === 'PT' && ptTab === 'management');
+      if (
+        nextTraining === prev.training &&
+        nextAssessments === prev.assessments &&
+        nextStudentFinance === prev.studentFinance &&
+        nextPtAnnouncements === prev.ptAnnouncements
+      ) {
+        return prev;
+      }
+      return {
+        training: nextTraining,
+        assessments: nextAssessments,
+        studentFinance: nextStudentFinance,
+        ptAnnouncements: nextPtAnnouncements,
+      };
+    });
+  }, [role, ptTab, studentTab, externalScopedClientId, isStudioOwner]);
+
+  const canSubscribeSecondary =
+    Boolean(studioUid) &&
+    (!isStudioOwner || isPtApproved) &&
+    !(isExternalStudentPortal && !externalScopedClientId);
+
+  useEffect(() => {
+    if (!canSubscribeSecondary || !lazyFlags.training) return;
+    return repo.subscribeTrainingBundle(
+      studioUid,
+      {
+        exercises: setExercises,
+        workoutPlans: setWorkoutPlans,
+        workoutPlanItems: setWorkoutPlanItems,
+        workoutLoadLogs: setWorkoutLoadLogs,
+        workoutFeedback: setWorkoutFeedback,
+        makeupCredits: externalScopedClientId ? undefined : setMakeupCredits,
+        onError: (err) => handleFirestoreError(err),
+      },
+      {
+        scopedClientId: externalScopedClientId,
+        includeExercises: isStudioOwner,
+      }
+    );
+  }, [canSubscribeSecondary, lazyFlags.training, studioUid, externalScopedClientId, isStudioOwner]);
+
+  useEffect(() => {
+    if (!canSubscribeSecondary || !lazyFlags.assessments) return;
+    return repo.subscribeAssessmentsBundle(
+      studioUid,
+      setAssessments,
+      (err) => handleFirestoreError(err),
+      externalScopedClientId
+    );
+  }, [canSubscribeSecondary, lazyFlags.assessments, studioUid, externalScopedClientId]);
+
+  useEffect(() => {
+    if (!canSubscribeSecondary || !lazyFlags.studentFinance || !externalScopedClientId) return;
+    return repo.subscribeStudentFinanceBundle(studioUid, externalScopedClientId, {
+      payments: setPayments,
+      fidelizacoes: setFidelizacoes,
+      onError: (err) => handleFirestoreError(err),
+    });
+  }, [canSubscribeSecondary, lazyFlags.studentFinance, studioUid, externalScopedClientId]);
+
+  useEffect(() => {
+    if (!canSubscribeSecondary || !lazyFlags.ptAnnouncements || !isStudioOwner) return;
+    return repo.subscribePtAnnouncementsBundle(studioUid, {
+      studioAnnouncements: setStudioAnnouncements,
+      announcementReads: setAnnouncementReads,
+      onError: (err) => handleFirestoreError(err),
+    });
+  }, [canSubscribeSecondary, lazyFlags.ptAnnouncements, studioUid, isStudioOwner]);
 
   // Automatically initialize the 30-day birth date reminder window once when PT/Admin loads
   useEffect(() => {
@@ -1093,10 +1202,11 @@ export function App() {
     markStudentPinVerified(cid, loginPinHash || undefined);
   };
 
-  const handleEnterStudent = (cid: string) => {
+  const handleEnterStudent = (cid: string, verifiedPinHash?: string) => {
     const target = clients.find((c) => c.id === cid) || null;
-    if (target?.loginPinHash) {
-      markStudentPinVerified(cid, target.loginPinHash);
+    const pinHash = verifiedPinHash || target?.loginPinHash;
+    if (pinHash) {
+      markStudentPinVerified(cid, pinHash);
     }
     localStorage.setItem('newshape_student_id', cid);
     setStudentId(cid);
@@ -1133,6 +1243,13 @@ export function App() {
         onEnterPt={() => setRole('PT')}
         onEnterStudent={handleEnterStudent}
         onSetStudentPin={handleSetStudentPin}
+        onLookupStudentByPhone={async (cleanPhone) => {
+          const found = await repo.findClientByPhone(studioUid, cleanPhone);
+          if (found) {
+            setClients((prev) => (prev.some((c) => c.id === found.id) ? prev : [...prev, found]));
+          }
+          return found;
+        }}
         onRegisterNewStudent={async (fullName, cleanPhone, rgpdConsentNote, loginPinHash) => {
           let newId: string;
           try {
@@ -1271,6 +1388,7 @@ export function App() {
           onSwitchToPt={lockedStudentOnly ? undefined : () => setRole('PT')}
           onSignOut={handleSignOut}
           onBanner={showBanner}
+          onTabChange={setStudentTab}
         />
         {bannerMsg && <FloatingToast message={bannerMsg} />}
       </>
@@ -1373,6 +1491,27 @@ export function App() {
                 {unreadNotifCount}
               </span>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIncludeFullHistory((v) => !v);
+              showBanner(
+                includeFullHistory
+                  ? 'Modo económico ativo (últimos 3 meses).'
+                  : 'A carregar histórico completo de semanas e marcações...'
+              );
+            }}
+            className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+              includeFullHistory
+                ? 'border-[#EAB308] bg-[#3D3314] text-[#FACC15]'
+                : 'border-[#323238] bg-[#242429] text-[#A1A1AA] hover:border-[#EAB308] hover:text-[#F4F4F5]'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-[#EAB308]" />
+              {includeFullHistory ? 'Histórico completo' : 'Modo 3 meses'}
+            </span>
           </button>
           <button
             type="button"
@@ -1669,7 +1808,7 @@ export function App() {
       </div>
 
       {/* Mobile Bottom Nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-[#323238] bg-[#18181B]/95 backdrop-blur-md lg:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#323238] bg-[#18181B]/95 backdrop-blur-md lg:hidden">
         {navItems.map((item) => (
           <button
             key={item.id}
