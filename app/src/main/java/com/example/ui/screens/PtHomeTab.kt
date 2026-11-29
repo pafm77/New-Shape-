@@ -362,6 +362,28 @@ private fun PorConfirmarSection(
             )
         }
 
+        item(key = "home_portal_links_card") {
+            val cleanBaseUrl = state.settings.siteBaseUrl.trimEnd('/').ifBlank { "https://newshape.vercel.app" }
+            val ptLink = "$cleanBaseUrl/painel"
+            val studentLink = remember(state.settings, state.currentUserId) {
+                val ptUid = state.settings.userId.ifBlank { state.currentUserId }
+                val code = state.settings.studentPortalCode
+                when {
+                    ptUid.isNotBlank() && code.isNotBlank() -> "$cleanBaseUrl/aluno?pt=$ptUid&code=$code"
+                    ptUid.isNotBlank() -> "$cleanBaseUrl/aluno?pt=$ptUid"
+                    else -> "$cleanBaseUrl/aluno"
+                }
+            }
+            val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos, nutrição e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
+            PortalLinksCardAndroid(
+                ptLink = ptLink,
+                studentLink = studentLink,
+                studentInviteText = studentInviteText,
+                whatsappWebMode = state.settings.whatsappWebMode,
+                onRegenerateCode = { viewModel.regenerateStudentPortalCode() }
+            )
+        }
+
         if (activeWeek != null) {
             item {
                 Surface(

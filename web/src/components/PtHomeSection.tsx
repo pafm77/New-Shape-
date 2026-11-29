@@ -557,6 +557,7 @@ const PorConfirmarView: React.FC<{
       <PortalLinksCard
         uid={uid}
         settings={settings}
+        showRegenerate
         onOpenWhatsApp={onOpenWhatsApp}
         onBanner={onBanner}
       />
@@ -2722,6 +2723,7 @@ const PortalLinksCard: React.FC<{
   onBanner: (msg: string) => void;
 }> = ({ uid, settings, showRegenerate = false, onOpenWhatsApp, onBanner }) => {
   const [regenerating, setRegenerating] = useState(false);
+  const [confirmRegenOpen, setConfirmRegenOpen] = useState(false);
   const [syncingDomain, setSyncingDomain] = useState(false);
   const ptLink = buildPtPortalLink(settings.siteBaseUrl);
   const studentLink = buildStudentPortalLink(
@@ -2738,6 +2740,19 @@ const PortalLinksCard: React.FC<{
     normalizedSavedBase.length > 0 &&
     normalizedSavedBase !== currentOrigin;
 
+  const handleConfirmRegenerate = async () => {
+    setRegenerating(true);
+    try {
+      await repo.regenerateStudentPortalCode(uid);
+      setConfirmRegenOpen(false);
+      onBanner('Novo Link do Aluno gerado! Partilha o novo link com os alunos.');
+    } catch {
+      onBanner('Não foi possível renovar o link. Tenta novamente.');
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
   return (
     <BrandCard highlight>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2749,19 +2764,11 @@ const PortalLinksCard: React.FC<{
           <button
             type="button"
             disabled={regenerating}
-            onClick={async () => {
-              setRegenerating(true);
-              try {
-                await repo.regenerateStudentPortalCode(uid);
-                onBanner('Novo código do Link do Aluno gerado!');
-              } finally {
-                setRegenerating(false);
-              }
-            }}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#323238] bg-[#242429] px-2.5 py-1 text-[11px] font-semibold text-[#A1A1AA] hover:border-[#EAB308] hover:text-white"
+            onClick={() => setConfirmRegenOpen(true)}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#EAB308]/45 bg-[#242429] px-3 py-1.5 text-xs font-bold text-[#FACC15] hover:border-[#EAB308] hover:bg-[#3D3314] transition disabled:opacity-50"
           >
-            <RefreshCw className="h-3 w-3" />
-            {regenerating ? 'A gerar...' : 'Renovar código aluno'}
+            <RefreshCw className={`h-3.5 w-3.5 ${regenerating ? 'animate-spin' : ''}`} />
+            {regenerating ? 'A gerar...' : 'Renovar link aluno'}
           </button>
         )}
       </div>
@@ -2855,6 +2862,37 @@ const PortalLinksCard: React.FC<{
           </div>
         </div>
       </div>
+
+      <Modal
+        open={confirmRegenOpen}
+        title="Renovar Link do Aluno?"
+        subtitle="Esta ação gera um novo código de acesso para o estúdio"
+        onClose={() => {
+          if (!regenerating) setConfirmRegenOpen(false);
+        }}
+      >
+        <div className="space-y-4">
+          <p className="text-xs leading-relaxed text-[#D4D4D8]">
+            Ao renovar o link, é criado um novo código de estúdio. Os links antigos já enviados aos
+            alunos deixam de abrir o portal e terás de partilhar o novo link.
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <SecondaryButton
+              disabled={regenerating}
+              onClick={() => setConfirmRegenOpen(false)}
+            >
+              Cancelar
+            </SecondaryButton>
+            <GoldButton
+              disabled={regenerating}
+              onClick={handleConfirmRegenerate}
+            >
+              <RefreshCw className={`h-4 w-4 ${regenerating ? 'animate-spin' : ''}`} />
+              {regenerating ? 'A renovar...' : 'Sim, renovar link'}
+            </GoldButton>
+          </div>
+        </div>
+      </Modal>
     </BrandCard>
   );
 };

@@ -3287,10 +3287,29 @@ export async function saveStudioSettings(
 
 export async function regenerateStudentPortalCode(uid: string): Promise<string> {
   const newCode = generatePortalCode();
-  await updateDoc(doc(subcol(uid, 'settings'), 'studio'), {
-    studentPortalCode: newCode,
-    updatedAt: serverTimestamp(),
-  });
+  const ref = doc(subcol(uid, 'settings'), 'studio');
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    await updateDoc(ref, {
+      studentPortalCode: newCode,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await setDoc(ref, {
+      userId: uid,
+      clientsCanEdit: true,
+      cutoffHours: 0,
+      cutoffMinutes: 15,
+      reminderLeadMinutes: 60,
+      whatsappWebMode: false,
+      siteBaseUrl: window.location.origin || DEFAULT_WEB_BASE_URL,
+      studentPortalCode: newCode,
+      ptWhatsappPhone: '',
+      seeded: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
   return newCode;
 }
 

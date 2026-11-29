@@ -3327,12 +3327,33 @@ class FirestoreStudioRepository(
     suspend fun regenerateStudentPortalCode(): Result<String> = try {
         val uid = requireUserId()
         val newCode = generatePortalCode()
-        userDoc(uid).collection("settings").document("studio").update(
-            mapOf(
-                "studentPortalCode" to newCode,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+        val ref = userDoc(uid).collection("settings").document("studio")
+        val snap = ref.get().await()
+        if (snap.exists()) {
+            ref.update(
+                mapOf(
+                    "studentPortalCode" to newCode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } else {
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "clientsCanEdit" to true,
+                    "cutoffHours" to 0,
+                    "cutoffMinutes" to 15,
+                    "reminderLeadMinutes" to 60,
+                    "whatsappWebMode" to false,
+                    "siteBaseUrl" to "https://newshape.vercel.app",
+                    "studentPortalCode" to newCode,
+                    "ptWhatsappPhone" to "",
+                    "seeded" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
         Result.success(newCode)
     } catch (e: CancellationException) {
         throw e

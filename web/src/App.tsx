@@ -98,6 +98,30 @@ const LS_PORTAL_CRED = 'newshape_portal_cred';
 const LS_LAST_MODE = 'newshape_last_mode';
 const LS_PIN_OK_PREFIX = 'newshape_pin_ok_';
 
+function safeGetStorage(key: string): string {
+  try {
+    return localStorage.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+function safeSetStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // ignore private-mode / WebView storage restrictions
+  }
+}
+
+function safeRemoveStorage(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function generatePortalCredential(): { email: string; password: string } {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   const rand = (len: number) =>
@@ -130,6 +154,12 @@ function mapFirebaseAuthError(err: unknown): string {
       return 'O login por E-mail/Palavra-passe ainda não está ativado na Consola Firebase (Authentication → Sign-in method → E-mail/palavra-passe).';
     case 'auth/unauthorized-domain':
       return 'Domínio não autorizado no Firebase (Authentication → Settings → Authorized domains).';
+    case 'permission-denied':
+      return 'O link do estúdio está desatualizado ou o código foi renovado. Pede ao teu Personal Trainer o novo Link do Aluno.';
+    case 'resource-exhausted':
+      return 'Foi atingido o limite diário gratuito da base de dados (renova às 08:00, hora de Portugal). Os teus dados estão seguros.';
+    case 'unavailable':
+      return 'Não foi possível ligar ao servidor. Verifica a tua ligação à internet e tenta novamente.';
     default:
       return err instanceof Error ? err.message : 'Erro ao autenticar.';
   }
@@ -142,17 +172,17 @@ export function App() {
     const urlPt = search.get('pt')?.trim() || '';
     const urlCode = search.get('code')?.trim() || '';
     const urlCid = search.get('cid')?.trim() || '';
-    if (urlPt) localStorage.setItem(LS_PORTAL_PT_UID, urlPt);
-    if (urlCode) localStorage.setItem(LS_PORTAL_CODE, urlCode);
-    if (urlCid) localStorage.setItem('newshape_student_id', urlCid);
+    if (urlPt) safeSetStorage(LS_PORTAL_PT_UID, urlPt);
+    if (urlCode) safeSetStorage(LS_PORTAL_CODE, urlCode);
+    if (urlCid) safeSetStorage('newshape_student_id', urlCid);
 
-    const savedPt = urlPt || localStorage.getItem(LS_PORTAL_PT_UID) || '';
-    const savedCode = urlCode || localStorage.getItem(LS_PORTAL_CODE) || '';
-    const savedCid = urlCid || localStorage.getItem('newshape_student_id') || '';
-    const lastMode = localStorage.getItem(LS_LAST_MODE) || '';
+    const savedPt = urlPt || safeGetStorage(LS_PORTAL_PT_UID);
+    const savedCode = urlCode || safeGetStorage(LS_PORTAL_CODE);
+    const savedCid = urlCid || safeGetStorage('newshape_student_id');
+    const lastMode = safeGetStorage(LS_LAST_MODE);
 
     if (p.startsWith('/s/')) {
-      if (savedPt && savedCode) localStorage.setItem(LS_LAST_MODE, 'STUDENT');
+      if (savedPt && savedCode) safeSetStorage(LS_LAST_MODE, 'STUDENT');
       return {
         routeType: 'STUDENT_WEEK' as const,
         weekSlug: p.slice(3).split('/')[0] || undefined,
@@ -162,7 +192,7 @@ export function App() {
       };
     }
     if (p.startsWith('/aluno')) {
-      if (savedPt && savedCode) localStorage.setItem(LS_LAST_MODE, 'STUDENT');
+      if (savedPt && savedCode) safeSetStorage(LS_LAST_MODE, 'STUDENT');
       return {
         routeType: 'STUDENT' as const,
         weekSlug: undefined,
@@ -172,7 +202,7 @@ export function App() {
       };
     }
     if (p.startsWith('/painel')) {
-      localStorage.setItem(LS_LAST_MODE, 'PT');
+      safeSetStorage(LS_LAST_MODE, 'PT');
       return {
         routeType: 'PT' as const,
         weekSlug: undefined,
@@ -186,7 +216,7 @@ export function App() {
       (urlPt && urlCode) ||
       ((p === '/' || p === '') && savedPt && savedCode && lastMode === 'STUDENT')
     ) {
-      localStorage.setItem(LS_LAST_MODE, 'STUDENT');
+      safeSetStorage(LS_LAST_MODE, 'STUDENT');
       return {
         routeType: 'STUDENT' as const,
         weekSlug: undefined,
@@ -234,7 +264,7 @@ export function App() {
     return 'NONE';
   });
   const [studentId, setStudentId] = useState<string | null>(
-    () => pathInfo.initialStudentId || localStorage.getItem('newshape_student_id')
+    () => pathInfo.initialStudentId || safeGetStorage('newshape_student_id') || null
   );
 
   // Firestore synced collections
@@ -331,7 +361,7 @@ export function App() {
   // Keep student URL & dynamic PWA manifest synced so "Add to Home Screen" always opens Student Portal directly
   useEffect(() => {
     if (!isExternalStudentPortal) return;
-    localStorage.setItem(LS_LAST_MODE, 'STUDENT');
+    safeSetStorage(LS_LAST_MODE, 'STUDENT');
     syncStudentPwaUrlAndManifest(pathInfo.portalPtUid, pathInfo.portalCode, studentId);
     if (studentId && role === 'NONE') {
       setRole('STUDENT');
@@ -342,7 +372,7 @@ export function App() {
   useEffect(() => {
     if (isExternalStudentPortal) return;
     if (pathInfo.routeType === 'PT' || (authUser && !isPortalAuthAccount)) {
-      localStorage.setItem(LS_LAST_MODE, 'PT');
+      safeSetStorage(LS_LAST_MODE, 'PT');
       syncPtPwaManifest();
     }
   }, [isExternalStudentPortal, pathInfo.routeType, authUser, isPortalAuthAccount]);
@@ -367,14 +397,14 @@ export function App() {
         if (!user) {
           let cred: { email: string; password: string } | null = null;
           try {
-            const raw = localStorage.getItem(LS_PORTAL_CRED);
+            const raw = safeGetStorage(LS_PORTAL_CRED);
             if (raw) cred = JSON.parse(raw) as { email: string; password: string };
           } catch {
             cred = null;
           }
           if (!cred?.email || !cred?.password) {
             cred = generatePortalCredential();
-            localStorage.setItem(LS_PORTAL_CRED, JSON.stringify(cred));
+            safeSetStorage(LS_PORTAL_CRED, JSON.stringify(cred));
           }
           try {
             const res = await signInWithEmailAndPassword(auth, cred.email, cred.password);
@@ -384,7 +414,13 @@ export function App() {
               typeof err === 'object' && err !== null && 'code' in err
                 ? String((err as { code?: unknown }).code)
                 : '';
-            if (code === 'auth/user-not-found' || code === 'auth/invalid-credential') {
+            if (
+              code === 'auth/user-not-found' ||
+              code === 'auth/invalid-credential' ||
+              code === 'auth/wrong-password' ||
+              code === 'auth/user-disabled' ||
+              code === 'auth/invalid-email'
+            ) {
               try {
                 const res = await createUserWithEmailAndPassword(auth, cred.email, cred.password);
                 user = res.user;
@@ -393,9 +429,12 @@ export function App() {
                   typeof createErr === 'object' && createErr !== null && 'code' in createErr
                     ? String((createErr as { code?: unknown }).code)
                     : '';
-                if (createCode === 'auth/email-already-in-use') {
+                if (
+                  createCode === 'auth/email-already-in-use' ||
+                  createCode === 'auth/invalid-email'
+                ) {
                   cred = generatePortalCredential();
-                  localStorage.setItem(LS_PORTAL_CRED, JSON.stringify(cred));
+                  safeSetStorage(LS_PORTAL_CRED, JSON.stringify(cred));
                   const res = await createUserWithEmailAndPassword(auth, cred.email, cred.password);
                   user = res.user;
                 } else {
@@ -874,10 +913,25 @@ export function App() {
                   </p>
                 </div>
               </div>
-              <div className="mt-4">
+              <div className="mt-4 space-y-2">
                 <GoldButton fullWidth onClick={() => window.location.reload()}>
                   Tentar novamente
                 </GoldButton>
+                <SecondaryButton
+                  fullWidth
+                  onClick={async () => {
+                    safeRemoveStorage(LS_PORTAL_CRED);
+                    safeRemoveStorage('newshape_student_id');
+                    try {
+                      await signOut(auth);
+                    } catch {
+                      // ignore signOut errors
+                    }
+                    window.location.reload();
+                  }}
+                >
+                  Limpar sessão e tentar de novo
+                </SecondaryButton>
               </div>
             </BrandCard>
           </div>

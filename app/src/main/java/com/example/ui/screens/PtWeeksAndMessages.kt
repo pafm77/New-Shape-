@@ -1767,7 +1767,7 @@ fun PtSettingsSection(
 }
 
 @Composable
-private fun PortalLinksCardAndroid(
+internal fun PortalLinksCardAndroid(
     ptLink: String,
     studentLink: String,
     studentInviteText: String,
@@ -1775,6 +1775,8 @@ private fun PortalLinksCardAndroid(
     onRegenerateCode: () -> Unit
 ) {
     val context = LocalContext.current
+    var showConfirmRenew by remember { mutableStateOf(false) }
+
     BrandCard(highlightBorder = true) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1785,10 +1787,28 @@ private fun PortalLinksCardAndroid(
                 "Links de Acesso (PT e Aluno)",
                 style = MaterialTheme.typography.titleMedium,
                 color = NewShapeGoldBright,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onRegenerateCode) {
-                Text("Renovar código", color = TextSecondaryDark, style = MaterialTheme.typography.labelSmall)
+            TextButton(
+                onClick = { showConfirmRenew = true },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("portal_links_renew_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Renovar link do aluno",
+                    tint = NewShapeGoldBright,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "Renovar link",
+                    color = NewShapeGoldBright,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -1816,6 +1836,48 @@ private fun PortalLinksCardAndroid(
                 modifier = Modifier.weight(1f)
             )
         }
+    }
+
+    if (showConfirmRenew) {
+        AlertDialog(
+            onDismissRequest = { showConfirmRenew = false },
+            containerColor = CharcoalSurface,
+            title = {
+                Text(
+                    "Renovar link do estúdio?",
+                    color = NewShapeGoldBright,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "Isto cria um novo código de acesso para o Portal do Aluno. Os links antigos enviados anteriormente deixarão de funcionar até enviares o novo link aos alunos.",
+                    color = TextPrimaryDark,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showConfirmRenew = false
+                        onRegenerateCode()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_renew_portal_link_btn")
+                ) {
+                    Text("Renovar agora", color = NewShapeGoldBright, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showConfirmRenew = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancelar", color = TextSecondaryDark)
+                }
+            }
+        )
     }
 }
 
