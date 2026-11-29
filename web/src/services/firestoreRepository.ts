@@ -298,46 +298,93 @@ export function subscribeStudioData(
     handlers.weeks
   );
 
-  listen<TrainingSessionRecord>(
-    'sessions',
-    (id, d) => ({
-      id,
-      userId: String(d.userId ?? uid),
-      weekKey: String(d.weekKey ?? ''),
-      dayOfWeek: Number(d.dayOfWeek ?? 1),
-      dateLabel: String(d.dateLabel ?? ''),
-      timeLabel: String(d.timeLabel ?? '18:00'),
-      durationMinutes: Number(d.durationMinutes ?? 60),
-      capacity: Number(d.capacity ?? 6),
-      note: String(d.note ?? ''),
-      startMillis: Number(d.startMillis ?? 0),
-      ptPrivatePersonal: Boolean(d.ptPrivatePersonal ?? false),
-    }),
-    (list) => list.sort((a, b) => a.startMillis - b.startMillis),
-    handlers.sessions
-  );
+  const sessionMapper = (id: string, d: Record<string, unknown>): TrainingSessionRecord => ({
+    id,
+    userId: String(d.userId ?? uid),
+    weekKey: String(d.weekKey ?? ''),
+    dayOfWeek: Number(d.dayOfWeek ?? 1),
+    dateLabel: String(d.dateLabel ?? ''),
+    timeLabel: String(d.timeLabel ?? '18:00'),
+    durationMinutes: Number(d.durationMinutes ?? 60),
+    capacity: Number(d.capacity ?? 6),
+    note: String(d.note ?? ''),
+    startMillis: Number(d.startMillis ?? 0),
+    ptPrivatePersonal: Boolean(d.ptPrivatePersonal ?? false),
+  });
 
-  listen<BookingRecord>(
-    'bookings',
-    (id, d) => ({
-      id,
-      userId: String(d.userId ?? uid),
-      sessionId: String(d.sessionId ?? ''),
-      weekKey: String(d.weekKey ?? ''),
-      clientId: String(d.clientId ?? ''),
-      status: (String(d.status ?? 'PENDING') as BookingRecord['status']),
-      attendanceStatus:
-        d.attendanceStatus === 'PRESENT' ||
-        d.attendanceStatus === 'ABSENT' ||
-        d.attendanceStatus === 'PENDING'
-          ? d.attendanceStatus
-          : '',
-      makeup: Boolean(d.makeup ?? false),
-      requestedAtMillis: Number(d.requestedAtMillis ?? 0),
-    }),
-    (list) => list.sort((a, b) => a.requestedAtMillis - b.requestedAtMillis),
-    handlers.bookings
-  );
+  if (scopedClientId) {
+    const sessionsCutoffMs = Date.now() - 180 * 86_400_000;
+    listenQuery<TrainingSessionRecord>(
+      query(subcol(uid, 'sessions'), where('startMillis', '>=', sessionsCutoffMs)),
+      sessionMapper,
+      (list) => list.sort((a, b) => a.startMillis - b.startMillis),
+      handlers.sessions
+    );
+  } else {
+    listen<TrainingSessionRecord>(
+      'sessions',
+      sessionMapper,
+      (list) => list.sort((a, b) => a.startMillis - b.startMillis),
+      handlers.sessions
+    );
+  }
+
+  const bookingMapper = (id: string, d: Record<string, unknown>): BookingRecord => ({
+    id,
+    userId: String(d.userId ?? uid),
+    sessionId: String(d.sessionId ?? ''),
+    weekKey: String(d.weekKey ?? ''),
+    clientId: String(d.clientId ?? ''),
+    status: String(d.status ?? 'PENDING') as BookingRecord['status'],
+    attendanceStatus:
+      d.attendanceStatus === 'PRESENT' ||
+      d.attendanceStatus === 'ABSENT' ||
+      d.attendanceStatus === 'PENDING'
+        ? d.attendanceStatus
+        : '',
+    makeup: Boolean(d.makeup ?? false),
+    requestedAtMillis: Number(d.requestedAtMillis ?? 0),
+  });
+
+  if (scopedClientId) {
+    // Student only needs ALL of their own bookings + recent 60d bookings for session spot counts
+    let ownBookings: BookingRecord[] = [];
+    let recentBookings: BookingRecord[] = [];
+    const emitMergedBookings = () => {
+      const merged = new Map<string, BookingRecord>();
+      recentBookings.forEach((b) => merged.set(b.id, b));
+      ownBookings.forEach((b) => merged.set(b.id, b));
+      handlers.bookings(
+        Array.from(merged.values()).sort((a, b) => a.requestedAtMillis - b.requestedAtMillis)
+      );
+    };
+    const bookingsCutoffMs = Date.now() - 60 * 86_400_000;
+    listenQuery<BookingRecord>(
+      query(subcol(uid, 'bookings'), where('clientId', '==', scopedClientId)),
+      bookingMapper,
+      (list) => list,
+      (list) => {
+        ownBookings = list;
+        emitMergedBookings();
+      }
+    );
+    listenQuery<BookingRecord>(
+      query(subcol(uid, 'bookings'), where('requestedAtMillis', '>=', bookingsCutoffMs)),
+      bookingMapper,
+      (list) => list,
+      (list) => {
+        recentBookings = list;
+        emitMergedBookings();
+      }
+    );
+  } else {
+    listen<BookingRecord>(
+      'bookings',
+      bookingMapper,
+      (list) => list.sort((a, b) => a.requestedAtMillis - b.requestedAtMillis),
+      handlers.bookings
+    );
+  }
 
   listen<WeekResponseRecord>(
     'week_responses',
@@ -411,6 +458,31 @@ export function subscribeStudioData(
     handlers.exercises([]);
   }
 
+  const workoutPlanItemMapper = (id: string, d: Record<string, unknown>): WorkoutPlanItemRecord => ({
+    id,
+    userId: String(d.userId ?? uid),
+    planId: String(d.planId ?? ''),
+    exerciseId: String(d.exerciseId ?? ''),
+    exerciseName: String(d.exerciseName ?? ''),
+    muscleGroup: String(d.muscleGroup ?? ''),
+    sets: Number(d.sets ?? 3),
+    reps: String(d.reps ?? '10-12'),
+    loadKg: String(d.loadKg ?? ''),
+    lastLoadKg: typeof d.lastLoadKg === 'string' ? d.lastLoadKg : '',
+    lastLoggedAtMillis: Number(d.lastLoggedAtMillis ?? 0),
+    restSeconds: Number(d.restSeconds ?? 90),
+    notes: String(d.notes ?? ''),
+    orderIndex: Number(d.orderIndex ?? 0),
+    supersetGroup: typeof d.supersetGroup === 'string' ? d.supersetGroup : '',
+  });
+
+  let dynamicPlanItemUnsubs: Unsubscribe[] = [];
+  let subscribedPlanIdsKey = '';
+  const clearDynamicPlanItemUnsubs = () => {
+    dynamicPlanItemUnsubs.forEach((u) => u());
+    dynamicPlanItemUnsubs = [];
+  };
+
   listen<WorkoutPlanRecord>(
     'workout_plans',
     (id, d) => ({
@@ -423,32 +495,54 @@ export function subscribeStudioData(
       createdAtMillis: Number(d.createdAtMillis ?? 0),
     }),
     (list) => list.sort((a, b) => b.createdAtMillis - a.createdAtMillis),
-    handlers.workoutPlans,
+    (plans) => {
+      handlers.workoutPlans(plans);
+      if (!scopedClientId) return;
+      const planIds = Array.from(new Set(plans.map((p) => p.id))).sort();
+      const nextKey = planIds.join('|');
+      if (nextKey === subscribedPlanIdsKey) return;
+      subscribedPlanIdsKey = nextKey;
+      clearDynamicPlanItemUnsubs();
+      if (planIds.length === 0) {
+        handlers.workoutPlanItems([]);
+        return;
+      }
+      const chunks: string[][] = [];
+      for (let i = 0; i < planIds.length; i += 30) {
+        chunks.push(planIds.slice(i, i + 30));
+      }
+      const chunkResults = new Map<number, WorkoutPlanItemRecord[]>();
+      const emitItems = () => {
+        const merged: WorkoutPlanItemRecord[] = [];
+        chunkResults.forEach((arr) => merged.push(...arr));
+        handlers.workoutPlanItems(merged.sort((a, b) => a.orderIndex - b.orderIndex));
+      };
+      chunks.forEach((chunk, idx) => {
+        const u = onSnapshot(
+          query(subcol(uid, 'workout_plan_items'), where('planId', 'in', chunk)),
+          (snap) => {
+            chunkResults.set(
+              idx,
+              snap.docs.map((d) => workoutPlanItemMapper(d.id, d.data() as Record<string, unknown>))
+            );
+            emitItems();
+          },
+          (err) => handlers.onError(err)
+        );
+        dynamicPlanItemUnsubs.push(u);
+      });
+    },
     true
   );
 
-  listen<WorkoutPlanItemRecord>(
-    'workout_plan_items',
-    (id, d) => ({
-      id,
-      userId: String(d.userId ?? uid),
-      planId: String(d.planId ?? ''),
-      exerciseId: String(d.exerciseId ?? ''),
-      exerciseName: String(d.exerciseName ?? ''),
-      muscleGroup: String(d.muscleGroup ?? ''),
-      sets: Number(d.sets ?? 3),
-      reps: String(d.reps ?? '10-12'),
-      loadKg: String(d.loadKg ?? ''),
-      lastLoadKg: typeof d.lastLoadKg === 'string' ? d.lastLoadKg : '',
-      lastLoggedAtMillis: Number(d.lastLoggedAtMillis ?? 0),
-      restSeconds: Number(d.restSeconds ?? 90),
-      notes: String(d.notes ?? ''),
-      orderIndex: Number(d.orderIndex ?? 0),
-      supersetGroup: typeof d.supersetGroup === 'string' ? d.supersetGroup : '',
-    }),
-    (list) => list.sort((a, b) => a.orderIndex - b.orderIndex),
-    handlers.workoutPlanItems
-  );
+  if (!scopedClientId) {
+    listen<WorkoutPlanItemRecord>(
+      'workout_plan_items',
+      workoutPlanItemMapper,
+      (list) => list.sort((a, b) => a.orderIndex - b.orderIndex),
+      handlers.workoutPlanItems
+    );
+  }
 
   // Foods: bundled ~380-food catalog is served locally; only custom foods are read from Firestore
   listenQuery<FoodItemRecord>(
@@ -695,7 +789,10 @@ export function subscribeStudioData(
     );
   }
 
-  return () => unsubs.forEach((u) => u());
+  return () => {
+    clearDynamicPlanItemUnsubs();
+    unsubs.forEach((u) => u());
+  };
 }
 
 // --- PT Accounts & Admin Approval ---

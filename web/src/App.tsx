@@ -95,6 +95,7 @@ type PtMainTab = 'home' | 'clients' | 'training' | 'nutrition' | 'assessment' | 
 const LS_PORTAL_PT_UID = 'newshape_portal_pt_uid';
 const LS_PORTAL_CODE = 'newshape_portal_code';
 const LS_PORTAL_CRED = 'newshape_portal_cred';
+const LS_PORTAL_JOINED = 'newshape_portal_joined_key';
 const LS_LAST_MODE = 'newshape_last_mode';
 const LS_PIN_OK_PREFIX = 'newshape_pin_ok_';
 
@@ -343,6 +344,9 @@ export function App() {
       );
       return;
     }
+    if (code === 'permission-denied' && isExternalStudentPortal) {
+      safeRemoveStorage(LS_PORTAL_JOINED);
+    }
     showBanner(msg || 'Erro ao sincronizar com a base de dados.');
   };
 
@@ -448,7 +452,11 @@ export function App() {
         }
 
         if (user && user.uid !== pathInfo.portalPtUid) {
-          await repo.joinStudioPortal(pathInfo.portalPtUid, pathInfo.portalCode, user.uid);
+          const joinKey = `${pathInfo.portalPtUid}:${pathInfo.portalCode}:${user.uid}`;
+          if (safeGetStorage(LS_PORTAL_JOINED) !== joinKey) {
+            await repo.joinStudioPortal(pathInfo.portalPtUid, pathInfo.portalCode, user.uid);
+            safeSetStorage(LS_PORTAL_JOINED, joinKey);
+          }
         }
         if (!cancelled) {
           setPortalJoinState('joined');
@@ -921,6 +929,7 @@ export function App() {
                   fullWidth
                   onClick={async () => {
                     safeRemoveStorage(LS_PORTAL_CRED);
+                    safeRemoveStorage(LS_PORTAL_JOINED);
                     safeRemoveStorage('newshape_student_id');
                     try {
                       await signOut(auth);
