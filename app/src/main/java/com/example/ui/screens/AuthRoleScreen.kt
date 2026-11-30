@@ -202,7 +202,7 @@ fun AuthRoleScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Gere a fila de marcações por confirmar, horários semanais, perfis de alunos, planos de treino, avaliações físicas, finanças, fidelizações e chat privado.",
+                        text = "Gere a fila de marcações por confirmar, horários semanais, perfis de alunos, planos de treino, avaliações físicas, finanças e fidelizações.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondaryDark
                     )

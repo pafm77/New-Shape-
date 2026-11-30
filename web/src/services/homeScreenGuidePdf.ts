@@ -448,7 +448,7 @@ export function buildHomeScreenGuidePdfBytes(portalUrl: string): Uint8Array {
     '• Entra apenas com o teu número de telemóvel (9 dígitos) — sem precisar de palavra-passe.',
     '• Na 1.ª vez, aceita as notificações para receberes lembretes antes dos teus treinos confirmados.',
     '• Em Agenda podes marcar treinos dia a dia e consultar os confirmados na subaba Marcações.',
-    '• Qualquer dúvida, fala diretamente com o teu Personal Trainer pelo Chat da App ou WhatsApp.',
+    '• Qualquer dúvida, fala diretamente com o teu Personal Trainer pelo WhatsApp.',
   ];
   tips.forEach((tip, i) => {
     drawText(ops, tip, 52, tipsY + 41 + i * 14.5, 9.1, 'F1', [228, 228, 231]);

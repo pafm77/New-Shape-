@@ -7,7 +7,6 @@ import {
   Dumbbell,
   FileText,
   KeyRound,
-  MessageCircle,
   Plus,
   Search,
   Trash2,
@@ -89,7 +88,6 @@ interface PtClientsSectionProps {
   workoutPlanItems: WorkoutPlanItemRecord[];
   workoutLoadLogs: WorkoutLoadLogRecord[];
   onJumpToWorkout: (clientId: string) => void;
-  onJumpToChat: (clientId: string) => void;
   onBanner: (msg: string) => void;
 }
 
@@ -110,7 +108,6 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
   workoutPlanItems,
   workoutLoadLogs,
   onJumpToWorkout,
-  onJumpToChat,
   onBanner,
 }) => {
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
@@ -204,7 +201,6 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
         currentMonthLabel={currentMonthLabel}
         onBack={() => setSelectedClientId(null)}
         onJumpToWorkout={() => onJumpToWorkout(selectedClient.id)}
-        onJumpToChat={() => onJumpToChat(selectedClient.id)}
         onBanner={onBanner}
       />
     );
@@ -582,7 +578,6 @@ const ClientProfileView: React.FC<{
   currentMonthLabel: string;
   onBack: () => void;
   onJumpToWorkout: () => void;
-  onJumpToChat: () => void;
   onBanner: (msg: string) => void;
 }> = ({
   uid,
@@ -605,7 +600,6 @@ const ClientProfileView: React.FC<{
   currentMonthLabel,
   onBack,
   onJumpToWorkout,
-  onJumpToChat,
   onBanner,
 }) => {
   const [profileTab, setProfileTab] = useState<'profile' | 'attendance'>('profile');
@@ -771,14 +765,10 @@ const ClientProfileView: React.FC<{
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <SecondaryButton onClick={onJumpToWorkout}>
           <Dumbbell className="h-4 w-4" />
           Treino
-        </SecondaryButton>
-        <SecondaryButton onClick={onJumpToChat}>
-          <MessageCircle className="h-4 w-4" />
-          Chat
         </SecondaryButton>
         <GoldButton
           onClick={() => {
@@ -1556,7 +1546,7 @@ const ClientProfileView: React.FC<{
               </h3>
               <p className="text-xs text-[#A1A1AA]">
                 Remove permanentemente a conta de {client.name} e todos os seus dados (marcações,
-                planos de treino, avaliações, pagamentos, fidelizações e chat).
+                planos de treino, avaliações, pagamentos e fidelizações).
               </p>
             </div>
             <button
@@ -1669,8 +1659,7 @@ const DeleteClientConfirmModal: React.FC<{
           </p>
           <p className="text-[#D4D4D8] leading-relaxed">
             Serão eliminados permanentemente o perfil do aluno, marcações, planos de treino,
-            registos de cargas, avaliações físicas, pagamentos, fidelizações e mensagens
-            de chat.
+            registos de cargas, avaliações físicas, pagamentos e fidelizações.
           </p>
         </div>
 

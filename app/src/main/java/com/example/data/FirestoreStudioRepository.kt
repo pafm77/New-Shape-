@@ -175,15 +175,6 @@ class FirestoreStudioRepository(
     fun observeWorkoutPlanItems(uid: String): Flow<List<WorkoutPlanItemRecord>> =
         observeSubcollection<WorkoutPlanItemRecord>(uid, "workout_plan_items") { it.sortedBy { i -> i.orderIndex } }
 
-    fun observeChatMessages(uid: String): Flow<List<ChatMessageRecord>> =
-        observeQuery(
-            uid = uid,
-            path = "users/$uid/chat_messages",
-            query = userDoc(uid).collection("chat_messages")
-                .orderBy("timestampMillis", Query.Direction.DESCENDING)
-                .limit(300)
-        ) { it.sortedBy { m -> m.timestampMillis } }
-
     fun observeTemplates(uid: String): Flow<List<MessageTemplateRecord>> =
         observeSubcollection(uid, "templates")
 
@@ -197,7 +188,7 @@ class FirestoreStudioRepository(
             query = userDoc(uid).collection("pt_notifications")
                 .orderBy("timestampMillis", Query.Direction.DESCENDING)
                 .limit(60)
-        ) { it.sortedByDescending { n -> n.timestampMillis } }
+        ) { list -> list.filter { it.type != "CHAT" }.sortedByDescending { n -> n.timestampMillis } }
 
     fun observeWorkoutLoadLogs(uid: String): Flow<List<WorkoutLoadLogRecord>> =
         observeQuery(
@@ -732,35 +723,6 @@ class FirestoreStudioRepository(
                 )
             }
 
-            // Chat Messages
-            writes += userDoc(uid).collection("chat_messages").document("chat_1") to mapOf(
-                "userId" to uid,
-                "clientId" to "client_ana",
-                "senderRole" to "STUDENT",
-                "text" to "Olá! Posso aumentar 2.5kg no agachamento esta semana?",
-                "timestampMillis" to now - 7_200_000,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            writes += userDoc(uid).collection("chat_messages").document("chat_2") to mapOf(
-                "userId" to uid,
-                "clientId" to "client_ana",
-                "senderRole" to "PT",
-                "text" to "Olá Ana! Sim, se fizeres as 8 repetições limpas na primeira série, sobe para 52.5 kg 💪",
-                "timestampMillis" to now - 5_400_000,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            writes += userDoc(uid).collection("chat_messages").document("chat_3") to mapOf(
-                "userId" to uid,
-                "clientId" to "client_eva",
-                "senderRole" to "STUDENT",
-                "text" to "Já marquei os treinos desta semana na agenda!",
-                "timestampMillis" to now - 3_600_000,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-
             // Sample Physical Assessments for Ana
             listOf(
                 listOf("pa_ana_1", now - dayMs * 60, 68.5, 29, 166.0, "F", 26.8, 36.6, 6.0, "Avaliação inicial"),
@@ -993,7 +955,6 @@ class FirestoreStudioRepository(
                 "workout_feedback",
                 "announcement_reads",
                 "physical_assessments",
-                "chat_messages",
                 "pt_notifications",
                 "portal_members"
             )
@@ -3108,105 +3069,6 @@ class FirestoreStudioRepository(
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.DELETE, "users/$uidOrUnknown/physical_assessments/$assessmentId")
-        Result.failure(e)
-    }
-
-    // --- Chat ---
-    suspend fun sendChatMessage(
-        clientId: String,
-        senderRole: String,
-        text: String,
-        senderClientName: String = ""
-    ): Result<Unit> = try {
-        val uid = requireUserId()
-        val cleanText = text.trim().take(2000)
-        require(cleanText.isNotEmpty())
-        val now = System.currentTimeMillis()
-        userDoc(uid).collection("chat_messages").document().set(
-            mapOf(
-                "userId" to uid,
-                "clientId" to clientId,
-                "senderRole" to senderRole,
-                "text" to cleanText,
-                "timestampMillis" to now,
-                "deliveredAtMillis" to 0L,
-                "readAtMillis" to 0L,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-        if (senderRole == "STUDENT") {
-            runCatching {
-                val preview = if (cleanText.length > 140) "${cleanText.take(137)}..." else cleanText
-                createPtNotification(
-                    clientId = clientId,
-                    clientName = senderClientName.ifBlank { "Aluno" },
-                    type = "CHAT",
-                    summary = preview,
-                    weekKey = ""
-                )
-            }
-        }
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.CREATE, "users/$uidOrUnknown/chat_messages")
-        Result.failure(e)
-    }
-
-    suspend fun markChatMessagesDelivered(messageIds: List<String>): Result<Unit> = try {
-        val uid = requireUserId()
-        if (messageIds.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            messageIds.chunked(400).forEach { chunk ->
-                val batch = db.batch()
-                chunk.forEach { id ->
-                    batch.update(
-                        userDoc(uid).collection("chat_messages").document(id),
-                        mapOf(
-                            "deliveredAtMillis" to now,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-                batch.commit().await()
-            }
-        }
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.UPDATE, "users/$uidOrUnknown/chat_messages")
-        Result.failure(e)
-    }
-
-    suspend fun markChatMessagesRead(messages: List<ChatMessageRecord>): Result<Unit> = try {
-        val uid = requireUserId()
-        val unread = messages.filter { it.readAtMillis == 0L }
-        if (unread.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            unread.chunked(400).forEach { chunk ->
-                val batch = db.batch()
-                chunk.forEach { msg ->
-                    val delivered = if (msg.deliveredAtMillis > 0L) msg.deliveredAtMillis else now
-                    batch.update(
-                        userDoc(uid).collection("chat_messages").document(msg.id),
-                        mapOf(
-                            "deliveredAtMillis" to delivered,
-                            "readAtMillis" to now,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-                batch.commit().await()
-            }
-        }
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.UPDATE, "users/$uidOrUnknown/chat_messages")
         Result.failure(e)
     }
 

@@ -40,8 +40,7 @@ import com.example.ui.theme.*
 fun PtManagementTab(
     state: StudioUiState,
     viewModel: NewShapeViewModel,
-    initialSubTab: Int = 0,
-    initialChatClientId: String? = null
+    initialSubTab: Int = 0
 ) {
     val inactiveCount = remember(state.clients, state.sessions, state.bookings) {
         countInactiveActiveStudents(state.clients, state.sessions, state.bookings, 7)
@@ -59,14 +58,13 @@ fun PtManagementTab(
         state.studioAnnouncements.count { it.active && it.expiresAtMillis > now }
     }
 
-    val subTabs = remember(state.isSuperAdmin, state.pendingPtApprovalsCount, state.unreadPtChatCount) {
+    val subTabs = remember(state.isSuperAdmin, state.pendingPtApprovalsCount) {
         if (state.isSuperAdmin) {
             val teamTitle = if (state.pendingPtApprovalsCount > 0) "Equipa PT (${state.pendingPtApprovalsCount})" else "Equipa PT"
             listOf(
                 "FINANCES" to "Finanças",
                 "ATTENDANCE" to "Assiduidade",
                 "FIDELIZACOES" to "Fidelizações",
-                "CHAT" to "Chat",
                 "TEAM" to teamTitle,
                 "ANNOUNCEMENTS" to "Avisos",
                 "GUIDE" to "Guia App (PDF)"
@@ -75,7 +73,6 @@ fun PtManagementTab(
             listOf(
                 "ATTENDANCE" to "Assiduidade",
                 "FIDELIZACOES" to "Fidelizações",
-                "CHAT" to "Chat",
                 "ANNOUNCEMENTS" to "Avisos",
                 "GUIDE" to "Guia App (PDF)"
             )
@@ -85,7 +82,6 @@ fun PtManagementTab(
     var selectedSubTab by remember(initialSubTab, state.isSuperAdmin) {
         mutableIntStateOf(initialSubTab.coerceIn(0, subTabs.lastIndex))
     }
-    var activeChatClientId by remember(initialChatClientId) { mutableStateOf(initialChatClientId) }
 
     val safeIndex = selectedSubTab.coerceIn(0, subTabs.lastIndex)
     val currentKey = subTabs[safeIndex].first
@@ -100,7 +96,6 @@ fun PtManagementTab(
         ) {
             subTabs.forEachIndexed { idx, (key, title) ->
                 val badgeNum = when (key) {
-                    "CHAT" -> state.unreadPtChatCount
                     "ATTENDANCE" -> inactiveCount
                     "FIDELIZACOES" -> expiringFidCount
                     "ANNOUNCEMENTS" -> activeAnnouncementsCount
@@ -108,10 +103,7 @@ fun PtManagementTab(
                 }
                 Tab(
                     selected = safeIndex == idx,
-                    onClick = {
-                        selectedSubTab = idx
-                        if (key != "CHAT") activeChatClientId = null
-                    },
+                    onClick = { selectedSubTab = idx },
                     modifier = Modifier.testTag("pt_mgmt_subtab_$key"),
                     text = {
                         Row(
@@ -125,8 +117,8 @@ fun PtManagementTab(
                             )
                             if (badgeNum > 0) {
                                 Badge(
-                                    containerColor = if (key == "CHAT") DangerRed else PendingAmber,
-                                    contentColor = if (key == "CHAT") TextPrimaryDark else TextOnGold
+                                    containerColor = PendingAmber,
+                                    contentColor = TextOnGold
                                 ) {
                                     Text(badgeNum.toString())
                                 }
@@ -141,12 +133,6 @@ fun PtManagementTab(
             "FINANCES" -> if (state.isSuperAdmin) FinancesSection(state = state, viewModel = viewModel)
             "ATTENDANCE" -> PtAttendanceSection(state = state)
             "FIDELIZACOES" -> FidelizacoesSection(state = state, viewModel = viewModel)
-            "CHAT" -> PtChatSection(
-                state = state,
-                viewModel = viewModel,
-                activeChatClientId = activeChatClientId,
-                onSelectClient = { activeChatClientId = it }
-            )
             "TEAM" -> if (state.isSuperAdmin) PtTeamApprovalsSection(state = state, viewModel = viewModel)
             "ANNOUNCEMENTS" -> PtAnnouncementsSection(state = state, viewModel = viewModel)
             "GUIDE" -> PtAppInstallGuideSection(state = state)
@@ -1343,160 +1329,6 @@ private fun FidelizacoesSection(
     }
 }
 
-@Composable
-private fun PtChatSection(
-    state: StudioUiState,
-    viewModel: NewShapeViewModel,
-    activeChatClientId: String?,
-    onSelectClient: (String?) -> Unit
-) {
-    val activeClient = activeChatClientId?.let { id -> state.clients.find { it.id == id } }
-    if (activeClient != null) {
-        val threadMessages = state.chatMessages.filter { it.clientId == activeClient.id }
-        PrivateChatScreen(
-            client = activeClient,
-            messages = threadMessages,
-            viewerRole = "PT",
-            onSendMessage = { text -> viewModel.sendChatMessage(activeClient.id, "PT", text) },
-            onMarkRead = { viewModel.markChatThreadRead(activeClient.id, "PT") },
-            onBack = { onSelectClient(null) }
-        )
-        return
-    }
-
-    val sortedThreads = remember(state.clients, state.chatMessages) {
-        val activeClients = state.clients.filter { it.active }
-        val msgsByClient = state.chatMessages.groupBy { it.clientId }
-        activeClients
-            .map { client ->
-                val msgs = msgsByClient[client.id].orEmpty()
-                val unreadMsgs = msgs.filter { it.senderRole == "STUDENT" && it.readAtMillis == 0L }
-                val lastMsg = msgs.lastOrNull()
-                val latestUnreadTs = unreadMsgs.lastOrNull()?.timestampMillis ?: 0L
-                val latestMsgTs = lastMsg?.timestampMillis ?: 0L
-                Triple(client, unreadMsgs.size, Triple(lastMsg, latestUnreadTs, latestMsgTs))
-            }
-            .sortedWith(
-                compareByDescending<Triple<ClientRecord, Int, Triple<com.example.data.model.ChatMessageRecord?, Long, Long>>> {
-                    if (it.second > 0) 1 else 0
-                }
-                    .thenByDescending { it.third.second }
-                    .thenByDescending { it.third.third }
-                    .thenBy { it.first.name.lowercase() }
-            )
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Chat Privado com Alunos", style = MaterialTheme.typography.headlineMedium, color = TextPrimaryDark)
-                    Text("Mensagens por ler aparecem automaticamente no topo.", style = MaterialTheme.typography.bodySmall, color = TextSecondaryDark)
-                }
-                if (state.unreadPtChatCount > 0) {
-                    StatusPill(
-                        text = "${state.unreadPtChatCount} por ler",
-                        textColor = DangerRed,
-                        containerColor = DangerRedContainer
-                    )
-                }
-            }
-        }
-
-        if (sortedThreads.isEmpty()) {
-            item {
-                EmptyStateBox(
-                    icon = Icons.AutoMirrored.Filled.Chat,
-                    title = "Sem alunos ativos",
-                    subtitle = "Adiciona alunos para iniciar conversas privadas."
-                )
-            }
-        } else {
-            items(sortedThreads, key = { it.first.id }) { (client, unreadCount, meta) ->
-                val lastMsg = meta.first
-                val hasUnread = unreadCount > 0
-                Surface(
-                    color = if (hasUnread) ElevatedCharcoal else CharcoalSurface,
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, if (hasUnread) NewShapeGold else HairlineBorder),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .clickable { onSelectClient(client.id) }
-                        .testTag("chat_thread_${client.id}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = client.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
-                                color = TextPrimaryDark
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (lastMsg != null && lastMsg.senderRole == "PT") {
-                                    ChatReceiptStatusIcon(message = lastMsg, onGoldBubble = false)
-                                }
-                                Text(
-                                    text = when {
-                                        lastMsg == null -> "Tocar para enviar mensagem..."
-                                        lastMsg.senderRole == "PT" -> "Tu: ${lastMsg.text}"
-                                        else -> lastMsg.text
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = if (hasUnread) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = when {
-                                        hasUnread -> TextPrimaryDark
-                                        lastMsg != null -> TextSecondaryDark
-                                        else -> NewShapeGold
-                                    },
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (lastMsg != null) {
-                                Text(
-                                    text = formatTimeAgo(lastMsg.timestampMillis),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (hasUnread) NewShapeGoldBright else TextSecondaryDark
-                                )
-                            }
-                            if (hasUnread) {
-                                Badge(
-                                    containerColor = DangerRed,
-                                    contentColor = TextPrimaryDark
-                                ) {
-                                    Text(unreadCount.toString())
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun PtTeamApprovalsSection(

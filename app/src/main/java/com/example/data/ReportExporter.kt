@@ -792,7 +792,7 @@ object ReportExporter {
             "• Entra apenas com o teu número de telemóvel (9 dígitos) — sem precisar de palavra-passe.",
             "• Na 1.ª vez, aceita as notificações para receberes lembretes antes dos teus treinos confirmados.",
             "• Em Agenda podes marcar treinos dia a dia e consultar os confirmados na subaba Marcações.",
-            "• Qualquer dúvida, fala diretamente com o teu Personal Trainer pelo Chat da App ou WhatsApp."
+            "• Qualquer dúvida, fala diretamente com o teu Personal Trainer pelo WhatsApp."
         )
         val tipPaint = textPaint("#E4E4E7", 9.0f)
         tips.forEachIndexed { i, tip ->

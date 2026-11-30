@@ -1,30 +1,25 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
   Check,
-  CheckCheck,
   CreditCard,
   Edit3,
   MessageCircle,
   Plus,
   Search,
-  Send,
   ShieldCheck,
   Trash2,
-  ArrowLeft,
   UserX,
   X,
 } from 'lucide-react';
 import {
   AnnouncementReadRecord,
   BookingRecord,
-  ChatMessageRecord,
   ClientRecord,
   FidelizacaoRecord,
   PaymentRecord,
   PtAccountRecord,
-  PtNotificationRecord,
   StudioAnnouncementRecord,
   StudioSettingsRecord,
   TrainingSessionRecord,
@@ -70,7 +65,6 @@ export type ManagementSubTab =
   | 'announcements'
   | 'team'
   | 'fidelizacao'
-  | 'chat'
   | 'guide';
 
 interface PtManagementSectionProps {
@@ -81,15 +75,12 @@ interface PtManagementSectionProps {
   bookings?: BookingRecord[];
   payments: PaymentRecord[];
   fidelizacoes: FidelizacaoRecord[];
-  chatMessages: ChatMessageRecord[];
-  ptNotifications?: PtNotificationRecord[];
   ptAccounts: PtAccountRecord[];
   studioAnnouncements?: StudioAnnouncementRecord[];
   announcementReads?: AnnouncementReadRecord[];
   settings: StudioSettingsRecord;
   whatsappWebMode?: boolean;
   initialSubTab?: ManagementSubTab;
-  initialChatClientId?: string;
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
 }
@@ -102,15 +93,12 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
   bookings = [],
   payments,
   fidelizacoes,
-  chatMessages,
-  ptNotifications = [],
   ptAccounts,
   studioAnnouncements = [],
   announcementReads = [],
   settings,
   whatsappWebMode = false,
   initialSubTab = 'finance',
-  initialChatClientId = '',
   onOpenWhatsApp,
   onBanner,
 }) => {
@@ -119,7 +107,6 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
       ? 'fidelizacao'
       : initialSubTab;
   const [subTab, setSubTab] = useState<ManagementSubTab>(safeInitial);
-  const [selectedChatClientId, setSelectedChatClientId] = useState(initialChatClientId);
 
   useEffect(() => {
     if (!initialSubTab) return;
@@ -130,18 +117,9 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
     }
   }, [initialSubTab, isSuperAdmin]);
 
-  useEffect(() => {
-    if (initialChatClientId) setSelectedChatClientId(initialChatClientId);
-  }, [initialChatClientId]);
-
   const pendingPtCount = useMemo(
     () => ptAccounts.filter((a) => !a.isAdmin && a.status === 'PENDING').length,
     [ptAccounts]
-  );
-
-  const unreadChatCount = useMemo(
-    () => chatMessages.filter((m) => m.senderRole === 'STUDENT' && !m.readAtMillis).length,
-    [chatMessages]
   );
 
   const inactiveStudentsCount = useMemo(
@@ -180,7 +158,6 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
           label: 'Fidelizações',
           badge: expiringFidCount > 0 ? expiringFidCount : undefined,
         },
-        { id: 'chat', label: 'Chat', badge: unreadChatCount > 0 ? unreadChatCount : undefined },
         {
           id: 'team',
           label: 'Equipa PT',
@@ -204,7 +181,6 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
           label: 'Fidelizações',
           badge: expiringFidCount > 0 ? expiringFidCount : undefined,
         },
-        { id: 'chat', label: 'Chat', badge: unreadChatCount > 0 ? unreadChatCount : undefined },
         { id: 'guide', label: 'Guia App (PDF)' },
       ];
 
@@ -212,7 +188,7 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
     <div className="space-y-4">
       <div
         className={`grid gap-1.5 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-1.5 ${
-          isSuperAdmin ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7' : 'grid-cols-2 sm:grid-cols-5'
+          isSuperAdmin ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6' : 'grid-cols-2 sm:grid-cols-4'
         }`}
       >
         {tabs.map((t) => (
@@ -285,17 +261,6 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
           fidelizacoes={fidelizacoes}
           onOpenWhatsApp={onOpenWhatsApp}
           onBanner={onBanner}
-        />
-      )}
-
-      {subTab === 'chat' && (
-        <PtChatSubTab
-          uid={uid}
-          clients={clients}
-          chatMessages={chatMessages}
-          ptNotifications={ptNotifications}
-          selectedClientId={selectedChatClientId}
-          onSelectClient={setSelectedChatClientId}
         />
       )}
 
@@ -1853,375 +1818,5 @@ export const FidelizacaoModal: React.FC<{
         </div>
       </div>
     </Modal>
-  );
-};
-
-const MessageReceiptIcon: React.FC<{
-  message: ChatMessageRecord;
-  onGoldBubble?: boolean;
-}> = ({ message, onGoldBubble = true }) => {
-  const isRead = Boolean(message.readAtMillis && message.readAtMillis > 0);
-  const isDelivered = Boolean(message.deliveredAtMillis && message.deliveredAtMillis > 0);
-
-  if (isRead) {
-    return (
-      <span
-        title="Lida"
-        aria-label="Mensagem lida"
-        className={`inline-flex items-center ${
-          onGoldBubble ? 'text-[#1E40AF]' : 'text-[#38BDF8]'
-        }`}
-      >
-        <CheckCheck className="h-3.5 w-3.5 stroke-[2.5]" />
-      </span>
-    );
-  }
-  if (isDelivered) {
-    return (
-      <span
-        title="Entregue"
-        aria-label="Mensagem entregue"
-        className={`inline-flex items-center ${
-          onGoldBubble ? 'text-[#121214]/75' : 'text-[#A1A1AA]'
-        }`}
-      >
-        <CheckCheck className="h-3.5 w-3.5 stroke-[2.2]" />
-      </span>
-    );
-  }
-  return (
-    <span
-      title="Enviada"
-      aria-label="Mensagem enviada"
-      className={`inline-flex items-center ${
-        onGoldBubble ? 'text-[#121214]/60' : 'text-[#71717A]'
-      }`}
-    >
-      <Check className="h-3.5 w-3.5 stroke-[2.2]" />
-    </span>
-  );
-};
-
-const PtChatSubTab: React.FC<{
-  uid: string;
-  clients: ClientRecord[];
-  chatMessages: ChatMessageRecord[];
-  ptNotifications?: PtNotificationRecord[];
-  selectedClientId: string;
-  onSelectClient: (clientId: string) => void;
-}> = ({
-  uid,
-  clients,
-  chatMessages,
-  ptNotifications = [],
-  selectedClientId,
-  onSelectClient,
-}) => {
-  const activeClients = useMemo(() => clients.filter((c) => c.active), [clients]);
-  const selectedClient = clients.find((c) => c.id === selectedClientId) || null;
-
-  const sortedThreads = useMemo(() => {
-    const msgsByClient = new Map<string, ChatMessageRecord[]>();
-    chatMessages.forEach((m) => {
-      const list = msgsByClient.get(m.clientId) || [];
-      list.push(m);
-      msgsByClient.set(m.clientId, list);
-    });
-
-    return activeClients
-      .map((client) => {
-        const msgs = msgsByClient.get(client.id) || [];
-        const unreadMsgs = msgs.filter((m) => m.senderRole === 'STUDENT' && !m.readAtMillis);
-        const lastMsg = msgs[msgs.length - 1] || null;
-        const latestUnreadTs = unreadMsgs.length > 0 ? unreadMsgs[unreadMsgs.length - 1].timestampMillis : 0;
-        return {
-          client,
-          msgs,
-          unreadCount: unreadMsgs.length,
-          lastMsg,
-          latestUnreadTs,
-          latestMsgTs: lastMsg ? lastMsg.timestampMillis : 0,
-        };
-      })
-      .sort((a, b) => {
-        // 1) Unread conversations ALWAYS at the top (most recent unread first)
-        const aUnread = a.unreadCount > 0 ? 1 : 0;
-        const bUnread = b.unreadCount > 0 ? 1 : 0;
-        if (aUnread !== bUnread) return bUnread - aUnread;
-        if (a.latestUnreadTs !== b.latestUnreadTs) return b.latestUnreadTs - a.latestUnreadTs;
-        // 2) Conversations with messages (most recent first)
-        if (a.latestMsgTs !== b.latestMsgTs) return b.latestMsgTs - a.latestMsgTs;
-        // 3) Alphabetical
-        return a.client.name.localeCompare(b.client.name, 'pt');
-      });
-  }, [activeClients, chatMessages]);
-
-  if (selectedClient) {
-    return (
-      <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onSelectClient('')}
-            className="rounded-xl p-2 text-[#EAB308] hover:bg-[#242429]"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <div>
-            <h3 className="text-lg font-bold text-[#F4F4F5]">{selectedClient.name}</h3>
-            <p className="text-xs text-[#A1A1AA]">
-              Chat privado · {selectedClient.phone ? formatPhoneDisplay(selectedClient.phone) : 'Sem telemóvel'}
-            </p>
-          </div>
-        </div>
-
-        <PrivateChatPanel
-          uid={uid}
-          clientId={selectedClient.id}
-          clientName={selectedClient.name}
-          viewerRole="PT"
-          messages={chatMessages.filter((m) => m.clientId === selectedClient.id)}
-          ptNotifications={ptNotifications}
-        />
-      </div>
-    );
-  }
-
-  const totalUnread = sortedThreads.reduce((acc, t) => acc + t.unreadCount, 0);
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-xl font-bold text-[#F4F4F5]">Chat Privado com Alunos</h2>
-          <p className="text-xs text-[#A1A1AA]">
-            Mensagens por ler aparecem automaticamente no topo
-          </p>
-        </div>
-        {totalUnread > 0 && (
-          <StatusPill tone="red">
-            {totalUnread} {totalUnread === 1 ? 'mensagem por ler' : 'mensagens por ler'}
-          </StatusPill>
-        )}
-      </div>
-
-      {sortedThreads.length === 0 ? (
-        <EmptyState
-          icon={<MessageCircle className="h-6 w-6" />}
-          title="Sem alunos ativos"
-          subtitle="Adiciona alunos no separador Alunos para iniciar conversas."
-        />
-      ) : (
-        <div className="space-y-2">
-          {sortedThreads.map(({ client: c, unreadCount, lastMsg }) => {
-            const hasUnread = unreadCount > 0;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => onSelectClient(c.id)}
-                className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition ${
-                  hasUnread
-                    ? 'border-[#EAB308]/80 bg-[#3D3314]/30 hover:border-[#FACC15]'
-                    : 'border-[#323238] bg-[#1B1B1E] hover:border-[#EAB308]/60'
-                }`}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-bold text-[#F4F4F5]">{c.name}</p>
-                    {hasUnread && (
-                      <span className="h-2 w-2 rounded-full bg-[#EF4444]" aria-hidden="true" />
-                    )}
-                  </div>
-                  <p
-                    className={`mt-0.5 flex items-center gap-1 truncate text-xs ${
-                      hasUnread ? 'font-semibold text-[#F4F4F5]' : 'text-[#A1A1AA]'
-                    }`}
-                  >
-                    {lastMsg && lastMsg.senderRole === 'PT' && (
-                      <MessageReceiptIcon message={lastMsg} onGoldBubble={false} />
-                    )}
-                    <span className="truncate">
-                      {lastMsg
-                        ? `${lastMsg.senderRole === 'PT' ? 'Tu: ' : ''}${lastMsg.text}`
-                        : 'Nenhuma mensagem ainda — toca para conversar'}
-                    </span>
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  {lastMsg && (
-                    <span
-                      className={`text-[11px] ${
-                        hasUnread ? 'font-bold text-[#FACC15]' : 'text-[#A1A1AA]'
-                      }`}
-                    >
-                      {formatTimeAgo(lastMsg.timestampMillis)}
-                    </span>
-                  )}
-                  {hasUnread && (
-                    <span className="rounded-full bg-[#EF4444] px-2 py-0.5 text-[11px] font-extrabold text-white">
-                      {unreadCount}
-                    </span>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-};
-
-export const PrivateChatPanel: React.FC<{
-  uid: string;
-  clientId: string;
-  clientName: string;
-  viewerRole: 'PT' | 'STUDENT';
-  messages: ChatMessageRecord[];
-  senderClientName?: string;
-  ptNotifications?: PtNotificationRecord[];
-}> = ({
-  uid,
-  clientId,
-  clientName,
-  viewerRole,
-  messages,
-  senderClientName,
-  ptNotifications = [],
-}) => {
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
-  const endRef = useRef<HTMLDivElement | null>(null);
-  const markedReadIdsRef = useRef<Set<string>>(new Set());
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
-
-  // Automatically mark incoming messages as READ when the conversation is open
-  useEffect(() => {
-    const incomingUnread = messages.filter(
-      (m) => m.senderRole !== viewerRole && !m.readAtMillis && !markedReadIdsRef.current.has(m.id)
-    );
-    if (incomingUnread.length > 0) {
-      incomingUnread.forEach((m) => markedReadIdsRef.current.add(m.id));
-      void repo.markChatMessagesRead(uid, incomingUnread).catch(() => {
-        incomingUnread.forEach((m) => markedReadIdsRef.current.delete(m.id));
-      });
-    }
-  }, [uid, viewerRole, messages]);
-
-  // When PT opens a student's chat, also mark matching CHAT notifications in bell as read
-  useEffect(() => {
-    if (viewerRole !== 'PT' || ptNotifications.length === 0) return;
-    const hasUnreadChatNotif = ptNotifications.some(
-      (n) => !n.read && n.type === 'CHAT' && n.clientId === clientId
-    );
-    if (hasUnreadChatNotif) {
-      void repo.markClientChatNotificationsRead(uid, ptNotifications, clientId).catch(() => {});
-    }
-  }, [uid, viewerRole, clientId, ptNotifications]);
-
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!draft.trim() || sending) return;
-    setSending(true);
-    try {
-      await repo.sendChatMessage(
-        uid,
-        clientId,
-        viewerRole,
-        draft,
-        viewerRole === 'STUDENT' ? senderClientName || clientName : undefined
-      );
-      setDraft('');
-    } finally {
-      setSending(false);
-    }
-  };
-
-  return (
-    <BrandCard className="flex flex-col">
-      {/* Compact receipt legend */}
-      <div className="mb-2.5 flex flex-wrap items-center justify-end gap-3 border-b border-[#323238] pb-2 text-[10px] text-[#A1A1AA]">
-        <span className="inline-flex items-center gap-1">
-          <Check className="h-3 w-3 text-[#71717A]" /> Enviada
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <CheckCheck className="h-3 w-3 text-[#A1A1AA]" /> Entregue
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <CheckCheck className="h-3 w-3 text-[#38BDF8]" /> Lida
-        </span>
-      </div>
-
-      <div className="max-h-[420px] min-h-[260px] flex-1 space-y-2.5 overflow-y-auto pr-1">
-        {messages.length === 0 ? (
-          <div className="flex h-56 flex-col items-center justify-center text-center text-xs text-[#A1A1AA]">
-            <MessageCircle className="mb-2 h-6 w-6 text-[#EAB308]" />
-            <p className="font-semibold text-[#F4F4F5]">Sem mensagens com {clientName}</p>
-            <p className="mt-0.5">Envia a primeira mensagem abaixo.</p>
-          </div>
-        ) : (
-          messages.map((m) => {
-            const mine = m.senderRole === viewerRole;
-            const statusText = m.readAtMillis
-              ? 'Lida'
-              : m.deliveredAtMillis
-              ? 'Entregue'
-              : 'Enviada';
-            return (
-              <div
-                key={m.id}
-                className={`flex ${mine ? 'justify-end' : 'justify-start'}`}
-              >
-                <div
-                  className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm ${
-                    mine
-                      ? 'bg-[#EAB308] text-[#121214]'
-                      : 'border border-[#323238] bg-[#242429] text-[#F4F4F5]'
-                  }`}
-                >
-                  <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>
-                  <div
-                    className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${
-                      mine ? 'text-[#121214]/75 font-semibold' : 'text-[#A1A1AA]'
-                    }`}
-                  >
-                    <span>
-                      {m.senderRole === 'PT' ? 'PT' : 'Aluno'} ·{' '}
-                      {formatTimeAgo(m.timestampMillis)}
-                    </span>
-                    {mine && (
-                      <span className="inline-flex items-center gap-0.5" title={statusText}>
-                        <MessageReceiptIcon message={m} onGoldBubble />
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })
-        )}
-        <div ref={endRef} />
-      </div>
-
-      <form
-        onSubmit={handleSend}
-        className="mt-3 flex items-center gap-2 border-t border-[#323238] pt-3"
-      >
-        <Input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="Escrever mensagem..."
-          className="flex-1"
-        />
-        <GoldButton type="submit" disabled={!draft.trim() || sending}>
-          <Send className="h-4 w-4" />
-          Enviar
-        </GoldButton>
-      </form>
-    </BrandCard>
   );
 };

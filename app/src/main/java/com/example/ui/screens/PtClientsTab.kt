@@ -52,8 +52,7 @@ private data class ClientUpcomingBookingInfo(
 fun PtClientsTab(
     state: StudioUiState,
     viewModel: NewShapeViewModel,
-    onJumpToWorkout: () -> Unit,
-    onJumpToChat: (String) -> Unit
+    onJumpToWorkout: () -> Unit
 ) {
     var selectedClientId by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
@@ -73,8 +72,7 @@ fun PtClientsTab(
             state = state,
             viewModel = viewModel,
             onBack = { selectedClientId = null },
-            onJumpToWorkout = onJumpToWorkout,
-            onJumpToChat = { onJumpToChat(selectedClient.id) }
+            onJumpToWorkout = onJumpToWorkout
         )
         return
     }
@@ -572,8 +570,7 @@ fun PtClientProfileScreen(
     state: StudioUiState,
     viewModel: NewShapeViewModel,
     onBack: () -> Unit,
-    onJumpToWorkout: () -> Unit,
-    onJumpToChat: () -> Unit
+    onJumpToWorkout: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -801,20 +798,12 @@ fun PtClientProfileScreen(
                 // Quick navigation pills + Evolution PDF Report
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            DarkSecondaryButton(
-                                text = "Treino",
-                                icon = Icons.Default.FitnessCenter,
-                                onClick = onJumpToWorkout,
-                                modifier = Modifier.weight(1f)
-                            )
-                            DarkSecondaryButton(
-                                text = "Chat",
-                                icon = Icons.AutoMirrored.Filled.Chat,
-                                onClick = onJumpToChat,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        DarkSecondaryButton(
+                            text = "Treino",
+                            icon = Icons.Default.FitnessCenter,
+                            onClick = onJumpToWorkout,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         DarkSecondaryButton(
                             text = "Exportar Relatório PDF de Evolução",
                             icon = Icons.Default.PictureAsPdf,
@@ -1677,7 +1666,7 @@ fun PtClientProfileScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Remove permanentemente a conta de ${client.name} e todos os dados associados (marcações, planos de treino, avaliações, mensalidades, fidelizações e chat).",
+                                    text = "Remove permanentemente a conta de ${client.name} e todos os dados associados (marcações, planos de treino, avaliações, mensalidades e fidelizações).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondaryDark
                                 )
@@ -3112,7 +3101,7 @@ private fun DeleteClientConfirmDialog(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Esta ação é permanente e não pode ser anulada. Serão eliminados o perfil do aluno, marcações, planos de treino, cargas, avaliações físicas, mensalidades, fidelizações e mensagens de chat.",
+                    text = "Esta ação é permanente e não pode ser anulada. Serão eliminados o perfil do aluno, marcações, planos de treino, cargas, avaliações físicas, mensalidades e fidelizações.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondaryDark
                 )

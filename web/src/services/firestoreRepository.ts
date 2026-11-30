@@ -22,7 +22,6 @@ import {
   AnnouncementReadRecord,
   AttendanceStatus,
   BookingRecord,
-  ChatMessageRecord,
   ClientRecord,
   ExerciseRecord,
   FidelizacaoRecord,
@@ -148,7 +147,6 @@ export interface StudioStreams {
   weekResponses: (items: WeekResponseRecord[]) => void;
   payments: (items: PaymentRecord[]) => void;
   fidelizacoes: (items: FidelizacaoRecord[]) => void;
-  chatMessages: (items: ChatMessageRecord[]) => void;
   templates: (items: MessageTemplateRecord[]) => void;
   ptNotifications?: (items: PtNotificationRecord[]) => void;
   waitlistEntries?: (items: WaitlistEntryRecord[]) => void;
@@ -269,7 +267,6 @@ export function subscribeStudioData(
     handlers.weekResponses([]);
     handlers.payments([]);
     handlers.fidelizacoes([]);
-    handlers.chatMessages([]);
     handlers.templates([]);
     handlers.ptNotifications?.([]);
     handlers.waitlistEntries?.([]);
@@ -501,34 +498,6 @@ export function subscribeStudioData(
     );
   }
 
-  // Chat messages: student reads own; PT reads latest 300 (for unread badge & recent chats)
-  const chatMapper = (id: string, d: Record<string, unknown>): ChatMessageRecord => ({
-    id,
-    userId: String(d.userId ?? uid),
-    clientId: String(d.clientId ?? ''),
-    senderRole: String(d.senderRole) === 'STUDENT' ? 'STUDENT' : 'PT',
-    text: String(d.text ?? ''),
-    timestampMillis: Number(d.timestampMillis ?? 0),
-    deliveredAtMillis: Number(d.deliveredAtMillis ?? 0),
-    readAtMillis: Number(d.readAtMillis ?? 0),
-  });
-  if (scopedClientId) {
-    listen<ChatMessageRecord>(
-      'chat_messages',
-      chatMapper,
-      (list) => list.sort((a, b) => a.timestampMillis - b.timestampMillis),
-      handlers.chatMessages,
-      true
-    );
-  } else {
-    listenQuery<ChatMessageRecord>(
-      query(subcol(uid, 'chat_messages'), orderBy('timestampMillis', 'desc'), limit(300)),
-      chatMapper,
-      (list) => list.sort((a, b) => a.timestampMillis - b.timestampMillis),
-      handlers.chatMessages
-    );
-  }
-
   if (includeTemplates) {
     listen<MessageTemplateRecord>(
       'templates',
@@ -549,28 +518,38 @@ export function subscribeStudioData(
   }
 
   if (includePtNotifications && handlers.ptNotifications) {
-    listenQuery<PtNotificationRecord>(
-      query(subcol(uid, 'pt_notifications'), orderBy('timestampMillis', 'desc'), limit(60)),
-      (id, d) => ({
-        id,
-        userId: String(d.userId ?? uid),
-        clientId: String(d.clientId ?? ''),
-        clientName: String(d.clientName ?? ''),
-        type:
-          d.type === 'CANCELLED' ||
-          d.type === 'UNAVAILABLE' ||
-          d.type === 'ASSESSMENT' ||
-          d.type === 'CHAT' ||
-          d.type === 'FEEDBACK'
-            ? d.type
-            : 'ALTERED',
-        summary: String(d.summary ?? ''),
-        weekKey: String(d.weekKey ?? ''),
-        read: Boolean(d.read ?? false),
-        timestampMillis: Number(d.timestampMillis ?? 0),
-      }),
-      (list) => list.sort((a, b) => b.timestampMillis - a.timestampMillis),
-      handlers.ptNotifications
+    unsubs.push(
+      onSnapshot(
+        query(subcol(uid, 'pt_notifications'), orderBy('timestampMillis', 'desc'), limit(60)),
+        (snap) => {
+          const list: PtNotificationRecord[] = snap.docs
+            .filter((docSnap) => (docSnap.data() as Record<string, unknown>).type !== 'CHAT')
+            .map((docSnap) => {
+              const d = docSnap.data() as Record<string, unknown>;
+              return {
+                id: docSnap.id,
+                userId: String(d.userId ?? uid),
+                clientId: String(d.clientId ?? ''),
+                clientName: String(d.clientName ?? ''),
+                type: (
+                  d.type === 'CANCELLED' ||
+                  d.type === 'UNAVAILABLE' ||
+                  d.type === 'ASSESSMENT' ||
+                  d.type === 'FEEDBACK'
+                    ? d.type
+                    : 'ALTERED'
+                ) as PtNotificationType,
+                summary: String(d.summary ?? ''),
+                weekKey: String(d.weekKey ?? ''),
+                read: Boolean(d.read ?? false),
+                timestampMillis: Number(d.timestampMillis ?? 0),
+              };
+            })
+            .sort((a, b) => b.timestampMillis - a.timestampMillis);
+          handlers.ptNotifications?.(list);
+        },
+        (err) => handlers.onError(err)
+      )
     );
   } else if (handlers.ptNotifications) {
     handlers.ptNotifications([]);
@@ -1510,25 +1489,6 @@ export async function ensureSeeded(uid: string, isSuperAdmin = false): Promise<v
   });
 
   [
-    ['chat_1', 'client_ana', 'STUDENT', 'Olá! Posso aumentar 2.5kg no agachamento esta semana?', now - 7_200_000],
-    ['chat_2', 'client_ana', 'PT', 'Olá Ana! Sim, se fizeres as 8 repetições limpas na primeira série, sobe para 52.5 kg 💪', now - 5_400_000],
-    ['chat_3', 'client_eva', 'STUDENT', 'Já marquei os treinos desta semana na agenda!', now - 3_600_000],
-  ].forEach(([id, cid, role, txt, ts]) => {
-    writes.push([
-      doc(subcol(uid, 'chat_messages'), String(id)),
-      {
-        userId: uid,
-        clientId: String(cid),
-        senderRole: String(role),
-        text: String(txt),
-        timestampMillis: Math.round(Number(ts)),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-    ]);
-  });
-
-  [
     ['pa_ana_1', now - dayMs * 60, 68.5, 29, 166, 'F' as const, 26.8, 36.6, 6.0, 'Avaliação inicial'],
     ['pa_ana_2', now - dayMs * 30, 66.8, 29, 166, 'F' as const, 24.9, 38.2, 5.5, 'Boa evolução de força'],
     ['pa_ana_3', now - dayMs * 2, 65.4, 29, 166, 'F' as const, 23.2, 39.8, 5.0, 'Recomposição corporal consistente'],
@@ -1715,7 +1675,6 @@ export async function deleteClientAccount(uid: string, clientId: string): Promis
     'workout_feedback',
     'announcement_reads',
     'physical_assessments',
-    'chat_messages',
     'pt_notifications',
     'portal_members',
   ];
@@ -3409,100 +3368,6 @@ export async function addPhysicalAssessment(
 
 export async function deletePhysicalAssessment(uid: string, id: string): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'physical_assessments'), id));
-}
-
-// --- Chat ---
-export async function sendChatMessage(
-  uid: string,
-  clientId: string,
-  senderRole: 'PT' | 'STUDENT',
-  text: string,
-  senderClientName?: string
-): Promise<void> {
-  const trimmed = text.trim().slice(0, 2000);
-  if (!trimmed) return;
-  const now = Date.now();
-  await setDoc(doc(subcol(uid, 'chat_messages')), {
-    userId: uid,
-    clientId,
-    senderRole,
-    text: trimmed,
-    timestampMillis: now,
-    deliveredAtMillis: 0,
-    readAtMillis: 0,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  if (senderRole === 'STUDENT') {
-    try {
-      await createPtNotification(uid, {
-        clientId,
-        clientName: senderClientName?.trim() || 'Aluno',
-        type: 'CHAT',
-        summary: trimmed.length > 140 ? `${trimmed.slice(0, 137)}...` : trimmed,
-        weekKey: '',
-      });
-    } catch {
-      // Non-blocking notification failure
-    }
-  }
-}
-
-export async function markChatMessagesDelivered(
-  uid: string,
-  messageIds: string[]
-): Promise<void> {
-  if (messageIds.length === 0) return;
-  const now = Date.now();
-  for (let i = 0; i < messageIds.length; i += 400) {
-    const batch = writeBatch(db);
-    messageIds.slice(i, i + 400).forEach((id) => {
-      batch.update(doc(subcol(uid, 'chat_messages'), id), {
-        deliveredAtMillis: now,
-        updatedAt: serverTimestamp(),
-      });
-    });
-    await batch.commit();
-  }
-}
-
-export async function markChatMessagesRead(
-  uid: string,
-  messages: ChatMessageRecord[]
-): Promise<void> {
-  const unread = messages.filter((m) => !m.readAtMillis);
-  if (unread.length === 0) return;
-  const now = Date.now();
-  for (let i = 0; i < unread.length; i += 400) {
-    const batch = writeBatch(db);
-    unread.slice(i, i + 400).forEach((m) => {
-      batch.update(doc(subcol(uid, 'chat_messages'), m.id), {
-        deliveredAtMillis: m.deliveredAtMillis && m.deliveredAtMillis > 0 ? m.deliveredAtMillis : now,
-        readAtMillis: now,
-        updatedAt: serverTimestamp(),
-      });
-    });
-    await batch.commit();
-  }
-}
-
-export async function markClientChatNotificationsRead(
-  uid: string,
-  notifications: PtNotificationRecord[],
-  clientId: string
-): Promise<void> {
-  const unread = notifications.filter(
-    (n) => !n.read && n.type === 'CHAT' && n.clientId === clientId
-  );
-  if (unread.length === 0) return;
-  const batch = writeBatch(db);
-  unread.forEach((n) => {
-    batch.update(doc(subcol(uid, 'pt_notifications'), n.id), {
-      read: true,
-      updatedAt: serverTimestamp(),
-    });
-  });
-  await batch.commit();
 }
 
 // --- Templates & Settings ---

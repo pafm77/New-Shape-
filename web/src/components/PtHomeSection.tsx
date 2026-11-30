@@ -2460,8 +2460,8 @@ const PtSettingsView: React.FC<{
                   Notificações na Barra do Telemóvel (PT)
                 </p>
                 <p className="text-xs text-[#A1A1AA]">
-                  Recebe um alerta imediato no telemóvel sempre que um aluno enviar mensagem no
-                  chat, cancelar ou alterar o horário.
+                  Recebe um alerta imediato no telemóvel sempre que um aluno registar feedback,
+                  avaliação, cancelar ou alterar o horário.
                 </p>
               </div>
             </div>

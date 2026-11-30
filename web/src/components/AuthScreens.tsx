@@ -581,7 +581,7 @@ export const AuthRoleScreen: React.FC<{
           <NewShapeLogo />
           <p className="mt-2 text-sm text-[#A1A1AA]">
             {lockedStudentOnly
-              ? 'Portal do Aluno · Treinos, Avaliações & Chat'
+              ? 'Portal do Aluno · Agenda, Treinos & Avaliações'
               : 'Gestão de Treinos, Avaliações & Marcações'}
           </p>
           {!lockedStudentOnly && userEmail && (
@@ -630,8 +630,8 @@ export const AuthRoleScreen: React.FC<{
             <h2 className="text-xl font-bold text-[#F4F4F5]">Painel do Personal Trainer</h2>
             <p className="mt-1.5 text-sm text-[#A1A1AA]">
               Gere a fila de marcações por confirmar, semanas e vagas, clientes, planos de treino
-              e exercícios, avaliação física (IMC/TMB + gráfico), finanças,
-              fidelizações e chat privado.
+              e exercícios, avaliação física (IMC/TMB + gráfico), finanças e
+              fidelizações.
             </p>
             <div className="mt-5">
               <GoldButton fullWidth onClick={onEnterPt}>

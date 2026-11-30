@@ -1530,7 +1530,7 @@ fun PtSettingsSection(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Notificações na barra do telemóvel (PT)", style = MaterialTheme.typography.titleMedium, color = NewShapeGoldBright)
                         Text(
-                            "Recebe um alerta imediato na barra do telemóvel sempre que um aluno enviar mensagem no chat, cancelar ou alterar o horário.",
+                            "Recebe um alerta imediato na barra do telemóvel sempre que um aluno registar feedback, avaliação, cancelar ou alterar o horário.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondaryDark
                         )

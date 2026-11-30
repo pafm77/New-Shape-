@@ -302,21 +302,6 @@ data class WaitlistEntryRecord(
 
 @Keep
 @IgnoreExtraProperties
-data class ChatMessageRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val clientId: String = "",
-    val senderRole: String = "PT",
-    val text: String = "",
-    val timestampMillis: Long = 0L,
-    val deliveredAtMillis: Long = 0L,
-    val readAtMillis: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
 data class MessageTemplateRecord(
     @DocumentId val id: String = "",
     val userId: String = "",

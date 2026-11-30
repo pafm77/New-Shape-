@@ -66,7 +66,6 @@ data class StudioUiState(
     val workoutPlans: List<WorkoutPlanRecord> = emptyList(),
     val workoutPlanItems: List<WorkoutPlanItemRecord> = emptyList(),
     val physicalAssessments: List<PhysicalAssessmentRecord> = emptyList(),
-    val chatMessages: List<ChatMessageRecord> = emptyList(),
     val messageTemplates: List<MessageTemplateRecord> = emptyList(),
     val workoutLoadLogs: List<WorkoutLoadLogRecord> = emptyList(),
     val waitlistEntries: List<WaitlistEntryRecord> = emptyList(),
@@ -84,12 +83,6 @@ data class StudioUiState(
 
     val unreadPtNotificationsCount: Int
         get() = ptNotifications.count { !it.read }
-
-    val unreadPtChatCount: Int
-        get() = chatMessages.count { it.senderRole == "STUDENT" && it.readAtMillis == 0L }
-
-    fun unreadStudentChatCount(clientId: String): Int =
-        chatMessages.count { it.clientId == clientId && it.senderRole == "PT" && it.readAtMillis == 0L }
 
     val pendingPtApprovalsCount: Int
         get() = allPtAccounts.count { it.status == "PENDING" }
@@ -270,17 +263,15 @@ class NewShapeViewModel(
     private val extraDataFlow = combine(
         repository.observePhysicalAssessments(currentUserId),
         combine(
-            repository.observeChatMessages(currentUserId),
             repository.observeTemplates(currentUserId),
             repository.observeSettings(currentUserId)
-        ) { chats, templates, settings -> Triple(chats, templates, settings) },
+        ) { templates, settings -> templates to settings },
         repository.observeWorkoutLoadLogs(currentUserId),
         repository.observeWaitlistEntries(currentUserId),
         engagementDataFlow
-    ) { assessments, (chats, templates, settings), loadLogs, waitlist, engagement ->
+    ) { assessments, (templates, settings), loadLogs, waitlist, engagement ->
         ExtraSlice(
             physicalAssessments = assessments,
-            chatMessages = chats,
             messageTemplates = templates,
             settings = settings ?: StudioSettingsRecord(),
             workoutLoadLogs = loadLogs,
@@ -340,7 +331,6 @@ class NewShapeViewModel(
             workoutPlans = mgmt.workoutPlans,
             workoutPlanItems = mgmt.workoutPlanItems,
             physicalAssessments = extra.physicalAssessments,
-            chatMessages = extra.chatMessages,
             messageTemplates = extra.messageTemplates,
             workoutLoadLogs = extra.workoutLoadLogs,
             waitlistEntries = extra.waitlistEntries,
@@ -1686,54 +1676,6 @@ class NewShapeViewModel(
         }
     }
 
-    // --- Chat ---
-    private val deliveredChatIds = mutableSetOf<String>()
-    private val readChatIds = mutableSetOf<String>()
-
-    fun sendChatMessage(clientId: String, senderRole: String, text: String) {
-        val clientName = currentData?.clients?.find { it.id == clientId }?.name.orEmpty()
-        viewModelScope.launch {
-            repository.sendChatMessage(clientId, senderRole, text, clientName)
-                .onFailure { _statusBanner.value = it.localizedMessage }
-        }
-    }
-
-    fun markChatMessagesDelivered(messageIds: List<String>) {
-        val toMark = messageIds.filter { it.isNotBlank() && deliveredChatIds.add(it) }
-        if (toMark.isEmpty()) return
-        viewModelScope.launch {
-            repository.markChatMessagesDelivered(toMark)
-                .onFailure { deliveredChatIds.removeAll(toMark.toSet()) }
-        }
-    }
-
-    fun markChatThreadRead(clientId: String, viewerRole: String) {
-        val data = currentData ?: return
-        val unreadIncoming = data.chatMessages.filter { msg ->
-            msg.clientId == clientId &&
-                msg.senderRole != viewerRole &&
-                msg.readAtMillis == 0L &&
-                readChatIds.add(msg.id)
-        }
-        val unreadChatNotifIds = if (viewerRole == "PT") {
-            data.ptNotifications
-                .filter { !it.read && it.type == "CHAT" && it.clientId == clientId }
-                .map { it.id }
-        } else emptyList()
-
-        if (unreadIncoming.isEmpty() && unreadChatNotifIds.isEmpty()) return
-
-        viewModelScope.launch {
-            if (unreadIncoming.isNotEmpty()) {
-                repository.markChatMessagesRead(unreadIncoming)
-                    .onFailure { readChatIds.removeAll(unreadIncoming.map { m -> m.id }.toSet()) }
-            }
-            if (unreadChatNotifIds.isNotEmpty()) {
-                repository.markAllPtNotificationsRead(unreadChatNotifIds)
-            }
-        }
-    }
-
     // --- Templates & Settings ---
     fun saveTemplate(template: MessageTemplateRecord) {
         viewModelScope.launch {
@@ -1913,7 +1855,6 @@ private data class EngagementSlice(
 
 private data class ExtraSlice(
     val physicalAssessments: List<PhysicalAssessmentRecord>,
-    val chatMessages: List<ChatMessageRecord>,
     val messageTemplates: List<MessageTemplateRecord>,
     val settings: StudioSettingsRecord,
     val workoutLoadLogs: List<WorkoutLoadLogRecord>,

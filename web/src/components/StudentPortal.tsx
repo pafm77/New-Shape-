@@ -16,7 +16,6 @@ import {
   Lock,
   LogOut,
   Maximize2,
-  MessageCircle,
   Minimize2,
   Play,
   Plus,
@@ -32,7 +31,6 @@ import {
 import {
   AnnouncementReadRecord,
   BookingRecord,
-  ChatMessageRecord,
   ClientRecord,
   FidelizacaoRecord,
   formatBlockItemLabel,
@@ -95,7 +93,6 @@ import {
 } from './UiPrimitives';
 import { AssessmentDashboard, NewAssessmentModal } from './PtAssessmentSection';
 import { StrengthEvolutionChartCard, StudentConsistencyCard } from './StudentProgressCharts';
-import { PrivateChatPanel } from './PtManagementSection';
 import { ExerciseProgressModal } from './ExerciseProgressModal';
 import { StudentInstallBanner } from './StudentInstallBanner';
 import {
@@ -130,7 +127,6 @@ interface StudentPortalProps {
   workoutPlanItems: WorkoutPlanItemRecord[];
   workoutLoadLogs: WorkoutLoadLogRecord[];
   assessments: PhysicalAssessmentRecord[];
-  chatMessages: ChatMessageRecord[];
   studioAnnouncements?: StudioAnnouncementRecord[];
   announcementReads?: AnnouncementReadRecord[];
   workoutFeedback?: WorkoutFeedbackRecord[];
@@ -146,7 +142,7 @@ interface StudentPortalProps {
   onTabChange?: (tab: StudentTab) => void;
 }
 
-export type StudentTab = 'agenda' | 'treino' | 'avaliacao' | 'mensalidade' | 'chat';
+export type StudentTab = 'agenda' | 'treino' | 'avaliacao' | 'mensalidade';
 
 export const StudentPortal: React.FC<StudentPortalProps> = ({
   uid,
@@ -162,7 +158,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   workoutPlanItems,
   workoutLoadLogs,
   assessments,
-  chatMessages,
   studioAnnouncements = [],
   announcementReads = [],
   workoutFeedback = [],
@@ -558,37 +553,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     [fidelizacoes, client.id]
   );
 
-  const clientMessages = useMemo(
-    () => chatMessages.filter((m) => m.clientId === client.id),
-    [chatMessages, client.id]
-  );
-
-  const unreadChatCount = useMemo(
-    () => clientMessages.filter((m) => m.senderRole === 'PT' && !m.readAtMillis).length,
-    [clientMessages]
-  );
-
-  const deliveredPtMsgIdsRef = React.useRef<Set<string>>(new Set());
-  useEffect(() => {
-    const undelivered = clientMessages.filter(
-      (m) =>
-        m.senderRole === 'PT' &&
-        !m.deliveredAtMillis &&
-        !m.readAtMillis &&
-        !deliveredPtMsgIdsRef.current.has(m.id)
-    );
-    if (undelivered.length === 0) return;
-    undelivered.forEach((m) => deliveredPtMsgIdsRef.current.add(m.id));
-    void repo
-      .markChatMessagesDelivered(
-        uid,
-        undelivered.map((m) => m.id)
-      )
-      .catch(() => {
-        undelivered.forEach((m) => deliveredPtMsgIdsRef.current.delete(m.id));
-      });
-  }, [uid, clientMessages]);
-
   const navItems: {
     id: StudentTab;
     label: string;
@@ -617,15 +581,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     {
       id: 'mensalidade',
       label: 'Mensalidade',
-      mobileLabel: 'Mensal.',
+      mobileLabel: 'Mensalidade',
       icon: <CreditCard className="h-4 w-4" />,
-    },
-    {
-      id: 'chat',
-      label: 'Chat',
-      mobileLabel: 'Chat',
-      icon: <MessageCircle className="h-4 w-4" />,
-      badge: unreadChatCount > 0 ? unreadChatCount : undefined,
     },
   ];
 
@@ -1388,25 +1345,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               </BrandCard>
             </div>
           )}
-
-          {tab === 'chat' && (
-            <div className="space-y-3">
-              <div>
-                <h2 className="text-xl font-bold text-[#F4F4F5]">Chat com o Personal Trainer</h2>
-                <p className="text-xs text-[#A1A1AA]">
-                  Conversa privada em tempo real
-                </p>
-              </div>
-              <PrivateChatPanel
-                uid={uid}
-                clientId={client.id}
-                clientName="Personal Trainer"
-                senderClientName={client.name}
-                viewerRole="STUDENT"
-                messages={clientMessages}
-              />
-            </div>
-          )}
         </main>
       </div>
 
@@ -1415,7 +1353,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         aria-label="Navegação do aluno"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[#323238] bg-[#18181B]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <div className="mx-auto grid w-full max-w-md grid-cols-5 items-center px-2 py-1.5">
+        <div className="mx-auto grid w-full max-w-md grid-cols-4 items-center px-2 py-1.5">
           {navItems.map((item) => {
             const isActive = tab === item.id;
             return (

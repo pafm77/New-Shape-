@@ -62,7 +62,7 @@ test("Unauthenticated user cannot read or write any New Shape collection", async
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/payments`).get());
 });
 
-test("Owner (Super-Admin) can create and partially update Client, Week, Session, Booking, Payment, Fidelizacao, Exercise, Plan, Food, Nutrition, Chat, Template, Settings", async () => {
+test("Owner (Super-Admin) can create and partially update Client, Week, Session, Booking, Payment, Fidelizacao, Exercise, Plan, Template, Settings", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
   const created = new Date(Date.now() - 10000);
   const updated = new Date(Date.now() - 1000);
@@ -209,50 +209,7 @@ test("Owner (Super-Admin) can create and partially update Client, Week, Session,
     })
   );
 
-  // 5. Food, Nutrition Entry & Chat
-  await assertSucceeds(
-    aliceDb.collection(`users/${ALICE_UID}/foods`).doc("fd1").set({
-      userId: ALICE_UID,
-      name: "Peito de Frango Grelhado",
-      category: "Proteína",
-      kcalPer100g: 165.0,
-      proteinPer100g: 31.0,
-      carbsPer100g: 0.0,
-      fatPer100g: 3.6,
-      custom: false,
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-  await assertSucceeds(
-    aliceDb.collection(`users/${ALICE_UID}/nutrition_entries`).doc("ne1").set({
-      userId: ALICE_UID,
-      clientId: "c1",
-      mealType: "ALMOCO",
-      foodId: "fd1",
-      foodName: "Peito de Frango Grelhado",
-      grams: 150.0,
-      kcal: 247.5,
-      protein: 46.5,
-      carbs: 0.0,
-      fat: 5.4,
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-  await assertSucceeds(
-    aliceDb.collection(`users/${ALICE_UID}/chat_messages`).doc("m1").set({
-      userId: ALICE_UID,
-      clientId: "c1",
-      senderRole: "PT",
-      text: "Olá Ana, bom treino!",
-      timestampMillis: 1794900000000,
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-
-  // 6. Template & Settings
+  // 5. Template & Settings
   await assertSucceeds(
     aliceDb.collection(`users/${ALICE_UID}/templates`).doc("CONVITE").set({
       userId: ALICE_UID,
@@ -508,7 +465,7 @@ test("Student portal link access: requires valid studentPortalCode and enforces 
     })
   );
 
-  // Student can register self (minimal 8-field payload and full 13-field Web/Android payload), book as PENDING, log nutrition/assessment/chat
+  // Student can register self (minimal 8-field payload and full 13-field Web/Android payload), book as PENDING, and log assessment
   await assertSucceeds(
     studentDb.collection(`users/${ALICE_UID}/clients`).doc("c_student").set({
       userId: ALICE_UID,

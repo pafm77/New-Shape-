@@ -9,7 +9,6 @@ import {
   Clock,
   Copy,
   EyeOff,
-  MessageCircle,
   Plus,
   Search,
   Send,
@@ -1226,41 +1225,19 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                 Enviar pelo WhatsApp
               </GoldButton>
 
-              <div className="grid grid-cols-2 gap-2">
-                <SecondaryButton
-                  fullWidth
-                  onClick={async () => {
-                    try {
-                      await repo.sendChatMessage(
-                        uid,
-                        messageModal.client.id,
-                        'PT',
-                        messageModal.message
-                      );
-                      onBanner(`Mensagem enviada no Chat da app para ${messageModal.client.name}.`);
-                    } catch (e) {
-                      onBanner((e as Error).message || 'Erro ao enviar no chat.');
-                    }
-                  }}
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  Chat da App
-                </SecondaryButton>
-
-                <SecondaryButton
-                  fullWidth
-                  onClick={() => {
-                    if (navigator.clipboard) {
-                      navigator.clipboard.writeText(messageModal.message).catch(() => {});
-                    }
-                    setCopiedMsg(true);
-                    onBanner('Mensagem copiada.');
-                  }}
-                >
-                  <Copy className="h-4 w-4" />
-                  {copiedMsg ? 'Copiada ✓' : 'Copiar'}
-                </SecondaryButton>
-              </div>
+              <SecondaryButton
+                fullWidth
+                onClick={() => {
+                  if (navigator.clipboard) {
+                    navigator.clipboard.writeText(messageModal.message).catch(() => {});
+                  }
+                  setCopiedMsg(true);
+                  onBanner('Mensagem copiada.');
+                }}
+              >
+                <Copy className="h-4 w-4" />
+                {copiedMsg ? 'Copiada ✓' : 'Copiar'}
+              </SecondaryButton>
 
               <button
                 type="button"

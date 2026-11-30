@@ -2154,7 +2154,7 @@ internal fun StudentAgendaSection(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Podes desmarcar este treino ou falar com o teu PT no chat.",
+                            text = "Podes desmarcar este treino ou falar com o teu PT pelo WhatsApp.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondaryDark,
                             textAlign = TextAlign.Center

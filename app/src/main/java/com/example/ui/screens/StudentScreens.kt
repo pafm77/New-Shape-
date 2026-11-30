@@ -79,30 +79,12 @@ fun StudentMainScaffold(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     val firstName = student.name.trim().split(" ").firstOrNull().orEmpty()
-    val unreadChatCount = remember(state.chatMessages, student.id) {
-        state.unreadStudentChatCount(student.id)
-    }
-
-    LaunchedEffect(state.chatMessages, student.id) {
-        val undeliveredIds = state.chatMessages
-            .filter {
-                it.clientId == student.id &&
-                    it.senderRole == "PT" &&
-                    it.deliveredAtMillis == 0L &&
-                    it.readAtMillis == 0L
-            }
-            .map { it.id }
-        if (undeliveredIds.isNotEmpty()) {
-            viewModel.markChatMessagesDelivered(undeliveredIds)
-        }
-    }
 
     val navItems = listOf(
         Triple("Agenda", Icons.Default.CalendarMonth, "student_nav_agenda"),
         Triple("Treino", Icons.Default.FitnessCenter, "student_nav_workout"),
         Triple("Avaliação", Icons.Default.MonitorWeight, "student_nav_assessment"),
-        Triple("Mensal.", Icons.Default.Payments, "student_nav_billing"),
-        Triple("Chat", Icons.AutoMirrored.Filled.Chat, "student_nav_chat")
+        Triple("Mensalidade", Icons.Default.Payments, "student_nav_billing")
     )
 
     BoxWithConstraints(
@@ -209,24 +191,11 @@ fun StudentMainScaffold(
                                 windowInsets = WindowInsets(0, 0, 0, 0)
                             ) {
                                 navItems.forEachIndexed { idx, (label, icon, tag) ->
-                                    val badgeCount = if (idx == 4) unreadChatCount else 0
                                     NavigationBarItem(
                                         selected = selectedTab == idx,
                                         onClick = { selectedTab = idx },
                                         modifier = Modifier.testTag(tag),
-                                        icon = {
-                                            BadgedBox(
-                                                badge = {
-                                                    if (badgeCount > 0) {
-                                                        Badge(containerColor = DangerRed, contentColor = TextPrimaryDark) {
-                                                            Text(badgeCount.toString())
-                                                        }
-                                                    }
-                                                }
-                                            ) {
-                                                Icon(icon, contentDescription = label)
-                                            }
-                                        },
+                                        icon = { Icon(icon, contentDescription = label) },
                                         label = {
                                             Text(
                                                 text = label,
@@ -261,24 +230,11 @@ fun StudentMainScaffold(
                     NavigationRail(containerColor = CharcoalSurface) {
                         Spacer(Modifier.height(12.dp))
                         navItems.forEachIndexed { idx, (label, icon, tag) ->
-                            val badgeCount = if (idx == 4) unreadChatCount else 0
                             NavigationRailItem(
                                 selected = selectedTab == idx,
                                 onClick = { selectedTab = idx },
                                 modifier = Modifier.testTag(tag),
-                                icon = {
-                                    BadgedBox(
-                                        badge = {
-                                            if (badgeCount > 0) {
-                                                Badge(containerColor = DangerRed, contentColor = TextPrimaryDark) {
-                                                    Text(badgeCount.toString())
-                                                }
-                                            }
-                                        }
-                                    ) {
-                                        Icon(icon, contentDescription = label)
-                                    }
-                                },
+                                icon = { Icon(icon, contentDescription = label) },
                                 label = { Text(label) },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = NewShapeGold,
@@ -302,14 +258,6 @@ fun StudentMainScaffold(
                             1 -> StudentWorkoutScreen(student = student, state = state, viewModel = viewModel)
                             2 -> StudentAssessmentScreen(student = student, state = state, viewModel = viewModel)
                             3 -> StudentBillingScreen(student = student, state = state)
-                            4 -> PrivateChatScreen(
-                                client = student,
-                                messages = state.chatMessages.filter { it.clientId == student.id },
-                                viewerRole = "STUDENT",
-                                onSendMessage = { text -> viewModel.sendChatMessage(student.id, "STUDENT", text) },
-                                onMarkRead = { viewModel.markChatThreadRead(student.id, "STUDENT") },
-                                onBack = null
-                            )
                         }
                     }
                 }

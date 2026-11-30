@@ -2194,7 +2194,7 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
                   Sem outros horários com vagas nesta semana
                 </p>
                 <p className="text-xs text-[#A1A1AA]">
-                  Podes desmarcar este treino ou falar diretamente com o teu PT no chat.
+                  Podes desmarcar este treino ou falar diretamente com o teu PT pelo WhatsApp.
                 </p>
               </div>
             ) : (

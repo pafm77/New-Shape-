@@ -48,7 +48,6 @@ fun PtMainScaffold(
     var requestedHomeSubTab by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var homeSubTabNonce by remember { mutableIntStateOf(0) }
     var mgmtInitialSubTab by remember { mutableIntStateOf(0) }
-    var mgmtChatClientId by remember { mutableStateOf<String?>(null) }
     var assessmentClientId by remember { mutableStateOf<String?>(null) }
     var assessmentJumpNonce by remember { mutableIntStateOf(0) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
@@ -64,15 +63,6 @@ fun PtMainScaffold(
         selectedTab = 0
         homeSubTabNonce += 1
         requestedHomeSubTab = 5 to homeSubTabNonce
-    }
-
-    LaunchedEffect(state.chatMessages) {
-        val undeliveredIds = state.chatMessages
-            .filter { it.senderRole == "STUDENT" && it.deliveredAtMillis == 0L && it.readAtMillis == 0L }
-            .map { it.id }
-        if (undeliveredIds.isNotEmpty()) {
-            viewModel.markChatMessagesDelivered(undeliveredIds)
-        }
     }
 
     LaunchedEffect(state.ptNotifications) {
@@ -91,7 +81,6 @@ fun PtMainScaffold(
                         "CANCELLED" -> "Treino cancelado · ${n.clientName}"
                         "UNAVAILABLE" -> "Aluno indisponível · ${n.clientName}"
                         "ASSESSMENT" -> "Nova avaliação física · ${n.clientName}"
-                        "CHAT" -> "Nova mensagem · ${n.clientName}"
                         "FEEDBACK" -> "Feedback pós-treino · ${n.clientName}"
                         else -> "Horário alterado · ${n.clientName}"
                     }
@@ -316,7 +305,7 @@ fun PtMainScaffold(
                                 navItems.forEachIndexed { idx, (label, icon, tag) ->
                                     val badgeCount = when (idx) {
                                         0 -> state.pendingQueue.size
-                                        4 -> (if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0) + state.unreadPtChatCount
+                                        4 -> if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0
                                         else -> 0
                                     }
                                     NavigationBarItem(
@@ -325,7 +314,6 @@ fun PtMainScaffold(
                                             selectedTab = idx
                                             if (idx != 4) {
                                                 mgmtInitialSubTab = 0
-                                                mgmtChatClientId = null
                                             }
                                         },
                                         modifier = Modifier.testTag(tag),
@@ -378,7 +366,7 @@ fun PtMainScaffold(
                         navItems.forEachIndexed { idx, (label, icon, tag) ->
                             val badgeCount = when (idx) {
                                 0 -> state.pendingQueue.size
-                                4 -> (if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0) + state.unreadPtChatCount
+                                4 -> if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0
                                 else -> 0
                             }
                             NavigationRailItem(
@@ -387,7 +375,6 @@ fun PtMainScaffold(
                                     selectedTab = idx
                                     if (idx != 4) {
                                         mgmtInitialSubTab = 0
-                                        mgmtChatClientId = null
                                     }
                                 },
                                 modifier = Modifier.testTag(tag),
@@ -431,7 +418,7 @@ fun PtMainScaffold(
                                 requestedSubTab = requestedHomeSubTab,
                                 onJumpToPtApprovals = {
                                     if (state.isSuperAdmin) {
-                                        mgmtInitialSubTab = 4
+                                        mgmtInitialSubTab = 3
                                         selectedTab = 4
                                     }
                                 },
@@ -456,12 +443,7 @@ fun PtMainScaffold(
                             1 -> PtClientsTab(
                                 state = state,
                                 viewModel = viewModel,
-                                onJumpToWorkout = { selectedTab = 2 },
-                                onJumpToChat = { cid ->
-                                    mgmtInitialSubTab = if (state.isSuperAdmin) 3 else 2
-                                    mgmtChatClientId = cid
-                                    selectedTab = 4
-                                }
+                                onJumpToWorkout = { selectedTab = 2 }
                             )
                             2 -> PtTrainingTab(state = state, viewModel = viewModel)
                             3 -> PtAssessmentTab(
@@ -473,8 +455,7 @@ fun PtMainScaffold(
                             4 -> PtManagementTab(
                                 state = state,
                                 viewModel = viewModel,
-                                initialSubTab = mgmtInitialSubTab,
-                                initialChatClientId = mgmtChatClientId
+                                initialSubTab = mgmtInitialSubTab
                             )
                         }
                     }
@@ -498,12 +479,6 @@ fun PtMainScaffold(
                 showNotificationsDialog = false
                 openClientAssessment(clientId)
             },
-            onOpenChat = { clientId ->
-                showNotificationsDialog = false
-                mgmtInitialSubTab = if (state.isSuperAdmin) 3 else 2
-                mgmtChatClientId = clientId
-                selectedTab = 4
-            },
             onOpenTraining = {
                 showNotificationsDialog = false
                 selectedTab = 2
@@ -521,7 +496,6 @@ private fun PtNotificationsDialog(
     onDelete: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAssessment: (String) -> Unit,
-    onOpenChat: (String) -> Unit,
     onOpenTraining: () -> Unit
 ) {
     val context = LocalContext.current
@@ -651,7 +625,6 @@ private fun PtNotificationsDialog(
                     items(sortedNotifs, key = { it.id }) { notif ->
                         val isCancel = notif.type == "CANCELLED" || notif.type == "UNAVAILABLE"
                         val isAssessment = notif.type == "ASSESSMENT"
-                        val isChat = notif.type == "CHAT"
                         val isFeedback = notif.type == "FEEDBACK"
                         Surface(
                             color = if (!notif.read) ElevatedCharcoal else ObsidianBg,
@@ -662,17 +635,15 @@ private fun PtNotificationsDialog(
                                     notif.read -> HairlineBorder
                                     isCancel -> DangerRed
                                     isAssessment -> ConfirmedGreen
-                                    isChat -> InfoBlue
                                     isFeedback -> NewShapeGold
                                     else -> PendingAmber
                                 }
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = isAssessment || isFeedback || (isChat && notif.clientId.isNotBlank())) {
+                                .clickable(enabled = isAssessment || isFeedback) {
                                     if (!notif.read) onMarkRead(notif.id)
                                     when {
-                                        isChat -> onOpenChat(notif.clientId)
                                         isFeedback -> onOpenTraining()
                                         else -> onOpenAssessment(notif.clientId)
                                     }
@@ -699,21 +670,18 @@ private fun PtNotificationsDialog(
                                                 "CANCELLED" -> "Cancelou"
                                                 "UNAVAILABLE" -> "Indisponível"
                                                 "ASSESSMENT" -> "Avaliação física"
-                                                "CHAT" -> "Mensagem"
                                                 "FEEDBACK" -> "Feedback treino"
                                                 else -> "Alterou"
                                             },
                                             textColor = when {
                                                 isCancel -> DangerRed
                                                 isAssessment -> ConfirmedGreen
-                                                isChat -> InfoBlue
                                                 isFeedback -> NewShapeGoldBright
                                                 else -> PendingAmber
                                             },
                                             containerColor = when {
                                                 isCancel -> DangerRedContainer
                                                 isAssessment -> ConfirmedGreenContainer
-                                                isChat -> InfoBlueContainer
                                                 isFeedback -> NewShapeGoldMuted
                                                 else -> PendingAmberContainer
                                             }
@@ -743,16 +711,6 @@ private fun PtNotificationsDialog(
                                             modifier = Modifier.testTag("notif_view_assessment_${notif.id}")
                                         ) {
                                             Text("Ver avaliação", color = ConfirmedGreen, style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                    if (isChat && notif.clientId.isNotBlank()) {
-                                        TextButton(
-                                            onClick = {
-                                                if (!notif.read) onMarkRead(notif.id)
-                                                onOpenChat(notif.clientId)
-                                            }
-                                        ) {
-                                            Text("Responder", color = InfoBlue, style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
                                     if (isFeedback) {

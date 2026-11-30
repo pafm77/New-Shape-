@@ -29,7 +29,6 @@ import {
   AnnouncementReadRecord,
   BookingRecord,
   BookingWithSession,
-  ChatMessageRecord,
   ClientRecord,
   ExerciseRecord,
   FidelizacaoRecord,
@@ -282,7 +281,6 @@ export function App() {
   const [workoutFeedback, setWorkoutFeedback] = useState<WorkoutFeedbackRecord[]>([]);
   const [makeupCredits, setMakeupCredits] = useState<MakeupCreditRecord[]>([]);
   const [assessments, setAssessments] = useState<PhysicalAssessmentRecord[]>([]);
-  const [chatMessages, setChatMessages] = useState<ChatMessageRecord[]>([]);
   const [templates, setTemplates] = useState<MessageTemplateRecord[]>([]);
   const [ptNotifications, setPtNotifications] = useState<PtNotificationRecord[]>([]);
   const [ownPtAccount, setOwnPtAccount] = useState<PtAccountRecord | null>(null);
@@ -622,7 +620,6 @@ export function App() {
         studioAnnouncements: setStudioAnnouncements,
         announcementReads: setAnnouncementReads,
         makeupCredits: setMakeupCredits,
-        chatMessages: setChatMessages,
         templates: setTemplates,
         ptNotifications: (list) => {
           setPtNotifications(list);
@@ -643,8 +640,6 @@ export function App() {
                 ? 'Aluno indisponível · New Shape'
                 : first.type === 'ASSESSMENT'
                 ? `Nova avaliação física · ${first.clientName}`
-                : first.type === 'CHAT'
-                ? `Nova mensagem · ${first.clientName}`
                 : first.type === 'FEEDBACK'
                 ? `Feedback pós-treino · ${first.clientName}`
                 : 'Horário alterado · New Shape';
@@ -791,28 +786,6 @@ export function App() {
       birthDateWindowInitRef.current.delete(studioUid);
     });
   }, [studioUid, isStudioOwner, isPtApproved, settingsState]);
-
-  const deliveredStudentMsgIdsRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    if (!studioUid || !isStudioOwner || role !== 'PT') return;
-    const undelivered = chatMessages.filter(
-      (m) =>
-        m.senderRole === 'STUDENT' &&
-        !m.deliveredAtMillis &&
-        !m.readAtMillis &&
-        !deliveredStudentMsgIdsRef.current.has(m.id)
-    );
-    if (undelivered.length === 0) return;
-    undelivered.forEach((m) => deliveredStudentMsgIdsRef.current.add(m.id));
-    void repo
-      .markChatMessagesDelivered(
-        studioUid,
-        undelivered.map((m) => m.id)
-      )
-      .catch(() => {
-        undelivered.forEach((m) => deliveredStudentMsgIdsRef.current.delete(m.id));
-      });
-  }, [studioUid, isStudioOwner, role, chatMessages]);
 
   const effectiveSettings: StudioSettingsRecord = useMemo(
     () =>
@@ -1368,7 +1341,6 @@ export function App() {
           workoutPlanItems={workoutPlanItems}
           workoutLoadLogs={workoutLoadLogs}
           assessments={assessments}
-          chatMessages={chatMessages}
           studioAnnouncements={studioAnnouncements}
           announcementReads={announcementReads}
           workoutFeedback={workoutFeedback}
@@ -1396,9 +1368,6 @@ export function App() {
   }
 
   const unreadNotifCount = ptNotifications.filter((n) => !n.read).length;
-  const unreadChatCount = chatMessages.filter(
-    (m) => m.senderRole === 'STUDENT' && !m.readAtMillis
-  ).length;
   const pendingPtCount = isSuperAdmin
     ? allPtAccounts.filter((a) => !a.isAdmin && a.status === 'PENDING').length
     : 0;
@@ -1422,7 +1391,7 @@ export function App() {
       id: 'management',
       label: 'Gestão',
       icon: <Briefcase className="h-4 w-4" />,
-      badge: pendingPtCount + unreadChatCount > 0 ? pendingPtCount + unreadChatCount : undefined,
+      badge: pendingPtCount > 0 ? pendingPtCount : undefined,
     },
   ];
 
@@ -1725,11 +1694,6 @@ export function App() {
                 setJumpClientId(cid);
                 setPtTab('training');
               }}
-              onJumpToChat={(cid) => {
-                setJumpClientId(cid);
-                setMgmtSubTab('chat');
-                setPtTab('management');
-              }}
               onBanner={showBanner}
             />
           )}
@@ -1788,15 +1752,12 @@ export function App() {
               bookings={bookings}
               payments={payments}
               fidelizacoes={fidelizacoes}
-              chatMessages={chatMessages}
-              ptNotifications={ptNotifications}
               ptAccounts={allPtAccounts}
               studioAnnouncements={studioAnnouncements}
               announcementReads={announcementReads}
               settings={effectiveSettings}
               whatsappWebMode={effectiveSettings.whatsappWebMode}
               initialSubTab={mgmtSubTab}
-              initialChatClientId={jumpClientId}
               onOpenWhatsApp={(phone, msg) => {
                 const url = buildWhatsAppUrl(phone, msg, effectiveSettings.whatsappWebMode);
                 window.open(url, '_blank', 'noopener,noreferrer');
@@ -1849,7 +1810,7 @@ export function App() {
         <Modal
           open
           title="Notificações do Estúdio"
-          subtitle="Mensagens de chat, avaliações físicas, cancelamentos e alterações de horário"
+          subtitle="Avaliações físicas, feedback pós-treino, cancelamentos e alterações de horário"
           onClose={() => setShowNotifModal(false)}
         >
           <div className="space-y-3">
@@ -1980,8 +1941,6 @@ export function App() {
                                 ? 'amber'
                                 : n.type === 'ASSESSMENT'
                                 ? 'green'
-                                : n.type === 'CHAT'
-                                ? 'blue'
                                 : n.type === 'FEEDBACK'
                                 ? 'gold'
                                 : 'gold'
@@ -1993,8 +1952,6 @@ export function App() {
                               ? 'Indisponível'
                               : n.type === 'ASSESSMENT'
                               ? 'Avaliação física'
-                              : n.type === 'CHAT'
-                              ? 'Mensagem'
                               : n.type === 'FEEDBACK'
                               ? 'Feedback treino'
                               : 'Alterou'}
@@ -2018,23 +1975,6 @@ export function App() {
                             className="mt-2 inline-flex items-center rounded-lg border border-[#EAB308]/50 bg-[#3D3314]/50 px-2.5 py-1 text-[11px] font-bold text-[#FACC15] hover:bg-[#3D3314]"
                           >
                             Ver feedback no Treino →
-                          </button>
-                        )}
-                        {n.type === 'CHAT' && n.clientId && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!n.read) {
-                                void repo.markPtNotificationRead(studioUid, n.id);
-                              }
-                              setJumpClientId(n.clientId);
-                              setMgmtSubTab('chat');
-                              setPtTab('management');
-                              setShowNotifModal(false);
-                            }}
-                            className="mt-2 inline-flex items-center rounded-lg border border-[#38BDF8]/50 bg-[#0C2D48]/50 px-2.5 py-1 text-[11px] font-bold text-[#38BDF8] hover:bg-[#0C2D48]"
-                          >
-                            Responder no Chat →
                           </button>
                         )}
                         {n.type === 'ASSESSMENT' && n.clientId && (

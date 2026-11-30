@@ -23,7 +23,7 @@ export interface PtAccountRecord {
   reviewedAtMillis: number;
 }
 
-export type PtNotificationType = 'CANCELLED' | 'ALTERED' | 'UNAVAILABLE' | 'ASSESSMENT' | 'CHAT' | 'FEEDBACK';
+export type PtNotificationType = 'CANCELLED' | 'ALTERED' | 'UNAVAILABLE' | 'ASSESSMENT' | 'FEEDBACK';
 
 export interface PtNotificationRecord {
   id: string;
@@ -263,17 +263,6 @@ export interface WaitlistEntryRecord {
   weekKey: string;
   clientId: string;
   createdAtMillis: number;
-}
-
-export interface ChatMessageRecord {
-  id: string;
-  userId: string;
-  clientId: string;
-  senderRole: 'PT' | 'STUDENT';
-  text: string;
-  timestampMillis: number;
-  deliveredAtMillis?: number;
-  readAtMillis?: number;
 }
 
 export interface MessageTemplateRecord {

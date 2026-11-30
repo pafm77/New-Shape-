@@ -1291,35 +1291,18 @@ internal fun PtTrainingMarcacoesSection(
                         colors = darkFieldColors()
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Mensagem New Shape", editableText))
+                            Toast.makeText(context, "Mensagem copiada.", Toast.LENGTH_SHORT).show()
+                        },
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier.fillMaxWidth().testTag("pt_training_msg_copy_btn")
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.sendChatMessage(draft.client.id, "PT", editableText)
-                                Toast.makeText(context, "Mensagem enviada no Chat da app.", Toast.LENGTH_SHORT).show()
-                            },
-                            border = BorderStroke(1.dp, HairlineBorder),
-                            modifier = Modifier.weight(1f).testTag("pt_training_msg_chat_btn")
-                        ) {
-                            Icon(Icons.Default.Chat, contentDescription = null, tint = NewShapeGoldBright, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Chat App", color = TextPrimaryDark, style = MaterialTheme.typography.labelMedium)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("Mensagem New Shape", editableText))
-                                Toast.makeText(context, "Mensagem copiada.", Toast.LENGTH_SHORT).show()
-                            },
-                            border = BorderStroke(1.dp, HairlineBorder),
-                            modifier = Modifier.weight(1f).testTag("pt_training_msg_copy_btn")
-                        ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, tint = NewShapeGoldBright, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Copiar", color = TextPrimaryDark, style = MaterialTheme.typography.labelMedium)
-                        }
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, tint = NewShapeGoldBright, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copiar", color = TextPrimaryDark, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             },
