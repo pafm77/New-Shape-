@@ -92,7 +92,8 @@ data class StudioUiState(
         get() = allPtAccounts.count { it.status == "PENDING" }
 
     val activeWeek: TrainingWeekRecord?
-        get() = weeks.find { it.weekKey == selectedWeekKey } ?: weeks.firstOrNull()
+        get() = weeks.find { it.weekKey == selectedWeekKey }
+            ?: SeedCatalog.pickDefaultWeekForDate(weeks)
 
     val activeStudent: ClientRecord?
         get() = clients.find { it.id == activeStudentId } ?: clients.firstOrNull { it.active }
@@ -200,7 +201,7 @@ class NewShapeViewModel(
 
     private val _role = MutableStateFlow(AppRole.ROLE_SELECTOR)
     private val _activeStudentId = MutableStateFlow<String?>(null)
-    private val _selectedWeekKey = MutableStateFlow("")
+    private val _selectedWeekKey = MutableStateFlow(SeedCatalog.formatWeekKey(SeedCatalog.mondayOf()))
     private val _waitingWhatsApp = MutableStateFlow(false)
     private val _undoSnapshot = MutableStateFlow<UndoConfirmationSnapshot?>(null)
     private val _statusBanner = MutableStateFlow<String?>(null)
@@ -247,15 +248,11 @@ class NewShapeViewModel(
             res.onFailure { e ->
                 _statusBanner.value = e.localizedMessage ?: "Erro ao inicializar dados no Firestore."
             }
-            val cal = Calendar.getInstance().apply {
-                firstDayOfWeek = Calendar.MONDAY
-                set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            _selectedWeekKey.value = SeedCatalog.formatWeekKey(cal)
+            val cal = SeedCatalog.mondayOf()
+            val currentWeekKey = SeedCatalog.formatWeekKey(cal)
+            repository.ensureWeekExists(cal.timeInMillis)
+                .onSuccess { w -> _selectedWeekKey.value = w.weekKey }
+                .onFailure { _selectedWeekKey.value = currentWeekKey }
             ensureTemplatesLoaded()
         }
 
@@ -484,7 +481,10 @@ class NewShapeViewModel(
             pendingWhatsAppPrompt = admin.pendingWhatsAppPrompt,
             role = ctrl.role,
             activeStudentId = ctrl.activeStudentId ?: base.clients.firstOrNull { it.active }?.id,
-            selectedWeekKey = ctrl.selectedWeekKey.ifBlank { base.weeks.firstOrNull()?.weekKey.orEmpty() },
+            selectedWeekKey = ctrl.selectedWeekKey.ifBlank {
+                SeedCatalog.pickDefaultWeekForDate(base.weeks)?.weekKey
+                    ?: SeedCatalog.formatWeekKey(SeedCatalog.mondayOf())
+            },
             clients = base.clients,
             weeks = base.weeks,
             sessions = base.sessions,
@@ -676,20 +676,42 @@ class NewShapeViewModel(
     }
 
     // --- Week Navigation ---
+    fun jumpToCurrentWeek() {
+        val data = currentData
+        viewModelScope.launch {
+            val cal = SeedCatalog.mondayOf()
+            val existing = data?.weeks?.firstOrNull { SeedCatalog.isWeekContainingDate(it, cal.timeInMillis) }
+            if (existing != null) {
+                _selectedWeekKey.value = existing.weekKey
+            } else {
+                val targetKey = SeedCatalog.formatWeekKey(cal)
+                repository.ensureWeekExists(cal.timeInMillis)
+                    .onFailure { _statusBanner.value = it.localizedMessage }
+                _selectedWeekKey.value = targetKey
+            }
+        }
+    }
+
     fun shiftWeek(deltaWeeks: Int) {
+        if (deltaWeeks == 0) {
+            jumpToCurrentWeek()
+            return
+        }
         val data = currentData ?: return
         val currentWeek = data.activeWeek ?: return
         viewModelScope.launch {
-            val cal = Calendar.getInstance().apply {
-                timeInMillis = currentWeek.startDateMillis
+            val cal = SeedCatalog.mondayOf(currentWeek.startDateMillis).apply {
                 add(Calendar.DAY_OF_YEAR, deltaWeeks * 7)
             }
-            val targetKey = SeedCatalog.formatWeekKey(cal)
-            if (data.weeks.none { it.weekKey == targetKey }) {
+            val existing = data.weeks.firstOrNull { SeedCatalog.isWeekContainingDate(it, cal.timeInMillis) }
+            if (existing != null) {
+                _selectedWeekKey.value = existing.weekKey
+            } else {
+                val targetKey = SeedCatalog.formatWeekKey(cal)
                 repository.ensureWeekExists(cal.timeInMillis)
                     .onFailure { _statusBanner.value = it.localizedMessage }
+                _selectedWeekKey.value = targetKey
             }
-            _selectedWeekKey.value = targetKey
         }
     }
 

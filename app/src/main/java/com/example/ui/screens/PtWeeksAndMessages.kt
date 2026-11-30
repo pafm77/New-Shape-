@@ -94,11 +94,39 @@ fun SemanasSection(
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Semana anterior", tint = NewShapeGold)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = activeWeek?.label ?: "Semana",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimaryDark
-                        )
+                        val isCurrentWeek = SeedCatalog.isWeekContainingDate(activeWeek)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = activeWeek?.label ?: "Semana",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = TextPrimaryDark
+                            )
+                            if (isCurrentWeek) {
+                                StatusPill(
+                                    text = "Atual",
+                                    textColor = TextOnGold,
+                                    containerColor = NewShapeGold
+                                )
+                            } else {
+                                Surface(
+                                    onClick = { viewModel.jumpToCurrentWeek() },
+                                    color = NewShapeGoldMuted,
+                                    shape = RoundedCornerShape(99.dp),
+                                    border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.6f))
+                                ) {
+                                    Text(
+                                        text = "Semana atual",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NewShapeGoldBright,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = if (activeWeek?.published == true) "Publicada · Visível para alunos" else "Rascunho · Oculta dos alunos",
                             style = MaterialTheme.typography.bodySmall,
@@ -1265,7 +1293,34 @@ fun RespostasSection(
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Anterior", tint = NewShapeGold)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Ainda não responderam", style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+                        val isCurrentWeek = SeedCatalog.isWeekContainingDate(activeWeek)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (isCurrentWeek) "Semana atual · Ainda não responderam" else "Ainda não responderam",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isCurrentWeek) NewShapeGold else TextSecondaryDark,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (!isCurrentWeek) {
+                                Surface(
+                                    onClick = { viewModel.jumpToCurrentWeek() },
+                                    color = NewShapeGoldMuted,
+                                    shape = RoundedCornerShape(99.dp),
+                                    border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.6f))
+                                ) {
+                                    Text(
+                                        text = "Semana atual",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = NewShapeGoldBright,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(activeWeek?.label ?: "", style = MaterialTheme.typography.titleLarge, color = TextPrimaryDark)
                     }
                     IconButton(onClick = { viewModel.shiftWeek(1) }) {

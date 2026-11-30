@@ -2,6 +2,8 @@ package com.example.data
 
 import com.example.data.model.*
 import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 object SeedCatalog {
 
@@ -93,10 +95,77 @@ object SeedCatalog {
         )
     }
 
+    fun mondayOf(dateMillis: Long = System.currentTimeMillis()): Calendar {
+        return Calendar.getInstance().apply {
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+            timeInMillis = dateMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            val dow = get(Calendar.DAY_OF_WEEK)
+            val diff = if (dow == Calendar.SUNDAY) -6 else Calendar.MONDAY - dow
+            add(Calendar.DAY_OF_YEAR, diff)
+        }
+    }
+
     fun formatWeekKey(mondayCal: Calendar): String {
-        val year = mondayCal.get(Calendar.YEAR)
-        val week = mondayCal.get(Calendar.WEEK_OF_YEAR)
-        return String.format("%d-W%02d", year, week)
+        val iso = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            firstDayOfWeek = Calendar.MONDAY
+            minimalDaysInFirstWeek = 4
+            clear()
+            set(
+                mondayCal.get(Calendar.YEAR),
+                mondayCal.get(Calendar.MONTH),
+                mondayCal.get(Calendar.DAY_OF_MONTH),
+                12, 0, 0
+            )
+        }
+        val dow = iso.get(Calendar.DAY_OF_WEEK)
+        val isoDayNum = if (dow == Calendar.SUNDAY) 7 else dow - 1
+        iso.add(Calendar.DAY_OF_YEAR, 4 - isoDayNum)
+        val isoYear = iso.get(Calendar.YEAR)
+        val dayOfYear = iso.get(Calendar.DAY_OF_YEAR)
+        val isoWeek = ((dayOfYear - 1) / 7) + 1
+        return String.format(Locale.US, "%d-W%02d", isoYear, isoWeek)
+    }
+
+    fun isWeekContainingDate(
+        week: TrainingWeekRecord?,
+        targetMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (week == null) return false
+        val targetMonday = mondayOf(targetMillis)
+        if (week.weekKey == formatWeekKey(targetMonday)) return true
+        if (week.startDateMillis > 0L) {
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = targetMillis
+                set(Calendar.HOUR_OF_DAY, 12)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val targetNoon = cal.timeInMillis
+            return targetNoon >= week.startDateMillis &&
+                targetNoon < week.startDateMillis + 7L * 86_400_000L
+        }
+        return false
+    }
+
+    fun pickDefaultWeekForDate(
+        weeks: List<TrainingWeekRecord>,
+        targetMillis: Long = System.currentTimeMillis()
+    ): TrainingWeekRecord? {
+        if (weeks.isEmpty()) return null
+        val exact = weeks.firstOrNull { isWeekContainingDate(it, targetMillis) }
+        if (exact != null) return exact
+        val targetMondayMs = mondayOf(targetMillis).timeInMillis
+        val upcoming = weeks
+            .filter { it.startDateMillis >= targetMondayMs - 12L * 3_600_000L }
+            .minByOrNull { it.startDateMillis }
+        if (upcoming != null) return upcoming
+        return weeks.maxByOrNull { it.startDateMillis }
     }
 
     fun formatWeekRangeLabel(mondayCal: Calendar): String {

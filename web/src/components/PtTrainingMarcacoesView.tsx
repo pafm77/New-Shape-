@@ -28,6 +28,7 @@ import {
 import {
   buildMessageFromTemplate,
   formatPhoneDisplay,
+  isWeekContainingDate,
   MONTHS_PT,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
@@ -684,9 +685,22 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
               Semana
             </p>
-            <p className="text-sm font-extrabold text-[#F4F4F5]">
-              {activeWeek ? activeWeek.label : 'Sem semana criada'}
-            </p>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <p className="text-sm font-extrabold text-[#F4F4F5]">
+                {activeWeek ? activeWeek.label : 'Sem semana criada'}
+              </p>
+              {isWeekContainingDate(activeWeek) ? (
+                <StatusPill tone="gold">Semana atual</StatusPill>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onShiftWeek(0)}
+                  className="rounded-full border border-[#EAB308]/50 bg-[#3D3314]/70 px-2 py-0.5 text-[10px] font-bold text-[#FACC15] hover:border-[#EAB308]"
+                >
+                  Semana atual
+                </button>
+              )}
+            </div>
           </div>
           <button
             type="button"

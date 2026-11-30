@@ -59,6 +59,7 @@ import {
   formatTimeAgo,
   getEffectiveCutoffMinutes,
   getEffectiveReminderLeadMinutes,
+  isWeekContainingDate,
   normalizeFixedSlots,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
@@ -222,6 +223,7 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
           onJumpToFidelizacoes={onJumpToFidelizacoes}
           onJumpToAttendance={onJumpToAttendance}
           onJumpToAssessment={onJumpToAssessment}
+          onJumpToCurrentWeek={() => onShiftWeek(0)}
           onConfirmCard={onConfirmCard}
           onOpenWhatsApp={(phone, msg) => openWa(phone, msg, true)}
           onBanner={onBanner}
@@ -323,6 +325,7 @@ const PorConfirmarView: React.FC<{
   onJumpToFidelizacoes?: () => void;
   onJumpToAttendance?: () => void;
   onJumpToAssessment?: (clientId: string) => void;
+  onJumpToCurrentWeek?: () => void;
   onConfirmCard: (card: PendingConfirmationCard) => Promise<void>;
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
@@ -351,6 +354,7 @@ const PorConfirmarView: React.FC<{
   onJumpToFidelizacoes,
   onJumpToAttendance,
   onJumpToAssessment,
+  onJumpToCurrentWeek,
   onConfirmCard,
   onOpenWhatsApp,
   onBanner,
@@ -574,7 +578,22 @@ const PorConfirmarView: React.FC<{
       {activeWeek && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAB308]/40 bg-[#3D3314]/70 p-4">
           <div>
-            <p className="text-sm font-bold text-[#FACC15]">Semana {activeWeek.label}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-bold text-[#FACC15]">Semana {activeWeek.label}</p>
+              {isWeekContainingDate(activeWeek) ? (
+                <StatusPill tone="gold">Semana atual</StatusPill>
+              ) : (
+                onJumpToCurrentWeek && (
+                  <button
+                    type="button"
+                    onClick={onJumpToCurrentWeek}
+                    className="rounded-full border border-[#EAB308]/50 bg-[#242429] px-2 py-0.5 text-[10px] font-bold text-[#FACC15] hover:border-[#EAB308]"
+                  >
+                    Ir para semana atual
+                  </button>
+                )
+              )}
+            </div>
             <p className="text-xs text-[#F4F4F5]">
               {notRespondedCount} aluno(s) ativo(s) ainda por responder
             </p>
@@ -1104,7 +1123,20 @@ const SemanasView: React.FC<{
             <ChevronLeft className="h-5 w-5" />
           </button>
           <div className="text-center">
-            <h2 className="text-lg font-bold text-[#F4F4F5]">{activeWeek?.label || 'Semana'}</h2>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <h2 className="text-lg font-bold text-[#F4F4F5]">{activeWeek?.label || 'Semana'}</h2>
+              {isWeekContainingDate(activeWeek) ? (
+                <StatusPill tone="gold">Semana atual</StatusPill>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onShiftWeek(0)}
+                  className="rounded-full border border-[#EAB308]/50 bg-[#3D3314]/70 px-2 py-0.5 text-[10px] font-bold text-[#FACC15] hover:border-[#EAB308]"
+                >
+                  Semana atual
+                </button>
+              )}
+            </div>
             <p
               className={`text-xs font-medium ${
                 activeWeek?.published ? 'text-[#22C55E]' : 'text-[#F59E0B]'
@@ -2210,7 +2242,20 @@ const RespostasView: React.FC<{
           </button>
           <div className="text-center">
             <p className="text-xs text-[#A1A1AA]">Ainda não responderam</p>
-            <h2 className="text-lg font-bold text-[#F4F4F5]">{activeWeek?.label || '—'}</h2>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <h2 className="text-lg font-bold text-[#F4F4F5]">{activeWeek?.label || '—'}</h2>
+              {isWeekContainingDate(activeWeek) ? (
+                <StatusPill tone="gold">Semana atual</StatusPill>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onShiftWeek(0)}
+                  className="rounded-full border border-[#EAB308]/50 bg-[#3D3314]/70 px-2 py-0.5 text-[10px] font-bold text-[#FACC15] hover:border-[#EAB308]"
+                >
+                  Semana atual
+                </button>
+              )}
+            </div>
           </div>
           <button
             type="button"

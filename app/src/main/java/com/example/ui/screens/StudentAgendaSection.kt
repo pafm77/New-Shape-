@@ -118,8 +118,32 @@ internal fun StudentAgendaSection(
     val firstName = student.name.trim().split(" ").firstOrNull().orEmpty()
     val publishedWeeks = remember(state.weeks) { state.weeks.filter { it.published } }
     var subTab by remember { mutableIntStateOf(0) } // 0 = Horários (Marcar), 1 = Marcações (Confirmados)
-    var weekIndex by remember(publishedWeeks.size) { mutableIntStateOf(0) }
-    val currentWeek = publishedWeeks.getOrNull(weekIndex.coerceIn(0, (publishedWeeks.size - 1).coerceAtLeast(0)))
+    var selectedWeekKey by remember { mutableStateOf("") }
+    var userChangedWeek by remember { mutableStateOf(false) }
+
+    LaunchedEffect(publishedWeeks) {
+        if (publishedWeeks.isEmpty()) return@LaunchedEffect
+        val stillValid = publishedWeeks.any { it.weekKey == selectedWeekKey }
+        if (!userChangedWeek || !stillValid) {
+            selectedWeekKey = SeedCatalog.pickDefaultWeekForDate(publishedWeeks)?.weekKey.orEmpty()
+        }
+    }
+
+    val weekIndex = remember(publishedWeeks, selectedWeekKey) {
+        val idx = publishedWeeks.indexOfFirst { it.weekKey == selectedWeekKey }
+        if (idx >= 0) idx
+        else {
+            val def = SeedCatalog.pickDefaultWeekForDate(publishedWeeks)
+            publishedWeeks.indexOfFirst { it.weekKey == def?.weekKey }.coerceAtLeast(0)
+        }
+    }
+    val currentWeek = publishedWeeks.getOrNull(weekIndex)
+    val todayPublishedWeek = remember(publishedWeeks) {
+        publishedWeeks.firstOrNull { SeedCatalog.isWeekContainingDate(it) }
+    }
+    val isViewingCurrentWeek = remember(currentWeek) {
+        SeedCatalog.isWeekContainingDate(currentWeek)
+    }
 
     val studioDefaultLeadMinutes = state.settings.effectiveReminderLeadMinutes()
     var hasNotifPerm by remember { mutableStateOf(WorkoutNotificationHelper.hasNotificationPermission(context)) }
@@ -470,7 +494,13 @@ internal fun StudentAgendaSection(
                     ) {
                         IconButton(
                             enabled = weekIndex > 0,
-                            onClick = { weekIndex = (weekIndex - 1).coerceAtLeast(0) },
+                            onClick = {
+                                val prev = publishedWeeks.getOrNull(weekIndex - 1)
+                                if (prev != null) {
+                                    userChangedWeek = true
+                                    selectedWeekKey = prev.weekKey
+                                }
+                            },
                             modifier = Modifier.testTag("student_week_prev_btn")
                         ) {
                             Icon(
@@ -480,7 +510,36 @@ internal fun StudentAgendaSection(
                             )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Semana", style = MaterialTheme.typography.labelSmall, color = NewShapeGold)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (isViewingCurrentWeek) "Semana atual" else "Semana",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NewShapeGold
+                                )
+                                if (!isViewingCurrentWeek && todayPublishedWeek != null) {
+                                    Surface(
+                                        onClick = {
+                                            userChangedWeek = true
+                                            selectedWeekKey = todayPublishedWeek.weekKey
+                                        },
+                                        color = NewShapeGoldMuted,
+                                        shape = RoundedCornerShape(99.dp),
+                                        border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.6f))
+                                    ) {
+                                        Text(
+                                            text = "Ir para atual",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = NewShapeGoldBright,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(currentWeek?.label ?: "", style = MaterialTheme.typography.titleLarge, color = TextPrimaryDark)
                             if (weeklyLimit > 0) {
                                 Spacer(Modifier.height(4.dp))
@@ -494,7 +553,13 @@ internal fun StudentAgendaSection(
                         }
                         IconButton(
                             enabled = weekIndex < publishedWeeks.lastIndex,
-                            onClick = { weekIndex = (weekIndex + 1).coerceAtMost(publishedWeeks.lastIndex) },
+                            onClick = {
+                                val next = publishedWeeks.getOrNull(weekIndex + 1)
+                                if (next != null) {
+                                    userChangedWeek = true
+                                    selectedWeekKey = next.weekKey
+                                }
+                            },
                             modifier = Modifier.testTag("student_week_next_btn")
                         ) {
                             Icon(

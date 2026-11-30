@@ -29,6 +29,7 @@ import {
   DAYS_PT,
   formatPhoneDisplay,
   formatTimeAgo,
+  isWeekContainingDate,
   MONTHS_PT,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
@@ -385,9 +386,22 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#A1A1AA]">
               Marcações por dia
             </p>
-            <h2 className="text-lg font-bold text-[#F4F4F5]">
-              {activeWeek?.label || 'Semana atual'}
-            </h2>
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <h2 className="text-lg font-bold text-[#F4F4F5]">
+                {activeWeek?.label || 'Semana atual'}
+              </h2>
+              {isWeekContainingDate(activeWeek) ? (
+                <StatusPill tone="gold">Semana atual</StatusPill>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onShiftWeek(0)}
+                  className="rounded-full border border-[#EAB308]/50 bg-[#3D3314]/70 px-2 py-0.5 text-[10px] font-bold text-[#FACC15] hover:border-[#EAB308]"
+                >
+                  Semana atual
+                </button>
+              )}
+            </div>
           </div>
           <button
             type="button"

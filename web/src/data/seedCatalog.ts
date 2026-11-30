@@ -71,6 +71,43 @@ export function formatWeekRangeLabel(monday: Date): string {
   return sMonth === eMonth ? `${sDay}–${eDay} ${eMonth}` : `${sDay} ${sMonth}–${eDay} ${eMonth}`;
 }
 
+export function isWeekContainingDate(
+  week: Pick<TrainingWeekRecord, 'weekKey' | 'startDateMillis'> | null | undefined,
+  targetDate: Date = new Date()
+): boolean {
+  if (!week) return false;
+  const targetMonday = getMondayOfWeek(targetDate);
+  if (week.weekKey === formatWeekKey(targetMonday)) return true;
+  if (week.startDateMillis > 0) {
+    const targetNoon = new Date(
+      targetDate.getFullYear(),
+      targetDate.getMonth(),
+      targetDate.getDate(),
+      12,
+      0,
+      0,
+      0
+    ).getTime();
+    return targetNoon >= week.startDateMillis && targetNoon < week.startDateMillis + 7 * 86_400_000;
+  }
+  return false;
+}
+
+export function pickDefaultWeekForDate(
+  weeks: TrainingWeekRecord[],
+  targetDate: Date = new Date()
+): TrainingWeekRecord | null {
+  if (weeks.length === 0) return null;
+  const exact = weeks.find((w) => isWeekContainingDate(w, targetDate));
+  if (exact) return exact;
+  const targetMondayMs = getMondayOfWeek(targetDate).getTime();
+  const upcoming = weeks
+    .filter((w) => w.startDateMillis >= targetMondayMs - 12 * 3_600_000)
+    .sort((a, b) => a.startDateMillis - b.startDateMillis)[0];
+  if (upcoming) return upcoming;
+  return [...weeks].sort((a, b) => b.startDateMillis - a.startDateMillis)[0] || null;
+}
+
 export function formatDayDate(date: Date): string {
   const jsDay = date.getDay();
   const dayNum = jsDay === 0 ? 7 : jsDay;

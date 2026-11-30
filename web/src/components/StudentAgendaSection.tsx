@@ -29,6 +29,7 @@ import {
   formatCutoffLabel,
   formatFixedSlotsSummary,
   getEffectiveCutoffMinutes,
+  isWeekContainingDate,
   MONTHS_PT,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
@@ -595,9 +596,26 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
                     <ChevronLeft className="h-5 w-5" />
                   </button>
                   <div className="text-center">
-                    <p className="text-xs font-semibold text-[#EAB308]">
-                      Escolhe o dia e a hora do treino
-                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      <p className="text-xs font-semibold text-[#EAB308]">
+                        {isWeekContainingDate(activeWeek)
+                          ? 'Semana atual'
+                          : 'Escolhe o dia e a hora do treino'}
+                      </p>
+                      {!isWeekContainingDate(activeWeek) &&
+                        publishedWeeks.some((w) => isWeekContainingDate(w)) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const curr = publishedWeeks.find((w) => isWeekContainingDate(w));
+                              if (curr) onSelectWeekKey(curr.weekKey);
+                            }}
+                            className="rounded-full border border-[#EAB308]/50 bg-[#3D3314]/70 px-2 py-0.5 text-[10px] font-bold text-[#FACC15] hover:border-[#EAB308]"
+                          >
+                            Ir para semana atual
+                          </button>
+                        )}
+                    </div>
                     <h2 className="text-lg font-bold text-[#F4F4F5]">
                       Semana {activeWeek?.label}
                     </h2>

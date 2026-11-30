@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.SeedCatalog
 import com.example.data.model.BookingRecord
 import com.example.data.model.BookingStatus
 import com.example.data.model.TrainingSessionRecord
@@ -384,6 +385,7 @@ private fun PorConfirmarSection(
         }
 
         if (activeWeek != null) {
+            val isCurrentWeek = SeedCatalog.isWeekContainingDate(activeWeek)
             item {
                 Surface(
                     color = NewShapeGoldMuted,
@@ -397,11 +399,38 @@ private fun PorConfirmarSection(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Semana ${activeWeek.label}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = NewShapeGoldBright
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Semana ${activeWeek.label}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = NewShapeGoldBright
+                                )
+                                if (isCurrentWeek) {
+                                    StatusPill(
+                                        text = "Semana atual",
+                                        textColor = TextOnGold,
+                                        containerColor = NewShapeGold
+                                    )
+                                } else {
+                                    Surface(
+                                        onClick = { viewModel.jumpToCurrentWeek() },
+                                        color = CharcoalSurface,
+                                        shape = RoundedCornerShape(99.dp),
+                                        border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.6f))
+                                    ) {
+                                        Text(
+                                            text = "Ir para atual",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = NewShapeGoldBright,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = "$notRespondedCount aluno(s) por responder",
                                 style = MaterialTheme.typography.bodySmall,

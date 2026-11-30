@@ -56,6 +56,7 @@ import {
   formatPhoneDisplay,
   formatShortDate,
   getEffectiveReminderLeadMinutes,
+  pickDefaultWeekForDate,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
 import {
@@ -466,6 +467,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     [weeks]
   );
 
+  const userSelectedWeekRef = useRef(false);
   const [selectedWeekKey, setSelectedWeekKey] = useState(() => {
     if (initialWeekSlug) {
       const match = publishedWeeks.find(
@@ -473,25 +475,35 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       );
       if (match) return match.weekKey;
     }
-    return publishedWeeks[0]?.weekKey || '';
+    return pickDefaultWeekForDate(publishedWeeks)?.weekKey || '';
   });
 
   useEffect(() => {
-    if (!selectedWeekKey && publishedWeeks.length > 0) {
+    if (publishedWeeks.length === 0) return;
+    const stillValid = publishedWeeks.some((w) => w.weekKey === selectedWeekKey);
+    if (!userSelectedWeekRef.current || !stillValid) {
       const match = initialWeekSlug
         ? publishedWeeks.find(
             (w) => w.weekKey.toLowerCase() === initialWeekSlug.toLowerCase()
           )
         : undefined;
-      setSelectedWeekKey(match?.weekKey || publishedWeeks[0].weekKey);
+      const targetKey = match?.weekKey || pickDefaultWeekForDate(publishedWeeks)?.weekKey || '';
+      if (targetKey && targetKey !== selectedWeekKey) {
+        setSelectedWeekKey(targetKey);
+      }
     }
   }, [publishedWeeks, selectedWeekKey, initialWeekSlug]);
+
+  const handleSelectWeekKey = (weekKey: string) => {
+    userSelectedWeekRef.current = true;
+    setSelectedWeekKey(weekKey);
+  };
 
   const activeWeekIdx = Math.max(
     0,
     publishedWeeks.findIndex((w) => w.weekKey === selectedWeekKey)
   );
-  const activeWeek = publishedWeeks[activeWeekIdx] || publishedWeeks[0] || null;
+  const activeWeek = publishedWeeks[activeWeekIdx] || pickDefaultWeekForDate(publishedWeeks) || null;
 
   const clientWeekBookings = useMemo(
     () =>
@@ -781,7 +793,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 publishedWeeks={publishedWeeks}
                 activeWeek={activeWeek}
                 activeWeekIdx={activeWeekIdx}
-                onSelectWeekKey={setSelectedWeekKey}
+                onSelectWeekKey={handleSelectWeekKey}
                 sessions={visibleSessions}
                 bookings={bookings}
                 clientWeekBookings={clientWeekBookings}

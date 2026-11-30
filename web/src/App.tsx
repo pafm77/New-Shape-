@@ -58,6 +58,8 @@ import {
   formatTimeAgo,
   getMondayOfWeek,
   formatWeekKey,
+  isWeekContainingDate,
+  pickDefaultWeekForDate,
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
 import {
@@ -877,20 +879,21 @@ export function App() {
     [activeMondayMs]
   );
 
-  const activeWeek: TrainingWeekRecord | null = useMemo(
-    () =>
-      weeks.find((w) => w.weekKey === activeWeekKey) ||
-      weeks[0] ||
-      null,
-    [weeks, activeWeekKey]
-  );
+  const activeWeek: TrainingWeekRecord | null = useMemo(() => {
+    const targetDate = new Date(activeMondayMs);
+    return (
+      weeks.find((w) => isWeekContainingDate(w, targetDate)) ||
+      pickDefaultWeekForDate(weeks, targetDate)
+    );
+  }, [weeks, activeMondayMs]);
 
   useEffect(() => {
-    if (!isStudioOwner || !studioUid) return;
-    if (!weeks.some((w) => w.weekKey === activeWeekKey)) {
+    if (!isStudioOwner || !studioUid || !dataLoaded) return;
+    const targetDate = new Date(activeMondayMs);
+    if (!weeks.some((w) => isWeekContainingDate(w, targetDate))) {
       repo.ensureWeekExists(studioUid, activeMondayMs).catch(() => {});
     }
-  }, [isStudioOwner, studioUid, activeWeekKey, activeMondayMs, weeks]);
+  }, [isStudioOwner, studioUid, dataLoaded, activeWeekKey, activeMondayMs, weeks]);
 
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   useEffect(() => {
@@ -1743,6 +1746,10 @@ export function App() {
               lockedByWhatsApp={lockedByWhatsApp}
               requestedSubTab={requestedHomeSubTab}
               onShiftWeek={(delta) => {
+                if (delta === 0) {
+                  setActiveMondayMs(getMondayOfWeek(new Date()).getTime());
+                  return;
+                }
                 const d = new Date(activeMondayMs);
                 d.setDate(d.getDate() + delta * 7);
                 setActiveMondayMs(d.getTime());
@@ -1814,6 +1821,10 @@ export function App() {
               settings={effectiveSettings}
               initialClientId={jumpClientId}
               onShiftWeek={(delta) => {
+                if (delta === 0) {
+                  setActiveMondayMs(getMondayOfWeek(new Date()).getTime());
+                  return;
+                }
                 const d = new Date(activeMondayMs);
                 d.setDate(d.getDate() + delta * 7);
                 setActiveMondayMs(d.getTime());
