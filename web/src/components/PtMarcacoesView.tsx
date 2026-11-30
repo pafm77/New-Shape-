@@ -32,7 +32,6 @@ import {
   MONTHS_PT,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
-import { getMakeupClientIdsForWeek } from '../services/makeupCalculator';
 import {
   BrandCard,
   EmptyState,
@@ -98,11 +97,6 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
         ? bookings.filter((b) => b.weekKey === activeWeek.weekKey)
         : [],
     [bookings, activeWeek]
-  );
-
-  const makeupClientIdsForWeek = useMemo(
-    () => getMakeupClientIdsForWeek(bookings, activeWeek?.weekKey || ''),
-    [bookings, activeWeek?.weekKey]
   );
 
   // Per-day metadata for the 7 weekly tabs
@@ -329,18 +323,17 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
   const handleRejectOne = async (
     booking: BookingRecord,
     clientName: string,
-    grantRemovedCredit: boolean
+    isRemoval: boolean
   ) => {
     setBusyBookingId(booking.id);
     try {
       await repo.removeBooking(uid, booking.id, {
         booking,
         session: allSessionMap.get(booking.sessionId) || null,
-        grantRemovedCredit,
       });
       onBanner(
-        grantRemovedCredit
-          ? `Treino de ${clientName} removido (crédito de compensação 30d registado).`
+        isRemoval
+          ? `Treino de ${clientName} removido.`
           : `Pedido de ${clientName} recusado.`
       );
     } finally {
@@ -549,20 +542,13 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
               .filter((w) => w.sessionId === session.id)
               .sort((a, b) => a.createdAtMillis - b.createdAtMillis);
             const isFull = confirmedBookings.length >= session.capacity;
-            const hasMakeupInSlot = sessionBookings.some(
-              (b) => b.makeup || makeupClientIdsForWeek.has(b.clientId)
-            );
 
             return (
               <div
                 key={session.id}
                 className={`overflow-hidden rounded-2xl border transition ${
                   isOpen
-                    ? hasMakeupInSlot
-                      ? 'border-[#A855F7] bg-[#1B1B1E]'
-                      : 'border-[#EAB308] bg-[#1B1B1E]'
-                    : hasMakeupInSlot
-                    ? 'border-[#A855F7]/70 bg-[#2E1065]/25 hover:border-[#A855F7]'
+                    ? 'border-[#EAB308] bg-[#1B1B1E]'
                     : pendingBookings.length > 0
                     ? 'border-[#F59E0B]/50 bg-[#1B1B1E] hover:border-[#EAB308]'
                     : 'border-[#323238] bg-[#1B1B1E] hover:border-[#52525B]'
@@ -601,9 +587,6 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                             ? 'Sem pedidos'
                             : `${sessionBookings.length} pessoa(s) neste horário`}
                         </span>
-                        {hasMakeupInSlot && (
-                          <StatusPill tone="purple">Compensação</StatusPill>
-                        )}
                         {session.ptPrivatePersonal && (
                           <StatusPill tone="gold">Personalizado · Oculto</StatusPill>
                         )}
@@ -689,16 +672,12 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                           const isPresent = b.attendanceStatus === 'PRESENT';
                           const isAbsent = b.attendanceStatus === 'ABSENT';
                           const isBusy = busyBookingId === b.id;
-                          const isMakeupClientWeek =
-                            Boolean(b.makeup) || makeupClientIdsForWeek.has(b.clientId);
 
                           return (
                             <div
                               key={b.id}
                               className={`rounded-xl border p-3 space-y-2 ${
-                                isMakeupClientWeek
-                                  ? 'border-[#A855F7] bg-[#2E1065]/50'
-                                  : isPresent
+                                isPresent
                                   ? 'border-[#22C55E]/55 bg-[#143521]/35'
                                   : isAbsent
                                   ? 'border-[#EF4444]/55 bg-[#3B1518]/30'
@@ -710,18 +689,9 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                               <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div className="min-w-0 flex-1">
                                   <div className="flex flex-wrap items-center gap-1.5">
-                                    <span
-                                      className={`text-sm font-bold ${
-                                        isMakeupClientWeek ? 'text-[#E9D5FF]' : 'text-[#F4F4F5]'
-                                      }`}
-                                    >
+                                    <span className="text-sm font-bold text-[#F4F4F5]">
                                       {client.name}
                                     </span>
-                                    {b.makeup ? (
-                                      <StatusPill tone="purple">Compensação</StatusPill>
-                                    ) : isMakeupClientWeek ? (
-                                      <StatusPill tone="purple">Em compensação</StatusPill>
-                                    ) : null}
                                     <StatusPill
                                       tone={
                                         client.trainingType === 'PERSONALIZADO' ? 'gold' : 'blue'

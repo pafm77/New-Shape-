@@ -32,7 +32,6 @@ import {
   ClientRecord,
   ExerciseRecord,
   FidelizacaoRecord,
-  MakeupCreditRecord,
   MessageTemplateRecord,
   PaymentRecord,
   PendingConfirmationCard,
@@ -279,7 +278,6 @@ export function App() {
   const [studioAnnouncements, setStudioAnnouncements] = useState<StudioAnnouncementRecord[]>([]);
   const [announcementReads, setAnnouncementReads] = useState<AnnouncementReadRecord[]>([]);
   const [workoutFeedback, setWorkoutFeedback] = useState<WorkoutFeedbackRecord[]>([]);
-  const [makeupCredits, setMakeupCredits] = useState<MakeupCreditRecord[]>([]);
   const [assessments, setAssessments] = useState<PhysicalAssessmentRecord[]>([]);
   const [templates, setTemplates] = useState<MessageTemplateRecord[]>([]);
   const [ptNotifications, setPtNotifications] = useState<PtNotificationRecord[]>([]);
@@ -623,7 +621,6 @@ export function App() {
         waitlistEntries: setWaitlistEntries,
         studioAnnouncements: setStudioAnnouncements,
         announcementReads: setAnnouncementReads,
-        makeupCredits: setMakeupCredits,
         ptNotifications: (list) => {
           setPtNotifications(list);
           if (seenNotifIdsRef.current === null) {
@@ -722,9 +719,6 @@ export function App() {
           setWorkoutPlanItems(res.workoutPlanItems);
           setWorkoutLoadLogs(res.workoutLoadLogs);
           setWorkoutFeedback(res.workoutFeedback);
-          if (!externalScopedClientId && res.makeupCredits) {
-            setMakeupCredits(res.makeupCredits);
-          }
         } else if (bundle === 'assessments') {
           const list = await repo.fetchAssessmentsBundle(studioUid, externalScopedClientId);
           setAssessments(list);
@@ -1414,7 +1408,6 @@ export function App() {
           studioAnnouncements={studioAnnouncements}
           announcementReads={announcementReads}
           workoutFeedback={workoutFeedback}
-          makeupCredits={makeupCredits}
           settings={effectiveSettings}
           initialWeekSlug={pathInfo.weekSlug}
           showInstallPrompt={isExternalStudentPortal}
@@ -1786,12 +1779,10 @@ export function App() {
               uid={studioUid}
               isSuperAdmin={isSuperAdmin}
               clients={clients}
-              weeks={weeks}
               activeWeek={activeWeek}
               sessions={sessions}
               bookings={bookings}
               weekResponses={weekResponses}
-              makeupCredits={makeupCredits}
               payments={payments}
               fidelizacoes={fidelizacoes}
               assessments={assessments}
@@ -1814,8 +1805,6 @@ export function App() {
               activeWeek={activeWeek}
               sessions={sessions}
               bookings={bookings}
-              weekResponses={weekResponses}
-              makeupCredits={makeupCredits}
               exercises={exercises}
               workoutPlans={workoutPlans}
               workoutPlanItems={workoutPlanItems}

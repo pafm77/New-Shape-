@@ -75,7 +75,6 @@ data class StudioUiState(
     val studioAnnouncements: List<StudioAnnouncementRecord> = emptyList(),
     val announcementReads: List<AnnouncementReadRecord> = emptyList(),
     val workoutFeedback: List<WorkoutFeedbackRecord> = emptyList(),
-    val makeupCredits: List<MakeupCreditRecord> = emptyList(),
     val settings: StudioSettingsRecord = StudioSettingsRecord(),
     val waitingWhatsAppReturn: Boolean = false,
     val undoSnapshot: UndoConfirmationSnapshot? = null,
@@ -222,7 +221,6 @@ class NewShapeViewModel(
     private val _workoutPlanItems = MutableStateFlow<List<WorkoutPlanItemRecord>>(emptyList())
     private val _workoutLoadLogs = MutableStateFlow<List<WorkoutLoadLogRecord>>(emptyList())
     private val _workoutFeedback = MutableStateFlow<List<WorkoutFeedbackRecord>>(emptyList())
-    private val _makeupCredits = MutableStateFlow<List<MakeupCreditRecord>>(emptyList())
     private val _physicalAssessments = MutableStateFlow<List<PhysicalAssessmentRecord>>(emptyList())
     private val _messageTemplates = MutableStateFlow(
         SeedCatalog.defaultTemplates.map { it.copy(userId = currentUserId) }
@@ -232,7 +230,6 @@ class NewShapeViewModel(
 
     private var paymentsFetched = !isSuperAdmin
     private var trainingFetched = false
-    private var makeupCreditsFetched = false
     private var assessmentsFetched = false
     private var templatesFetched = false
     private var announcementsFetched = false
@@ -315,24 +312,8 @@ class NewShapeViewModel(
         }
     }
 
-    fun ensureMakeupCreditsLoaded(force: Boolean = false) {
-        if (makeupCreditsFetched && !force) return
-        makeupCreditsFetched = true
-        viewModelScope.launch {
-            repository.fetchMakeupCreditsOnce(currentUserId)
-                .onSuccess { _makeupCredits.value = it }
-                .onFailure {
-                    makeupCreditsFetched = false
-                    Log.w(TAG, "fetchMakeupCreditsOnce failed", it)
-                }
-        }
-    }
-
     fun ensureTrainingLoaded(force: Boolean = false) {
-        if (trainingFetched && !force) {
-            ensureMakeupCreditsLoaded(force = false)
-            return
-        }
+        if (trainingFetched && !force) return
         trainingFetched = true
         viewModelScope.launch {
             try {
@@ -342,18 +323,12 @@ class NewShapeViewModel(
                     val itemsDef = async { repository.fetchWorkoutPlanItemsOnce(currentUserId) }
                     val logsDef = async { repository.fetchWorkoutLoadLogsOnce(currentUserId) }
                     val fbDef = async { repository.fetchWorkoutFeedbackOnce(currentUserId) }
-                    val creditsDef = if (!makeupCreditsFetched || force) {
-                        makeupCreditsFetched = true
-                        async { repository.fetchMakeupCreditsOnce(currentUserId) }
-                    } else null
 
                     exDef.await().onSuccess { _exercises.value = it }
                     plansDef.await().onSuccess { _workoutPlans.value = it }
                     itemsDef.await().onSuccess { _workoutPlanItems.value = it }
                     logsDef.await().onSuccess { _workoutLoadLogs.value = it }
                     fbDef.await().onSuccess { _workoutFeedback.value = it }
-                    creditsDef?.await()?.onSuccess { _makeupCredits.value = it }
-                        ?.onFailure { makeupCreditsFetched = false }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -444,10 +419,9 @@ class NewShapeViewModel(
     private val engagementDataFlow = combine(
         _studioAnnouncements,
         _announcementReads,
-        _workoutFeedback,
-        _makeupCredits
-    ) { announcements, reads, feedback, makeupCredits ->
-        EngagementSlice(announcements, reads, feedback, makeupCredits)
+        _workoutFeedback
+    ) { announcements, reads, feedback ->
+        EngagementSlice(announcements, reads, feedback)
     }
 
     private val extraDataFlow = combine(
@@ -468,8 +442,7 @@ class NewShapeViewModel(
             waitlistEntries = waitlist,
             studioAnnouncements = engagement.studioAnnouncements,
             announcementReads = engagement.announcementReads,
-            workoutFeedback = engagement.workoutFeedback,
-            makeupCredits = engagement.makeupCredits
+            workoutFeedback = engagement.workoutFeedback
         )
     }
 
@@ -529,7 +502,6 @@ class NewShapeViewModel(
             studioAnnouncements = extra.studioAnnouncements,
             announcementReads = extra.announcementReads,
             workoutFeedback = extra.workoutFeedback,
-            makeupCredits = extra.makeupCredits,
             settings = extra.settings,
             waitingWhatsAppReturn = ctrl.waitingWhatsAppReturn,
             undoSnapshot = ctrl.undoSnapshot,
@@ -638,7 +610,6 @@ class NewShapeViewModel(
                     if (trainingFetched) ensureTrainingLoaded(force = true)
                     if (assessmentsFetched) ensureAssessmentsLoaded(force = true)
                     if (announcementsFetched) ensureAnnouncementsLoaded(force = true)
-                    if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                     _statusBanner.value = "Conta de ${client.name} eliminada permanentemente."
                     onDone(true)
                 }
@@ -840,7 +811,6 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.deleteSession(sessionId, bookings, session)
                 .onSuccess {
-                    if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                     _statusBanner.value = "Treino apagado."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -989,9 +959,6 @@ class NewShapeViewModel(
             val snapshots = card.items.map { it.booking }
             repository.confirmClientBookings(snapshots, sessionMap)
                 .onSuccess {
-                    if (makeupCreditsFetched && snapshots.any { it.status == BookingStatus.CANCELLED.name }) {
-                        ensureMakeupCreditsLoaded(force = true)
-                    }
                     _waitingWhatsApp.value = true
                     _undoSnapshot.value = UndoConfirmationSnapshot(card.client.name, snapshots)
                     undoTimerJob?.cancel()
@@ -1010,9 +977,6 @@ class NewShapeViewModel(
             val snapshots = card.items.map { it.booking }
             repository.confirmClientBookings(snapshots, sessionMap)
                 .onSuccess {
-                    if (makeupCreditsFetched && snapshots.any { it.status == BookingStatus.CANCELLED.name }) {
-                        ensureMakeupCreditsLoaded(force = true)
-                    }
                     _statusBanner.value = "Confirmado para ${card.client.name} ✓ (sem envio de mensagem)"
                     _undoSnapshot.value = UndoConfirmationSnapshot(card.client.name, snapshots)
                     undoTimerJob?.cancel()
@@ -1040,7 +1004,7 @@ class NewShapeViewModel(
     fun rejectBooking(booking: BookingRecord) {
         val session = currentData?.sessions?.find { it.id == booking.sessionId }
         viewModelScope.launch {
-            repository.removeBooking(booking.id, booking = booking, session = session, grantRemovedCredit = false)
+            repository.removeBooking(booking.id, booking = booking, session = session)
                 .onSuccess { _waitingWhatsApp.value = true }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
@@ -1051,9 +1015,6 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.confirmClientBookings(listOf(booking), sessionMap)
                 .onSuccess {
-                    if (makeupCreditsFetched && booking.status == BookingStatus.CANCELLED.name) {
-                        ensureMakeupCreditsLoaded(force = true)
-                    }
                     _statusBanner.value = if (clientName.isNotBlank()) {
                         "$clientName aceite ✓ (envia a mensagem no final quando quiseres)"
                     } else {
@@ -1070,9 +1031,6 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.confirmClientBookings(bookingsToAccept, sessionMap)
                 .onSuccess {
-                    if (makeupCreditsFetched && bookingsToAccept.any { it.status == BookingStatus.CANCELLED.name }) {
-                        ensureMakeupCreditsLoaded(force = true)
-                    }
                     _statusBanner.value = "${bookingsToAccept.size} marcação(ões) aceite(s) ✓"
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1082,7 +1040,7 @@ class NewShapeViewModel(
     fun rejectBookingSilently(booking: BookingRecord, clientName: String = "") {
         val session = currentData?.sessions?.find { it.id == booking.sessionId }
         viewModelScope.launch {
-            repository.removeBooking(booking.id, booking = booking, session = session, grantRemovedCredit = false)
+            repository.removeBooking(booking.id, booking = booking, session = session)
                 .onSuccess {
                     _statusBanner.value = if (clientName.isNotBlank()) {
                         "Pedido de $clientName recusado."
@@ -1138,41 +1096,10 @@ class NewShapeViewModel(
             repository.removeBooking(
                 bookingId = bookingId,
                 booking = booking,
-                session = session,
-                grantRemovedCredit = true
+                session = session
             )
                 .onSuccess {
-                    if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
-                    if (booking != null && !booking.makeup && booking.status == BookingStatus.CONFIRMED.name && booking.attendanceStatus != "ABSENT") {
-                        _statusBanner.value = "Treino removido · Direito a compensação (30 dias) registado ✓"
-                    }
-                }
-                .onFailure { _statusBanner.value = it.localizedMessage }
-        }
-    }
-
-    fun addManualMakeupCredit(clientId: String, clientName: String, note: String = "") {
-        val label = note.trim().ifBlank { "Compensação atribuída pelo PT" }
-        viewModelScope.launch {
-            repository.addManualMakeupCredit(
-                clientId = clientId,
-                sourceLabel = label,
-                weekKey = currentData?.selectedWeekKey.orEmpty()
-            )
-                .onSuccess {
-                    ensureMakeupCreditsLoaded(force = true)
-                    _statusBanner.value = "+1 compensação (30 dias) atribuída a $clientName ✓"
-                }
-                .onFailure { _statusBanner.value = it.localizedMessage }
-        }
-    }
-
-    fun dismissMakeupCredit(creditId: String) {
-        viewModelScope.launch {
-            repository.dismissMakeupCredit(creditId, dismissed = true)
-                .onSuccess {
-                    ensureMakeupCreditsLoaded(force = true)
-                    _statusBanner.value = "Crédito de compensação anulado."
+                    _statusBanner.value = "Treino removido."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
@@ -1184,7 +1111,7 @@ class NewShapeViewModel(
                 .onSuccess {
                     _statusBanner.value = when (attendanceStatus) {
                         "PRESENT" -> "Presença confirmada."
-                        "ABSENT" -> "Falta registada (direito a compensação durante 30 dias)."
+                        "ABSENT" -> "Falta registada."
                         else -> "Registo de presença limpo."
                     }
                 }
@@ -1203,14 +1130,21 @@ class NewShapeViewModel(
     fun submitStudentBookings(
         weekKey: String,
         clientId: String,
-        selectedSessionIds: Set<String>,
-        makeupSessionIds: Set<String> = emptySet()
+        selectedSessionIds: Set<String>
     ) {
         if (_bookingActionBusy.value) return
         val data = currentData
         val visibleSessions = data?.sessions?.filter { !it.ptPrivatePersonal }.orEmpty()
         val visibleSessionIds = visibleSessions.map { it.id }.toSet()
         val visibleSessionDayById = visibleSessions.associate { it.id to it.dayOfWeek }
+
+        // Enforce client weeklySessionLimit strictly
+        val studentRecord = data?.clients?.find { it.id == clientId }
+        val weeklyLimit = (studentRecord?.weeklySessionLimit ?: 0).coerceAtLeast(0)
+        if (weeklyLimit > 0 && selectedSessionIds.size > weeklyLimit) {
+            _statusBanner.value = "O teu pacote permite no máximo $weeklyLimit treino(s) por semana."
+            return
+        }
 
         // Enforce max 1 training per day
         val seenDays = mutableSetOf<Int>()
@@ -1229,13 +1163,10 @@ class NewShapeViewModel(
                 it.sessionId in visibleSessionIds
         }.orEmpty()
         val existingIds = existing.map { it.sessionId }.toSet()
-        val effectiveMakeupIds = makeupSessionIds.intersect(selectedSessionIds)
-        val existingMakeupIds = existing.filter { it.makeup }.map { it.sessionId }.toSet()
         val isCancel = existing.isNotEmpty() && selectedSessionIds.isEmpty()
         val isModify = existing.isNotEmpty() && selectedSessionIds.isNotEmpty() &&
-            (existingIds != selectedSessionIds || existingMakeupIds != effectiveMakeupIds)
-        val hasNewMakeup = (effectiveMakeupIds - existingMakeupIds).isNotEmpty()
-        val clientName = data?.clients?.find { it.id == clientId }?.name ?: "Aluno"
+            existingIds != selectedSessionIds
+        val clientName = studentRecord?.name ?: "Aluno"
         val weekLabel = data?.weeks?.find { it.weekKey == weekKey }?.label ?: weekKey
         val sessionMap = data?.sessions?.associateBy { it.id }.orEmpty()
 
@@ -1243,8 +1174,7 @@ class NewShapeViewModel(
             ids.mapNotNull { sessionMap[it] }
                 .sortedBy { it.startMillis }
                 .joinToString(", ") {
-                    val tag = if (it.id in effectiveMakeupIds) " [Compensação]" else ""
-                    "${it.dateLabel} ${it.timeLabel.replace(":", "h")}$tag"
+                    "${it.dateLabel} ${it.timeLabel.replace(":", "h")}"
                 }
 
         viewModelScope.launch {
@@ -1256,11 +1186,9 @@ class NewShapeViewModel(
                     selectedSessionIds = selectedSessionIds,
                     existingBookings = existing,
                     visibleSessionDayById = visibleSessionDayById,
-                    makeupSessionIds = effectiveMakeupIds,
                     sessionsById = sessionMap
                 )
                     .onSuccess {
-                        if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                         if (isCancel) {
                             val removedText = formatList(existingIds)
                             val summary = "Cancelou os treinos da semana $weekLabel ($removedText)."
@@ -1276,7 +1204,7 @@ class NewShapeViewModel(
                         } else if (isModify) {
                             val removedIds = existingIds - selectedSessionIds
                             val addedIds = selectedSessionIds - existingIds
-                            val isPartialCancelOnly = removedIds.isNotEmpty() && addedIds.isEmpty() && !hasNewMakeup
+                            val isPartialCancelOnly = removedIds.isNotEmpty() && addedIds.isEmpty()
                             if (isPartialCancelOnly) {
                                 val removedText = formatList(removedIds)
                                 val summary = "$clientName desmarcou o treino de $removedText (semana $weekLabel). Os restantes treinos mantêm-se confirmados."
@@ -1294,31 +1222,19 @@ class NewShapeViewModel(
                                 val parts = mutableListOf<String>()
                                 if (removedIds.isNotEmpty()) parts.add("saiu de ${formatList(removedIds)}")
                                 if (addedIds.isNotEmpty()) parts.add("marcou ${formatList(addedIds)}")
-                                val makeupPrefix = if (hasNewMakeup) "🔄 Compensação · " else ""
-                                val summary = "${makeupPrefix}Alterou o horário da semana $weekLabel (${parts.joinToString(" · ")})."
+                                val summary = "Alterou o horário da semana $weekLabel (${parts.joinToString(" · ")})."
                                 repository.createPtNotification(clientId, clientName, "ALTERED", summary, weekKey)
-                                val waMsg = "Olá! Sou $clientName. Alterei o meu horário de treino na New Shape (semana $weekLabel)${if (hasNewMakeup) " (inclui treino de compensação)" else ""}. Novo horário: $newText. Podes confirmar?"
+                                val waMsg = "Olá! Sou $clientName. Alterei o meu horário de treino na New Shape (semana $weekLabel). Novo horário: $newText. Podes confirmar?"
                                 _pendingWhatsAppPrompt.value = StudentWhatsAppAlertPrompt(
                                     type = "ALTERED",
-                                    title = if (hasNewMakeup) "Treino de compensação pedido — avisa o teu PT" else "Horário alterado — avisa o teu PT",
+                                    title = "Horário alterado — avisa o teu PT",
                                     detail = "O teu PT já foi notificado na aplicação. Envia agora mensagem pelo WhatsApp para confirmar o horário.",
                                     whatsappMessage = waMsg
                                 )
-                                _statusBanner.value = if (hasNewMakeup) {
-                                    "Treino de compensação pedido! O PT já consegue ver o teu pedido a roxo."
-                                } else {
-                                    "Alteração guardada. Avisa o PT pelo WhatsApp."
-                                }
+                                _statusBanner.value = "Alteração guardada. Avisa o PT pelo WhatsApp."
                             }
                         } else {
-                            if (hasNewMakeup) {
-                                val makeupDesc = formatList(effectiveMakeupIds)
-                                val summary = "🔄 $clientName pediu treino de compensação na semana $weekLabel ($makeupDesc)."
-                                repository.createPtNotification(clientId, clientName, "ALTERED", summary, weekKey)
-                                _statusBanner.value = "Treino de compensação pedido! O PT vai ver a tua marcação em destaque."
-                            } else {
-                                _statusBanner.value = "Pedido recebido! Vais receber a confirmação no WhatsApp."
-                            }
+                            _statusBanner.value = "Pedido recebido! Vais receber a confirmação no WhatsApp."
                         }
                     }
                     .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1342,7 +1258,6 @@ class NewShapeViewModel(
                 it.sessionId in visibleSessionIds
         }.orEmpty()
         val nextIds = existing.map { it.sessionId }.filter { it != sessionIdToCancel }.toSet()
-        val preservedMakeupIds = existing.filter { it.makeup && it.sessionId != sessionIdToCancel }.map { it.sessionId }.toSet()
         val clientName = data?.clients?.find { it.id == clientId }?.name ?: "Aluno"
         val weekLabel = data?.weeks?.find { it.weekKey == weekKey }?.label ?: weekKey
         val cancelledSession = sessionMap[sessionIdToCancel]
@@ -1357,11 +1272,9 @@ class NewShapeViewModel(
                     selectedSessionIds = nextIds,
                     existingBookings = existing,
                     visibleSessionDayById = visibleSessionDayById,
-                    makeupSessionIds = preservedMakeupIds,
                     sessionsById = sessionMap
                 )
                     .onSuccess {
-                        if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                         val summary = "$clientName desmarcou o treino de $cancelledDesc (semana $weekLabel)."
                         repository.createPtNotification(clientId, clientName, "CANCELLED", summary, weekKey)
                         val waMsg = "Olá! Sou $clientName (New Shape). Tive de desmarcar o meu treino de $cancelledDesc (semana $weekLabel). Já atualizei na app!"
@@ -1411,12 +1324,6 @@ class NewShapeViewModel(
             }
         }
         val nextIds = (existing.map { it.sessionId }.filter { it != fromSessionId } + toSessionId).toSet()
-        val wasFromMakeup = existing.any { it.sessionId == fromSessionId && it.makeup }
-        val nextMakeupIds = existing
-            .filter { it.makeup && it.sessionId != fromSessionId }
-            .map { it.sessionId }
-            .toMutableSet()
-            .apply { if (wasFromMakeup) add(toSessionId) }
         val clientName = data?.clients?.find { it.id == clientId }?.name ?: "Aluno"
         val weekLabel = data?.weeks?.find { it.weekKey == weekKey }?.label ?: weekKey
         val oldDesc = oldSession?.let { "${it.dateLabel} às ${it.timeLabel.replace(":", "h")}" } ?: "horário anterior"
@@ -1431,11 +1338,9 @@ class NewShapeViewModel(
                     selectedSessionIds = nextIds,
                     existingBookings = existing,
                     visibleSessionDayById = visibleSessionDayById,
-                    makeupSessionIds = nextMakeupIds,
                     sessionsById = sessionMap
                 )
                     .onSuccess {
-                        if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                         val summary = "$clientName trocou o treino na semana $weekLabel: saiu de $oldDesc para $newDesc."
                         repository.createPtNotification(clientId, clientName, "ALTERED", summary, weekKey)
                         val waMsg = "Olá! Sou $clientName (New Shape). Troquei o meu treino da semana $weekLabel:\n• Anterior: $oldDesc\n• Novo horário: $newDesc\nJá atualizei na app!"
@@ -2134,8 +2039,7 @@ private data class MgmtSlice(
 private data class EngagementSlice(
     val studioAnnouncements: List<StudioAnnouncementRecord>,
     val announcementReads: List<AnnouncementReadRecord>,
-    val workoutFeedback: List<WorkoutFeedbackRecord>,
-    val makeupCredits: List<MakeupCreditRecord>
+    val workoutFeedback: List<WorkoutFeedbackRecord>
 )
 
 private data class ExtraSlice(
@@ -2146,8 +2050,7 @@ private data class ExtraSlice(
     val waitlistEntries: List<WaitlistEntryRecord>,
     val studioAnnouncements: List<StudioAnnouncementRecord>,
     val announcementReads: List<AnnouncementReadRecord>,
-    val workoutFeedback: List<WorkoutFeedbackRecord>,
-    val makeupCredits: List<MakeupCreditRecord>
+    val workoutFeedback: List<WorkoutFeedbackRecord>
 )
 
 private data class ControlSlice(

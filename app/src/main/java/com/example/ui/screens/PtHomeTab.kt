@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.MakeupCreditCalculator
 import com.example.data.model.BookingRecord
 import com.example.data.model.BookingStatus
 import com.example.data.model.TrainingSessionRecord
@@ -526,21 +525,13 @@ private fun PendingConfirmationCardView(
     onMoveItem: (BookingWithSession, TrainingSessionRecord) -> Unit
 ) {
     var showMessagePreview by remember { mutableStateOf(false) }
-    val hasMakeupInWeek = remember(allBookings, card.client.id, card.week.weekKey, card.items) {
-        card.items.any { it.booking.makeup } ||
-            card.client.id in MakeupCreditCalculator.getMakeupClientIdsForWeek(allBookings, card.week.weekKey)
-    }
 
     Surface(
-        color = if (hasMakeupInWeek) MakeupPurpleContainer.copy(alpha = 0.45f) else CharcoalSurface,
+        color = CharcoalSurface,
         shape = MaterialTheme.shapes.large,
         border = BorderStroke(
-            width = if (hasMakeupInWeek || isFirst) 1.5.dp else 1.dp,
-            color = when {
-                hasMakeupInWeek -> MakeupPurple
-                isFirst -> NewShapeGold
-                else -> HairlineBorder
-            }
+            width = if (isFirst) 1.5.dp else 1.dp,
+            color = if (isFirst) NewShapeGold else HairlineBorder
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -558,11 +549,8 @@ private fun PendingConfirmationCardView(
                     Text(
                         text = card.client.name,
                         style = MaterialTheme.typography.titleLarge,
-                        color = if (hasMakeupInWeek) MakeupPurpleBright else TextPrimaryDark
+                        color = TextPrimaryDark
                     )
-                    if (hasMakeupInWeek) {
-                        StatusPill("Em compensação", MakeupPurpleBright, MakeupPurpleContainer)
-                    }
                     if (card.client.fixedSlots.isNotEmpty()) {
                         StatusPill("Horário Fixo", NewShapeGoldBright, NewShapeGoldMuted)
                     }
@@ -591,13 +579,13 @@ private fun PendingConfirmationCardView(
                 Text(
                     text = card.week.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (hasMakeupInWeek) MakeupPurpleBright else NewShapeGold
+                    color = NewShapeGold
                 )
             }
         }
 
         Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = if (hasMakeupInWeek) MakeupPurple.copy(alpha = 0.4f) else HairlineBorder)
+        HorizontalDivider(color = HairlineBorder)
         Spacer(Modifier.height(10.dp))
 
         card.items.forEach { item ->
@@ -622,15 +610,8 @@ private fun PendingConfirmationCardView(
                     Text(
                         text = "${item.session.dateLabel} – ${item.session.timeLabel.replace(":", "h")}",
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (hasMakeupInWeek) MakeupPurpleBright else TextPrimaryDark
+                        color = TextPrimaryDark
                     )
-                    if (hasMakeupInWeek) {
-                        StatusPill(
-                            text = if (item.booking.makeup) "Compensação" else "Em compensação",
-                            textColor = MakeupPurpleBright,
-                            containerColor = MakeupPurpleContainer
-                        )
-                    }
                 }
                 if (!card.isCancelledAll) {
                     Row(

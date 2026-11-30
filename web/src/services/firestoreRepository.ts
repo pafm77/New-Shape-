@@ -46,11 +46,8 @@ import {
   WorkoutLoadLogRecord,
   WorkoutPlanItemRecord,
   WorkoutPlanRecord,
-  MakeupCreditReason,
-  MakeupCreditRecord,
   isSuperAdminEmail,
 } from '../types/studio';
-import { MAKEUP_VALIDITY_MILLIS } from './makeupCalculator';
 import {
   buildConsecutiveMonths,
   calculateBmi,
@@ -198,7 +195,6 @@ export interface StudioStreams {
   waitlistEntries?: (items: WaitlistEntryRecord[]) => void;
   studioAnnouncements?: (items: StudioAnnouncementRecord[]) => void;
   announcementReads?: (items: AnnouncementReadRecord[]) => void;
-  makeupCredits?: (items: MakeupCreditRecord[]) => void;
   settings: (item: StudioSettingsRecord | null) => void;
   onError: (err: Error) => void;
 }
@@ -312,7 +308,6 @@ export function subscribeStudioData(
     handlers.waitlistEntries?.([]);
     handlers.studioAnnouncements?.([]);
     handlers.announcementReads?.([]);
-    handlers.makeupCredits?.([]);
     return () => unsubs.forEach((u) => u());
   }
 
@@ -435,7 +430,6 @@ export function subscribeStudioData(
       d.attendanceStatus === 'PENDING'
         ? d.attendanceStatus
         : '',
-    makeup: Boolean(d.makeup ?? false),
     requestedAtMillis: Number(d.requestedAtMillis ?? 0),
   });
 
@@ -572,7 +566,7 @@ export function subscribeStudioData(
     );
   }
 
-  // Student Agenda needs active (non-expired) announcements, own announcement reads & own makeup credits
+  // Student Agenda needs active (non-expired) announcements & own announcement reads
   if (scopedClientId && handlers.studioAnnouncements) {
     listenQuery<StudioAnnouncementRecord>(
       query(
@@ -611,42 +605,12 @@ export function subscribeStudioData(
     );
   }
 
-  if (scopedClientId && handlers.makeupCredits) {
-    const todayCutoff = startOfUtcDayMillis(0);
-    listen<MakeupCreditRecord>(
-      'makeup_credits',
-      (id, d) => ({
-        id,
-        userId: String(d.userId ?? uid),
-        clientId: String(d.clientId ?? ''),
-        reason: (
-          d.reason === 'ABSENT' ||
-          d.reason === 'MISSED_WEEK' ||
-          d.reason === 'MANUAL'
-            ? d.reason
-            : 'REMOVED'
-        ) as MakeupCreditReason,
-        weekKey: String(d.weekKey ?? ''),
-        sourceLabel: String(d.sourceLabel ?? ''),
-        occurredAtMillis: Number(d.occurredAtMillis ?? 0),
-        expiresAtMillis: Number(d.expiresAtMillis ?? 0),
-        dismissed: Boolean(d.dismissed ?? false),
-      }),
-      (list) =>
-        list
-          .filter((c) => !c.dismissed && c.expiresAtMillis >= todayCutoff)
-          .sort((a, b) => b.occurredAtMillis - a.occurredAtMillis),
-      handlers.makeupCredits,
-      true
-    );
-  }
-
   return () => {
     unsubs.forEach((u) => u());
   };
 }
 
-/** One-time fetch (getDocs): Exercises (PT only), Workout Plans & Items, Load Logs, Feedback, and Active PT Makeup Credits. */
+/** One-time fetch (getDocs): Exercises (PT only), Workout Plans & Items, Load Logs, and Feedback. */
 export async function fetchTrainingBundle(
   uid: string,
   options: { scopedClientId?: string | null; includeExercises?: boolean } = {}
@@ -656,7 +620,6 @@ export async function fetchTrainingBundle(
   workoutPlanItems: WorkoutPlanItemRecord[];
   workoutLoadLogs: WorkoutLoadLogRecord[];
   workoutFeedback: WorkoutFeedbackRecord[];
-  makeupCredits?: MakeupCreditRecord[];
 }> {
   const { scopedClientId = null, includeExercises = false } = options;
 
@@ -690,7 +653,7 @@ export async function fetchTrainingBundle(
     ? query(subcol(uid, 'workout_feedback'), where('clientId', '==', scopedClientId))
     : query(subcol(uid, 'workout_feedback'), orderBy('timestampMillis', 'desc'), limit(120));
 
-  const [exSnap, plansSnap, loadLogsSnap, feedbackSnap, ptItemsSnap, ptCreditsSnap] =
+  const [exSnap, plansSnap, loadLogsSnap, feedbackSnap, ptItemsSnap] =
     await Promise.all([
       includeExercises
         ? getDocs(query(subcol(uid, 'exercises'), where('custom', '==', true)))
@@ -699,14 +662,6 @@ export async function fetchTrainingBundle(
       getDocs(loadLogsSource),
       getDocs(feedbackSource),
       !scopedClientId ? getDocs(subcol(uid, 'workout_plan_items')) : Promise.resolve(null),
-      !scopedClientId
-        ? getDocs(
-            query(
-              subcol(uid, 'makeup_credits'),
-              where('expiresAtMillis', '>=', startOfUtcDayMillis(0))
-            )
-          )
-        : Promise.resolve(null),
     ]);
 
   const exercises: ExerciseRecord[] = exSnap
@@ -803,38 +758,12 @@ export async function fetchTrainingBundle(
     })
     .sort((a, b) => b.timestampMillis - a.timestampMillis);
 
-  const makeupCredits: MakeupCreditRecord[] | undefined = ptCreditsSnap
-    ? ptCreditsSnap.docs
-        .map((docSnap) => {
-          const d = docSnap.data() as Record<string, unknown>;
-          return {
-            id: docSnap.id,
-            userId: String(d.userId ?? uid),
-            clientId: String(d.clientId ?? ''),
-            reason: (
-              d.reason === 'ABSENT' ||
-              d.reason === 'MISSED_WEEK' ||
-              d.reason === 'MANUAL'
-                ? d.reason
-                : 'REMOVED'
-            ) as MakeupCreditReason,
-            weekKey: String(d.weekKey ?? ''),
-            sourceLabel: String(d.sourceLabel ?? ''),
-            occurredAtMillis: Number(d.occurredAtMillis ?? 0),
-            expiresAtMillis: Number(d.expiresAtMillis ?? 0),
-            dismissed: Boolean(d.dismissed ?? false),
-          };
-        })
-        .sort((a, b) => b.occurredAtMillis - a.occurredAtMillis)
-    : undefined;
-
   return {
     exercises,
     workoutPlans,
     workoutPlanItems,
     workoutLoadLogs,
     workoutFeedback,
-    makeupCredits,
   };
 }
 
@@ -1984,41 +1913,16 @@ export async function deleteSession(
   uid: string,
   sessionId: string,
   relatedBookings: BookingRecord[],
-  session?: TrainingSessionRecord | null
+  _session?: TrainingSessionRecord | null
 ): Promise<void> {
-  const now = Date.now();
   const batch = writeBatch(db);
-  let grantedCredit = false;
   relatedBookings
     .filter((b) => b.sessionId === sessionId)
     .forEach((b) => {
       batch.delete(doc(subcol(uid, 'bookings'), b.id));
-      if (!b.makeup && b.status === 'CONFIRMED' && b.attendanceStatus !== 'ABSENT') {
-        grantedCredit = true;
-        const occurred =
-          (session && session.startMillis > 0 ? session.startMillis : 0) ||
-          (b.requestedAtMillis > 0 ? b.requestedAtMillis : 0) ||
-          now;
-        const label = session
-          ? `Sessão removida · ${session.dateLabel} ${session.timeLabel}`
-          : `Treino removido (${b.weekKey})`;
-        batch.set(doc(subcol(uid, 'makeup_credits')), {
-          userId: uid,
-          clientId: b.clientId,
-          reason: 'REMOVED',
-          weekKey: b.weekKey.slice(0, 30),
-          sourceLabel: label.slice(0, 160),
-          occurredAtMillis: Math.round(occurred),
-          expiresAtMillis: Math.round(occurred + MAKEUP_VALIDITY_MILLIS),
-          dismissed: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
     });
   batch.delete(doc(subcol(uid, 'sessions'), sessionId));
   await batch.commit();
-  if (grantedCredit) notifyBundleDirty('training');
 }
 
 export async function duplicatePreviousWeek(
@@ -2252,20 +2156,11 @@ export async function removeBooking(
   options?: {
     booking?: BookingRecord | null;
     session?: TrainingSessionRecord | null;
-    grantRemovedCredit?: boolean;
   }
 ): Promise<void> {
   const booking = options?.booking;
   const session = options?.session;
-  const grantRemovedCredit = options?.grantRemovedCredit ?? true;
 
-  const shouldGrantCredit = Boolean(
-    grantRemovedCredit &&
-      booking &&
-      !booking.makeup &&
-      booking.status === 'CONFIRMED' &&
-      booking.attendanceStatus !== 'ABSENT'
-  );
   const shouldDecrementCount = Boolean(
     booking &&
       booking.status === 'CONFIRMED' &&
@@ -2274,39 +2169,14 @@ export async function removeBooking(
       session.bookedCount > 0
   );
 
-  if (shouldGrantCredit || shouldDecrementCount) {
+  if (shouldDecrementCount && session) {
     const batch = writeBatch(db);
     batch.delete(doc(subcol(uid, 'bookings'), bookingId));
-    if (shouldDecrementCount && session) {
-      batch.update(doc(subcol(uid, 'sessions'), session.id), {
-        bookedCount: Math.max(0, (session.bookedCount ?? 0) - 1),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    if (shouldGrantCredit && booking) {
-      const now = Date.now();
-      const occurred =
-        (session && session.startMillis > 0 ? session.startMillis : 0) ||
-        (booking.requestedAtMillis > 0 ? booking.requestedAtMillis : 0) ||
-        now;
-      const label = session
-        ? `Treino removido · ${session.dateLabel} ${session.timeLabel}`
-        : `Treino removido (${booking.weekKey})`;
-      batch.set(doc(subcol(uid, 'makeup_credits')), {
-        userId: uid,
-        clientId: booking.clientId,
-        reason: 'REMOVED',
-        weekKey: booking.weekKey.slice(0, 30),
-        sourceLabel: label.slice(0, 160),
-        occurredAtMillis: Math.round(occurred),
-        expiresAtMillis: Math.round(occurred + MAKEUP_VALIDITY_MILLIS),
-        dismissed: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
+    batch.update(doc(subcol(uid, 'sessions'), session.id), {
+      bookedCount: Math.max(0, (session.bookedCount ?? 0) - 1),
+      updatedAt: serverTimestamp(),
+    });
     await batch.commit();
-    if (shouldGrantCredit) notifyBundleDirty('training');
     return;
   }
 
@@ -2316,39 +2186,14 @@ export async function removeBooking(
 export async function confirmClientBookings(
   uid: string,
   bookings: BookingRecord[],
-  sessionsById?: Map<string, TrainingSessionRecord>
+  _sessionsById?: Map<string, TrainingSessionRecord>
 ): Promise<void> {
-  const now = Date.now();
   const batch = writeBatch(db);
   const newlyConfirmedBySession = new Map<string, number>();
-  let grantedCredit = false;
   bookings.forEach((b) => {
     const ref = doc(subcol(uid, 'bookings'), b.id);
     if (b.status === 'CANCELLED') {
       batch.delete(ref);
-      if (!b.makeup && b.attendanceStatus !== 'ABSENT') {
-        grantedCredit = true;
-        const sess = sessionsById?.get(b.sessionId);
-        const occurred =
-          (sess && sess.startMillis > 0 ? sess.startMillis : 0) ||
-          (b.requestedAtMillis > 0 ? b.requestedAtMillis : 0) ||
-          now;
-        const label = sess
-          ? `Treino cancelado · ${sess.dateLabel} ${sess.timeLabel}`
-          : `Treino cancelado (${b.weekKey})`;
-        batch.set(doc(subcol(uid, 'makeup_credits')), {
-          userId: uid,
-          clientId: b.clientId,
-          reason: 'REMOVED',
-          weekKey: b.weekKey.slice(0, 30),
-          sourceLabel: label.slice(0, 160),
-          occurredAtMillis: Math.round(occurred),
-          expiresAtMillis: Math.round(occurred + MAKEUP_VALIDITY_MILLIS),
-          dismissed: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
     } else {
       batch.update(ref, { status: 'CONFIRMED', updatedAt: serverTimestamp() });
       if (b.status !== 'CONFIRMED') {
@@ -2366,43 +2211,6 @@ export async function confirmClientBookings(
     });
   });
   await batch.commit();
-  if (grantedCredit) notifyBundleDirty('training');
-}
-
-export async function addManualMakeupCredit(
-  uid: string,
-  clientId: string,
-  sourceLabel: string,
-  weekKey = '',
-  occurredAtMillis: number = Date.now()
-): Promise<void> {
-  const safeOccurred = Math.max(0, Math.round(occurredAtMillis));
-  const cleanLabel = sourceLabel.trim().slice(0, 160) || 'Compensação atribuída pelo PT';
-  await setDoc(doc(subcol(uid, 'makeup_credits')), {
-    userId: uid,
-    clientId,
-    reason: 'MANUAL',
-    weekKey: weekKey.trim().slice(0, 30),
-    sourceLabel: cleanLabel,
-    occurredAtMillis: safeOccurred,
-    expiresAtMillis: Math.round(safeOccurred + MAKEUP_VALIDITY_MILLIS),
-    dismissed: false,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  notifyBundleDirty('training');
-}
-
-export async function dismissMakeupCredit(
-  uid: string,
-  creditId: string,
-  dismissed = true
-): Promise<void> {
-  await updateDoc(doc(subcol(uid, 'makeup_credits'), creditId), {
-    dismissed,
-    updatedAt: serverTimestamp(),
-  });
-  notifyBundleDirty('training');
 }
 
 export async function restoreBookings(
@@ -2517,7 +2325,6 @@ export async function submitStudentBookings(
   selectedSessionIds: Set<string>,
   existingClientBookings: BookingRecord[],
   visibleSessionDayById?: Map<string, number>,
-  makeupSessionIds?: Set<string>,
   sessionsById?: Map<string, TrainingSessionRecord>
 ): Promise<void> {
   const lockKey = `${uid}_${weekKey}_${clientId}`;
@@ -2565,7 +2372,6 @@ export async function submitStudentBookings(
           clientId: bClientId,
           status: bStatus,
           attendanceStatus: String(data.attendanceStatus ?? '') as AttendanceStatus,
-          makeup: Boolean(data.makeup ?? false),
           requestedAtMillis: Number(data.requestedAtMillis ?? 0),
         });
       });
@@ -2595,7 +2401,6 @@ export async function submitStudentBookings(
 
     const wasConfirmed = activeExisting.some((b) => b.status === 'CONFIRMED');
     const now = Date.now();
-    const makeupSet = makeupSessionIds ?? new Set<string>();
     const removedConfirmedBySession = new Map<string, number>();
 
     const applySessionBookedCountDecrements = () => {
@@ -2640,7 +2445,6 @@ export async function submitStudentBookings(
     }
 
     const keptSessionIds = new Set<string>();
-    const removedConfirmedNonMakeup: BookingRecord[] = [];
     activeExisting.forEach((b) => {
       if (!selectedSessionIds.has(b.sessionId) || keptSessionIds.has(b.sessionId)) {
         batch.delete(doc(subcol(uid, 'bookings'), b.id));
@@ -2650,51 +2454,12 @@ export async function submitStudentBookings(
             (removedConfirmedBySession.get(b.sessionId) ?? 0) + 1
           );
         }
-        if (
-          !selectedSessionIds.has(b.sessionId) &&
-          b.status === 'CONFIRMED' &&
-          !b.makeup &&
-          b.attendanceStatus !== 'ABSENT'
-        ) {
-          removedConfirmedNonMakeup.push(b);
-        }
       } else {
         keptSessionIds.add(b.sessionId);
-        const wantsMakeup = makeupSet.has(b.sessionId);
-        if (Boolean(b.makeup) !== wantsMakeup) {
-          batch.update(doc(subcol(uid, 'bookings'), b.id), {
-            makeup: wantsMakeup,
-            updatedAt: serverTimestamp(),
-          });
-        }
       }
     });
 
     const addedSessionIds = Array.from(selectedSessionIds).filter((sid) => !keptSessionIds.has(sid));
-    const addedNonMakeupCount = addedSessionIds.filter((sid) => !makeupSet.has(sid)).length;
-    const netLostConfirmed = Math.max(0, removedConfirmedNonMakeup.length - addedNonMakeupCount);
-    removedConfirmedNonMakeup.slice(0, netLostConfirmed).forEach((removed) => {
-      const sess = sessionsById?.get(removed.sessionId);
-      const occurred =
-        (sess && sess.startMillis > 0 ? sess.startMillis : 0) ||
-        (removed.requestedAtMillis > 0 ? removed.requestedAtMillis : 0) ||
-        now;
-      const label = sess
-        ? `Treino desmarcado · ${sess.dateLabel} ${sess.timeLabel}`
-        : `Treino desmarcado (${weekKey})`;
-      batch.set(doc(subcol(uid, 'makeup_credits')), {
-        userId: uid,
-        clientId,
-        reason: 'REMOVED',
-        weekKey: weekKey.slice(0, 30),
-        sourceLabel: label.slice(0, 160),
-        occurredAtMillis: Math.round(occurred),
-        expiresAtMillis: Math.round(occurred + MAKEUP_VALIDITY_MILLIS),
-        dismissed: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
 
     addedSessionIds.forEach((sid) => {
       batch.set(doc(subcol(uid, 'bookings')), {
@@ -2703,7 +2468,6 @@ export async function submitStudentBookings(
         weekKey,
         clientId,
         status: wasConfirmed ? 'ALTERED' : 'PENDING',
-        makeup: makeupSet.has(sid),
         requestedAtMillis: now,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -2712,7 +2476,6 @@ export async function submitStudentBookings(
 
     applySessionBookedCountDecrements();
     await batch.commit();
-    if (netLostConfirmed > 0) notifyBundleDirty('training');
   } finally {
     inFlightStudentBookingKeys.delete(lockKey);
   }

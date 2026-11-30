@@ -69,7 +69,6 @@ fun PtMainScaffold(
     LaunchedEffect(selectedTab) {
         when (selectedTab) {
             1 -> { // Alunos
-                viewModel.ensureMakeupCreditsLoaded()
                 viewModel.ensureAssessmentsLoaded()
                 viewModel.ensurePaymentsLoaded()
             }
