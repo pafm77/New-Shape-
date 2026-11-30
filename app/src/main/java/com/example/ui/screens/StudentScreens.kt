@@ -80,6 +80,27 @@ fun StudentMainScaffold(
     var showSettingsDialog by remember { mutableStateOf(false) }
     val firstName = student.name.trim().split(" ").firstOrNull().orEmpty()
 
+    // One-time lazy loading of secondary collections per student tab
+    LaunchedEffect(selectedTab) {
+        when (selectedTab) {
+            0 -> { // Agenda
+                viewModel.ensureAnnouncementsLoaded()
+                viewModel.ensureMakeupCreditsLoaded()
+            }
+            1 -> { // Treino
+                viewModel.ensureTrainingLoaded()
+                viewModel.ensureAnnouncementsLoaded()
+            }
+            2 -> { // Avaliação
+                viewModel.ensureAssessmentsLoaded()
+                viewModel.ensureTrainingLoaded()
+            }
+            3 -> { // Mensalidade
+                viewModel.ensurePaymentsLoaded()
+            }
+        }
+    }
+
     val navItems = listOf(
         Triple("Agenda", Icons.Default.CalendarMonth, "student_nav_agenda"),
         Triple("Treino", Icons.Default.FitnessCenter, "student_nav_workout"),
@@ -112,6 +133,27 @@ fun StudentMainScaffold(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
+                                if (selectedTab > 0) {
+                                    IconButton(
+                                        onClick = {
+                                            when (selectedTab) {
+                                                1 -> viewModel.ensureTrainingLoaded(force = true)
+                                                2 -> {
+                                                    viewModel.ensureAssessmentsLoaded(force = true)
+                                                    viewModel.ensureTrainingLoaded(force = true)
+                                                }
+                                                3 -> viewModel.ensurePaymentsLoaded(force = true)
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("student_refresh_tab_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Refresh,
+                                            contentDescription = "Atualizar separador",
+                                            tint = TextSecondaryDark
+                                        )
+                                    }
+                                }
                                 IconButton(
                                     onClick = { showSettingsDialog = true },
                                     modifier = Modifier.testTag("student_settings_btn")

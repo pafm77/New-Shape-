@@ -65,6 +65,28 @@ fun PtMainScaffold(
         requestedHomeSubTab = 5 to homeSubTabNonce
     }
 
+    // One-time lazy loading of secondary collections only when entering each tab
+    LaunchedEffect(selectedTab) {
+        when (selectedTab) {
+            1 -> { // Alunos
+                viewModel.ensureMakeupCreditsLoaded()
+                viewModel.ensureAssessmentsLoaded()
+                viewModel.ensurePaymentsLoaded()
+            }
+            2 -> { // Treino
+                viewModel.ensureTrainingLoaded()
+            }
+            3 -> { // Avaliação
+                viewModel.ensureAssessmentsLoaded()
+                viewModel.ensureTrainingLoaded()
+            }
+            4 -> { // Gestão (Finanças / Assiduidade / Fidelizações / Avisos / PTs)
+                viewModel.ensurePaymentsLoaded()
+                viewModel.ensureAnnouncementsLoaded()
+            }
+        }
+    }
+
     LaunchedEffect(state.ptNotifications) {
         val currentIds = state.ptNotifications.map { it.id }.toSet()
         val prev = seenNotificationIds
@@ -142,6 +164,37 @@ fun PtMainScaffold(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
+                                Surface(
+                                    onClick = { viewModel.toggleFullHistory() },
+                                    color = if (state.includeFullHistory) NewShapeGoldMuted else ElevatedCharcoal,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (state.includeFullHistory) NewShapeGold else HairlineBorder
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 34.dp)
+                                        .testTag("pt_history_window_toggle_btn")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.History,
+                                            contentDescription = if (state.includeFullHistory) "Histórico completo ativo" else "Janela de 4 semanas ativa",
+                                            tint = if (state.includeFullHistory) NewShapeGoldBright else TextSecondaryDark,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = if (state.includeFullHistory) "Tudo" else "4 sem.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (state.includeFullHistory) NewShapeGoldBright else TextSecondaryDark
+                                        )
+                                    }
+                                }
                                 IconButton(
                                     onClick = { showNotificationsDialog = true },
                                     modifier = Modifier.testTag("pt_notifications_bell_btn")

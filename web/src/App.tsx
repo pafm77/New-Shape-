@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -294,12 +294,17 @@ export function App() {
   const [ptTab, setPtTab] = useState<PtMainTab>('home');
   const [studentTab, setStudentTab] = useState<StudentTab>('agenda');
   const [includeFullHistory, setIncludeFullHistory] = useState(false);
-  const [lazyFlags, setLazyFlags] = useState({
+  const [loadedBundles, setLoadedBundles] = useState({
     training: false,
     assessments: false,
-    studentFinance: false,
-    ptAnnouncements: false,
+    payments: false,
+    templates: false,
+    announcements: false,
   });
+  const loadedBundlesRef = useRef(loadedBundles);
+  loadedBundlesRef.current = loadedBundles;
+  const inFlightBundlesRef = useRef<Set<repo.SecondaryBundleKey>>(new Set());
+  const lastBookedSyncSigRef = useRef<string>('');
   const [requestedHomeSubTab, setRequestedHomeSubTab] = useState<{
     tab: PtHomeSubTab;
     nonce: number;
@@ -614,13 +619,11 @@ export function App() {
         sessions: setSessions,
         bookings: setBookings,
         weekResponses: setWeekResponses,
-        payments: setPayments,
         fidelizacoes: setFidelizacoes,
         waitlistEntries: setWaitlistEntries,
         studioAnnouncements: setStudioAnnouncements,
         announcementReads: setAnnouncementReads,
         makeupCredits: setMakeupCredits,
-        templates: setTemplates,
         ptNotifications: (list) => {
           setPtNotifications(list);
           if (seenNotifIdsRef.current === null) {
@@ -650,9 +653,7 @@ export function App() {
         onError: (err) => handleFirestoreError(err),
       },
       {
-        includePayments: isSuperAdmin && !isExternalStudentPortal,
         includePtNotifications: isStudioOwner,
-        includeTemplates: isStudioOwner,
         scopedClientId: externalScopedClientId,
         minimalAuthOnly: isExternalStudentPortal && !externalScopedClientId,
         includeFullHistory,
@@ -670,111 +671,179 @@ export function App() {
     includeFullHistory,
   ]);
 
-  // Reset lazy bundle flags when studio or logged-in student changes
+  // Reset one-time secondary bundle caches when studio or logged-in student changes
   useEffect(() => {
-    setLazyFlags({
+    setLoadedBundles({
       training: false,
       assessments: false,
-      studentFinance: false,
-      ptAnnouncements: false,
+      payments: false,
+      templates: false,
+      announcements: false,
     });
+    inFlightBundlesRef.current.clear();
+    lastBookedSyncSigRef.current = '';
     setExercises([]);
     setWorkoutPlans([]);
     setWorkoutPlanItems([]);
     setWorkoutLoadLogs([]);
     setWorkoutFeedback([]);
     setAssessments([]);
+    setPayments([]);
+    setTemplates([]);
     if (isExternalStudentPortal) {
-      setPayments([]);
       setFidelizacoes([]);
     }
   }, [studioUid, externalScopedClientId, isExternalStudentPortal]);
 
-  // Activate lazy Firestore bundles only when the user actually visits secondary tabs
-  useEffect(() => {
-    setLazyFlags((prev) => {
-      const nextTraining =
-        prev.training ||
-        (role === 'PT' && (ptTab === 'clients' || ptTab === 'training' || ptTab === 'assessment')) ||
-        (role === 'STUDENT' && (studentTab === 'treino' || studentTab === 'avaliacao'));
-      const nextAssessments =
-        prev.assessments ||
-        (role === 'PT' && (ptTab === 'clients' || ptTab === 'assessment')) ||
-        (role === 'STUDENT' && studentTab === 'avaliacao');
-      const nextStudentFinance =
-        prev.studentFinance ||
-        (Boolean(externalScopedClientId) && role === 'STUDENT' && studentTab === 'mensalidade');
-      const nextPtAnnouncements =
-        prev.ptAnnouncements || (isStudioOwner && role === 'PT' && ptTab === 'management');
-      if (
-        nextTraining === prev.training &&
-        nextAssessments === prev.assessments &&
-        nextStudentFinance === prev.studentFinance &&
-        nextPtAnnouncements === prev.ptAnnouncements
-      ) {
-        return prev;
-      }
-      return {
-        training: nextTraining,
-        assessments: nextAssessments,
-        studentFinance: nextStudentFinance,
-        ptAnnouncements: nextPtAnnouncements,
-      };
-    });
-  }, [role, ptTab, studentTab, externalScopedClientId, isStudioOwner]);
-
-  const canSubscribeSecondary =
+  const canFetchSecondary =
     Boolean(studioUid) &&
     (!isStudioOwner || isPtApproved) &&
     !(isExternalStudentPortal && !externalScopedClientId);
 
-  useEffect(() => {
-    if (!canSubscribeSecondary || !lazyFlags.training) return;
-    return repo.subscribeTrainingBundle(
-      studioUid,
-      {
-        exercises: setExercises,
-        workoutPlans: setWorkoutPlans,
-        workoutPlanItems: setWorkoutPlanItems,
-        workoutLoadLogs: setWorkoutLoadLogs,
-        workoutFeedback: setWorkoutFeedback,
-        makeupCredits: externalScopedClientId ? undefined : setMakeupCredits,
-        onError: (err) => handleFirestoreError(err),
-      },
-      {
-        scopedClientId: externalScopedClientId,
-        includeExercises: isStudioOwner,
+  const loadSecondaryBundle = useCallback(
+    async (bundle: repo.SecondaryBundleKey, force = false) => {
+      if (!canFetchSecondary || !studioUid) return;
+      if (!force && (loadedBundlesRef.current[bundle] || inFlightBundlesRef.current.has(bundle))) {
+        return;
       }
-    );
-  }, [canSubscribeSecondary, lazyFlags.training, studioUid, externalScopedClientId, isStudioOwner]);
+      if (bundle === 'templates' && !isStudioOwner) return;
+      if (bundle === 'announcements' && !isStudioOwner) return;
+      if (bundle === 'payments' && !externalScopedClientId && !isSuperAdmin) return;
 
-  useEffect(() => {
-    if (!canSubscribeSecondary || !lazyFlags.assessments) return;
-    return repo.subscribeAssessmentsBundle(
-      studioUid,
-      setAssessments,
-      (err) => handleFirestoreError(err),
-      externalScopedClientId
-    );
-  }, [canSubscribeSecondary, lazyFlags.assessments, studioUid, externalScopedClientId]);
+      inFlightBundlesRef.current.add(bundle);
+      try {
+        if (bundle === 'training') {
+          const res = await repo.fetchTrainingBundle(studioUid, {
+            scopedClientId: externalScopedClientId,
+            includeExercises: isStudioOwner,
+          });
+          setExercises(res.exercises);
+          setWorkoutPlans(res.workoutPlans);
+          setWorkoutPlanItems(res.workoutPlanItems);
+          setWorkoutLoadLogs(res.workoutLoadLogs);
+          setWorkoutFeedback(res.workoutFeedback);
+          if (!externalScopedClientId && res.makeupCredits) {
+            setMakeupCredits(res.makeupCredits);
+          }
+        } else if (bundle === 'assessments') {
+          const list = await repo.fetchAssessmentsBundle(studioUid, externalScopedClientId);
+          setAssessments(list);
+        } else if (bundle === 'payments') {
+          if (externalScopedClientId) {
+            const res = await repo.fetchStudentFinanceBundle(studioUid, externalScopedClientId);
+            setPayments(res.payments);
+            setFidelizacoes(res.fidelizacoes);
+          } else if (isSuperAdmin) {
+            const list = await repo.fetchPaymentsBundle(studioUid, null);
+            setPayments(list);
+          }
+        } else if (bundle === 'templates') {
+          const list = await repo.fetchTemplatesOnce(studioUid);
+          setTemplates(list);
+        } else if (bundle === 'announcements') {
+          const res = await repo.fetchPtAnnouncementsBundle(studioUid);
+          setStudioAnnouncements(res.studioAnnouncements);
+          setAnnouncementReads(res.announcementReads);
+        }
+        setLoadedBundles((prev) => (prev[bundle] ? prev : { ...prev, [bundle]: true }));
+      } catch (err) {
+        handleFirestoreError(err);
+      } finally {
+        inFlightBundlesRef.current.delete(bundle);
+      }
+    },
+    [canFetchSecondary, studioUid, externalScopedClientId, isStudioOwner, isSuperAdmin]
+  );
 
+  // Auto-refresh a one-time secondary bundle right after local writes mutate its collections
   useEffect(() => {
-    if (!canSubscribeSecondary || !lazyFlags.studentFinance || !externalScopedClientId) return;
-    return repo.subscribeStudentFinanceBundle(studioUid, externalScopedClientId, {
-      payments: setPayments,
-      fidelizacoes: setFidelizacoes,
-      onError: (err) => handleFirestoreError(err),
+    return repo.onSecondaryBundleDirty((bundle) => {
+      if (loadedBundlesRef.current[bundle]) {
+        void loadSecondaryBundle(bundle, true);
+      }
     });
-  }, [canSubscribeSecondary, lazyFlags.studentFinance, studioUid, externalScopedClientId]);
+  }, [loadSecondaryBundle]);
 
+  // One-time load of PT message templates (only ~5 docs, no permanent realtime listener)
   useEffect(() => {
-    if (!canSubscribeSecondary || !lazyFlags.ptAnnouncements || !isStudioOwner) return;
-    return repo.subscribePtAnnouncementsBundle(studioUid, {
-      studioAnnouncements: setStudioAnnouncements,
-      announcementReads: setAnnouncementReads,
-      onError: (err) => handleFirestoreError(err),
+    if (canFetchSecondary && isStudioOwner) {
+      void loadSecondaryBundle('templates');
+    }
+  }, [canFetchSecondary, isStudioOwner, loadSecondaryBundle]);
+
+  // Lazy one-time fetch triggers when user visits secondary tabs
+  useEffect(() => {
+    if (!canFetchSecondary) return;
+    if (
+      (role === 'PT' && (ptTab === 'clients' || ptTab === 'training' || ptTab === 'assessment')) ||
+      (role === 'STUDENT' && (studentTab === 'treino' || studentTab === 'avaliacao'))
+    ) {
+      void loadSecondaryBundle('training');
+    }
+    if (
+      (role === 'PT' && (ptTab === 'clients' || ptTab === 'assessment')) ||
+      (role === 'STUDENT' && studentTab === 'avaliacao')
+    ) {
+      void loadSecondaryBundle('assessments');
+    }
+    if (
+      (role === 'PT' && isSuperAdmin && (ptTab === 'management' || ptTab === 'clients')) ||
+      (role === 'STUDENT' && studentTab === 'mensalidade' && (Boolean(externalScopedClientId) || isSuperAdmin))
+    ) {
+      void loadSecondaryBundle('payments');
+    }
+    if (isStudioOwner && role === 'PT' && ptTab === 'management') {
+      void loadSecondaryBundle('announcements');
+    }
+  }, [
+    canFetchSecondary,
+    role,
+    ptTab,
+    studentTab,
+    externalScopedClientId,
+    isStudioOwner,
+    isSuperAdmin,
+    loadSecondaryBundle,
+  ]);
+
+  // Self-healing PT bookedCount sync: backfills legacy sessions and heals any drift
+  useEffect(() => {
+    if (!studioUid || !isStudioOwner || !isPtApproved || !dataLoaded || isExternalStudentPortal) {
+      return;
+    }
+    if (sessions.length === 0) return;
+
+    const confirmedBySession = new Map<string, number>();
+    bookings.forEach((b) => {
+      if (b.status === 'CONFIRMED') {
+        confirmedBySession.set(b.sessionId, (confirmedBySession.get(b.sessionId) ?? 0) + 1);
+      }
     });
-  }, [canSubscribeSecondary, lazyFlags.ptAnnouncements, studioUid, isStudioOwner]);
+
+    const mismatches: Array<{ sessionId: string; bookedCount: number }> = [];
+    sessions.forEach((s) => {
+      const actual = confirmedBySession.get(s.id) ?? 0;
+      if (typeof s.bookedCount !== 'number' || s.bookedCount !== actual) {
+        mismatches.push({ sessionId: s.id, bookedCount: actual });
+      }
+    });
+
+    if (mismatches.length === 0) {
+      lastBookedSyncSigRef.current = '';
+      return;
+    }
+
+    const sig = mismatches
+      .map((m) => `${m.sessionId}:${m.bookedCount}`)
+      .sort()
+      .join('|');
+    if (sig === lastBookedSyncSigRef.current) return;
+    lastBookedSyncSigRef.current = sig;
+
+    void repo.syncSessionBookedCounts(studioUid, mismatches).catch(() => {
+      lastBookedSyncSigRef.current = '';
+    });
+  }, [studioUid, isStudioOwner, isPtApproved, dataLoaded, isExternalStudentPortal, sessions, bookings]);
 
   // Automatically initialize the 30-day birth date reminder window once when PT/Admin loads
   useEffect(() => {
@@ -964,7 +1033,8 @@ export function App() {
 
   const handleUndoConfirmation = async () => {
     if (!studioUid || !undoSnapshot) return;
-    await repo.restoreBookings(studioUid, undoSnapshot.bookings);
+    const sessionsById = new Map(sessions.map((s) => [s.id, s]));
+    await repo.restoreBookings(studioUid, undoSnapshot.bookings, sessionsById);
     setUndoSnapshot(null);
     showBanner('Confirmação desfeita.');
   };
@@ -1361,6 +1431,19 @@ export function App() {
           onSignOut={handleSignOut}
           onBanner={showBanner}
           onTabChange={setStudentTab}
+          onRefreshTab={(currentTab) => {
+            if (currentTab === 'treino') {
+              void loadSecondaryBundle('training', true);
+              showBanner('Plano de treino atualizado.');
+            } else if (currentTab === 'avaliacao') {
+              void loadSecondaryBundle('assessments', true);
+              void loadSecondaryBundle('training', true);
+              showBanner('Avaliações atualizadas.');
+            } else if (currentTab === 'mensalidade') {
+              void loadSecondaryBundle('payments', true);
+              showBanner('Mensalidade atualizada.');
+            }
+          }}
         />
         {bannerMsg && <FloatingToast message={bannerMsg} />}
       </>
@@ -1467,7 +1550,7 @@ export function App() {
               setIncludeFullHistory((v) => !v);
               showBanner(
                 includeFullHistory
-                  ? 'Modo económico ativo (últimos 3 meses).'
+                  ? 'Modo económico ativo (últimas 4 semanas).'
                   : 'A carregar histórico completo de semanas e marcações...'
               );
             }}
@@ -1479,7 +1562,7 @@ export function App() {
           >
             <span className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-[#EAB308]" />
-              {includeFullHistory ? 'Histórico completo' : 'Modo 3 meses'}
+              {includeFullHistory ? 'Histórico completo' : 'Modo 4 semanas'}
             </span>
           </button>
           <button
@@ -1518,6 +1601,27 @@ export function App() {
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#323238] bg-[#121214]/95 px-4 py-3 backdrop-blur-md lg:hidden">
           <NewShapeLogo compact />
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIncludeFullHistory((v) => !v);
+                showBanner(
+                  includeFullHistory
+                    ? 'Modo económico ativo (últimas 4 semanas).'
+                    : 'A carregar histórico completo de semanas e marcações...'
+                );
+              }}
+              aria-label={includeFullHistory ? 'Voltar para 4 semanas' : 'Carregar histórico completo'}
+              title={includeFullHistory ? 'Histórico completo ativo' : 'Modo 4 semanas (toca para histórico completo)'}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-bold transition ${
+                includeFullHistory
+                  ? 'border-[#EAB308] bg-[#3D3314] text-[#FACC15]'
+                  : 'border-[#323238] bg-[#1B1B1E] text-[#A1A1AA]'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5 text-[#EAB308]" />
+              {includeFullHistory ? 'Tudo' : '4 sem.'}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -1631,6 +1735,10 @@ export function App() {
               sessions={sessions}
               bookings={bookings}
               payments={payments}
+              paymentsLoaded={loadedBundles.payments || !isSuperAdmin}
+              onLoadPayments={() => {
+                void loadSecondaryBundle('payments', true);
+              }}
               fidelizacoes={fidelizacoes}
               waitlistEntries={waitlistEntries}
               weekResponses={weekResponses}

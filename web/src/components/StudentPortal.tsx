@@ -19,6 +19,7 @@ import {
   Minimize2,
   Play,
   Plus,
+  RefreshCw,
   Scale,
   Send,
   Settings,
@@ -140,6 +141,7 @@ interface StudentPortalProps {
   onSignOut: () => void;
   onBanner: (msg: string) => void;
   onTabChange?: (tab: StudentTab) => void;
+  onRefreshTab?: (tab: StudentTab) => void;
 }
 
 export type StudentTab = 'agenda' | 'treino' | 'avaliacao' | 'mensalidade';
@@ -171,6 +173,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   onSignOut,
   onBanner,
   onTabChange,
+  onRefreshTab,
 }) => {
   const [tab, setTab] = useState<StudentTab>('agenda');
   useEffect(() => {
@@ -698,6 +701,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#323238] bg-[#121214]/95 px-4 py-3 backdrop-blur-md lg:hidden">
           <NewShapeLogo compact />
           <div className="flex items-center gap-2">
+            {onRefreshTab && tab !== 'agenda' && (
+              <button
+                type="button"
+                onClick={() => onRefreshTab(tab)}
+                aria-label="Atualizar dados"
+                title="Atualizar dados"
+                className="rounded-xl border border-[#323238] bg-[#1B1B1E] p-1.5 text-[#FACC15]"
+              >
+                <RefreshCw className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

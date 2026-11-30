@@ -114,6 +114,8 @@ fun BusinessSummaryCard(
     fidelizacoes: List<FidelizacaoRecord>,
     bookings: List<BookingRecord>,
     isSuperAdmin: Boolean,
+    paymentsLoaded: Boolean = true,
+    onLoadPayments: (() -> Unit)? = null,
     onJumpToFinance: () -> Unit = {},
     onJumpToFidelizacoes: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -412,15 +414,20 @@ fun BusinessSummaryCard(
         ) {
             BizKpiTile(
                 title = "Mês Atual",
-                value = "€${analytics.currentMonthMensalidades.toInt()}",
-                sub = analytics.revenueDeltaPct?.let { d ->
-                    "${if (d >= 0) "+" else ""}$d% vs ant."
-                } ?: "Média €${analytics.avgMonthlyMensalidades.toInt()}",
+                value = if (paymentsLoaded) "€${analytics.currentMonthMensalidades.toInt()}" else "Sob pedido",
+                sub = if (paymentsLoaded) {
+                    analytics.revenueDeltaPct?.let { d ->
+                        "${if (d >= 0) "+" else ""}$d% vs ant."
+                    } ?: "Média €${analytics.avgMonthlyMensalidades.toInt()}"
+                } else {
+                    "Toca para carregar"
+                },
                 accent = NewShapeGoldBright,
                 selected = expanded && selectedChartTab == 0,
                 onClick = {
                     expanded = true
                     selectedChartTab = 0
+                    if (!paymentsLoaded) onLoadPayments?.invoke()
                 },
                 modifier = Modifier.weight(1f).testTag("biz_kpi_revenue")
             )
@@ -528,6 +535,8 @@ fun BusinessSummaryCard(
                         periodMonths = periodMonths,
                         selectedIndex = selectedMonthIndex,
                         onSelectIndex = { selectedMonthIndex = it },
+                        paymentsLoaded = paymentsLoaded,
+                        onLoadPayments = onLoadPayments,
                         onJumpToFinance = onJumpToFinance
                     )
                     1 -> NewStudentsChartSection(
@@ -601,6 +610,8 @@ private fun RevenueEvolutionChartSection(
     periodMonths: Int,
     selectedIndex: Int,
     onSelectIndex: (Int) -> Unit,
+    paymentsLoaded: Boolean = true,
+    onLoadPayments: (() -> Unit)? = null,
     onJumpToFinance: () -> Unit
 ) {
     val buckets = analytics.buckets
@@ -614,7 +625,11 @@ private fun RevenueEvolutionChartSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Total ${periodMonths}m: €${String.format(Locale.US, "%.0f", analytics.totalMensalidadesWindow)}",
+                text = if (paymentsLoaded) {
+                    "Total ${periodMonths}m: €${String.format(Locale.US, "%.0f", analytics.totalMensalidadesWindow)}"
+                } else {
+                    "Mensalidades em modo poupança"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = NewShapeGoldBright,
                 fontWeight = FontWeight.Bold
@@ -631,6 +646,42 @@ private fun RevenueEvolutionChartSection(
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
+
+        if (!paymentsLoaded) {
+            Surface(
+                color = ElevatedCharcoal,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Pagamentos carregados só quando precisares",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimaryDark
+                    )
+                    Text(
+                        text = "Para poupar leituras no arranque, o histórico financeiro só é lido ao tocar abaixo ou ao abrir Finanças.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryDark
+                    )
+                    if (onLoadPayments != null) {
+                        GoldPrimaryButton(
+                            text = "Carregar mensalidades",
+                            icon = Icons.Default.Payments,
+                            onClick = onLoadPayments,
+                            testTag = "biz_load_payments_btn"
+                        )
+                    }
+                }
+            }
+            return
         }
 
         if (analytics.totalMensalidadesWindow <= 0.0) {

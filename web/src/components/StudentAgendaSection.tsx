@@ -25,6 +25,7 @@ import {
   TrainingWeekRecord,
   WaitlistEntryRecord,
   WeekResponseRecord,
+  getSessionConfirmedCount,
   getWeekDayWorkoutType,
 } from '../types/studio';
 import {
@@ -564,9 +565,7 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
         if (otherBookedDays.has(s.dayOfWeek)) return false;
         if (s.startMillis > 0 && now >= s.startMillis) return false;
         if (cutoffMs > 0 && s.startMillis > 0 && now > s.startMillis - cutoffMs) return false;
-        const confirmedCount = bookings.filter(
-          (b) => b.sessionId === s.id && b.status === 'CONFIRMED'
-        ).length;
+        const confirmedCount = getSessionConfirmedCount(s, bookings);
         return confirmedCount < s.capacity;
       })
       .sort((a, b) => a.startMillis - b.startMillis || a.timeLabel.localeCompare(b.timeLabel));
@@ -1020,9 +1019,7 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
                   ) : (
                     <div className="mt-3 space-y-2.5">
                       {daySessions.map((s) => {
-                        const confirmedCount = bookings.filter(
-                          (b) => b.sessionId === s.id && b.status === 'CONFIRMED'
-                        ).length;
+                        const confirmedCount = getSessionConfirmedCount(s, bookings);
                         const isFull = confirmedCount >= s.capacity;
                         const isMine = draftSessionIds.has(s.id);
                         const isMakeupDraft = draftMakeupSessionIds.has(s.id);
@@ -1659,7 +1656,8 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
                           uid,
                           activeWeek.weekKey,
                           client.id,
-                          clientWeekBookings
+                          clientWeekBookings,
+                          sessionMap
                         );
                         setDraftSessionIds(new Set());
 
@@ -2206,9 +2204,7 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
                     </p>
                     <div className="space-y-1.5">
                       {list.map((candidate) => {
-                        const confirmedCount = bookings.filter(
-                          (b) => b.sessionId === candidate.id && b.status === 'CONFIRMED'
-                        ).length;
+                        const confirmedCount = getSessionConfirmedCount(candidate, bookings);
                         const spotsLeft = Math.max(0, candidate.capacity - confirmedCount);
                         const endT = computeEndTimeLabel(
                           candidate.timeLabel,

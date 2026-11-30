@@ -54,6 +54,25 @@ class FirestoreStudioRepository(
         return cal.timeInMillis
     }
 
+    /** Stable UTC midnight cutoff for active/non-expired comparisons. */
+    private fun startOfUtcDayMillis(daysAgo: Int = 0): Long {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (daysAgo != 0) add(Calendar.DAY_OF_YEAR, -daysAgo)
+        }
+        return cal.timeInMillis
+    }
+
+    private fun weekKeyWeeksAgo(weeksAgo: Int): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = startOfIsoWeekWeeksAgoMillis(weeksAgo)
+        }
+        return SeedCatalog.formatWeekKey(cal)
+    }
+
     private inline fun <reified T : Any> observeQuery(
         uid: String,
         path: String,
@@ -82,6 +101,23 @@ class FirestoreStudioRepository(
         )
     }
 
+    private suspend inline fun <reified T : Any> fetchQueryOnce(
+        uid: String,
+        path: String,
+        query: Query,
+        crossinline sort: (List<T>) -> List<T> = { it }
+    ): Result<List<T>> = try {
+        require(uid.isNotBlank()) { "UID inválido para consulta Firestore." }
+        val snap = query.get().await()
+        val list = snap.toObjects(T::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        Result.success(sort(list))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.LIST, path)
+        Result.failure(e)
+    }
+
     private inline fun <reified T : Any> observeSubcollection(
         uid: String,
         subcollection: String,
@@ -103,7 +139,7 @@ class FirestoreStudioRepository(
         val q: Query = if (includeFullHistory) {
             col
         } else {
-            col.whereGreaterThanOrEqualTo("startDateMillis", startOfIsoWeekWeeksAgoMillis(16))
+            col.whereGreaterThanOrEqualTo("startDateMillis", startOfIsoWeekWeeksAgoMillis(4))
         }
         return observeQuery(uid, "users/$uid/weeks", q) { it.sortedBy { w -> w.startDateMillis } }
     }
@@ -113,7 +149,7 @@ class FirestoreStudioRepository(
         val q: Query = if (includeFullHistory) {
             col
         } else {
-            col.whereGreaterThanOrEqualTo("startMillis", startOfIsoWeekWeeksAgoMillis(12))
+            col.whereGreaterThanOrEqualTo("startMillis", startOfIsoWeekWeeksAgoMillis(4))
         }
         return observeQuery(uid, "users/$uid/sessions", q) { it.sortedBy { s -> s.startMillis } }
     }
@@ -123,13 +159,20 @@ class FirestoreStudioRepository(
         val q: Query = if (includeFullHistory) {
             col
         } else {
-            col.whereGreaterThanOrEqualTo("requestedAtMillis", startOfIsoWeekWeeksAgoMillis(12))
+            col.whereGreaterThanOrEqualTo("requestedAtMillis", startOfIsoWeekWeeksAgoMillis(4))
         }
         return observeQuery(uid, "users/$uid/bookings", q) { it.sortedBy { b -> b.requestedAtMillis } }
     }
 
-    fun observeWeekResponses(uid: String): Flow<List<WeekResponseRecord>> =
-        observeSubcollection(uid, "week_responses")
+    fun observeWeekResponses(uid: String, includeFullHistory: Boolean = false): Flow<List<WeekResponseRecord>> {
+        val col = userDoc(uid).collection("week_responses")
+        val q: Query = if (includeFullHistory) {
+            col
+        } else {
+            col.whereGreaterThanOrEqualTo("weekKey", weekKeyWeeksAgo(4))
+        }
+        return observeQuery(uid, "users/$uid/week_responses", q)
+    }
 
     fun observePayments(uid: String): Flow<List<PaymentRecord>> =
         observeSubcollection<PaymentRecord>(uid, "payments") { it.sortedByDescending { p -> p.paidAtMillis } }
@@ -235,7 +278,141 @@ class FirestoreStudioRepository(
         ) { it.sortedByDescending { f -> f.timestampMillis } }
 
     fun observeMakeupCredits(uid: String): Flow<List<MakeupCreditRecord>> =
-        observeSubcollection<MakeupCreditRecord>(uid, "makeup_credits") { it.sortedByDescending { c -> c.occurredAtMillis } }
+        observeQuery(
+            uid = uid,
+            path = "users/$uid/makeup_credits",
+            query = userDoc(uid).collection("makeup_credits")
+                .whereGreaterThanOrEqualTo("expiresAtMillis", startOfUtcDayMillis(0))
+        ) { it.sortedByDescending { c -> c.occurredAtMillis } }
+
+    // --- One-time (getDocs) fetchers for secondary tabs (no permanent realtime listeners) ---
+    suspend fun fetchPaymentsOnce(uid: String): Result<List<PaymentRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/payments",
+            query = userDoc(uid).collection("payments")
+        ) { it.sortedByDescending { p -> p.paidAtMillis } }
+
+    suspend fun fetchExercisesOnce(uid: String): Result<List<ExerciseRecord>> = try {
+        require(uid.isNotBlank()) { "UID inválido para consulta Firestore." }
+        val snap = userDoc(uid).collection("exercises")
+            .whereEqualTo("custom", true)
+            .get()
+            .await()
+        val customList = snap.toObjects(ExerciseRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        val merged = LinkedHashMap<String, ExerciseRecord>()
+        SeedCatalog.defaultExercises.forEach { ex ->
+            merged[ex.id] = ex.copy(userId = uid, custom = false)
+        }
+        customList.forEach { ex ->
+            merged[ex.id] = ex
+        }
+        Result.success(merged.values.sortedWith(compareBy<ExerciseRecord> { it.muscleGroup }.thenBy { it.name }))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.LIST, "users/$uid/exercises")
+        Result.failure(e)
+    }
+
+    suspend fun fetchWorkoutPlansOnce(uid: String): Result<List<WorkoutPlanRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/workout_plans",
+            query = userDoc(uid).collection("workout_plans")
+        ) { it.sortedByDescending { p -> p.createdAtMillis } }
+
+    suspend fun fetchWorkoutPlanItemsOnce(uid: String): Result<List<WorkoutPlanItemRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/workout_plan_items",
+            query = userDoc(uid).collection("workout_plan_items")
+        ) { it.sortedBy { i -> i.orderIndex } }
+
+    suspend fun fetchWorkoutLoadLogsOnce(uid: String): Result<List<WorkoutLoadLogRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/workout_load_logs",
+            query = userDoc(uid).collection("workout_load_logs")
+                .orderBy("loggedAtMillis", Query.Direction.DESCENDING)
+                .limit(300)
+        ) { it.sortedBy { l -> l.loggedAtMillis } }
+
+    suspend fun fetchWorkoutFeedbackOnce(uid: String): Result<List<WorkoutFeedbackRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/workout_feedback",
+            query = userDoc(uid).collection("workout_feedback")
+                .orderBy("timestampMillis", Query.Direction.DESCENDING)
+                .limit(120)
+        ) { it.sortedByDescending { f -> f.timestampMillis } }
+
+    suspend fun fetchMakeupCreditsOnce(uid: String): Result<List<MakeupCreditRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/makeup_credits",
+            query = userDoc(uid).collection("makeup_credits")
+                .whereGreaterThanOrEqualTo("expiresAtMillis", startOfUtcDayMillis(0))
+        ) { it.sortedByDescending { c -> c.occurredAtMillis } }
+
+    suspend fun fetchPhysicalAssessmentsOnce(uid: String): Result<List<PhysicalAssessmentRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/physical_assessments",
+            query = userDoc(uid).collection("physical_assessments")
+        ) { it.sortedBy { a -> a.dateMillis } }
+
+    suspend fun fetchTemplatesOnce(uid: String): Result<List<MessageTemplateRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/templates",
+            query = userDoc(uid).collection("templates")
+        )
+
+    suspend fun fetchStudioAnnouncementsOnce(uid: String): Result<List<StudioAnnouncementRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/studio_announcements",
+            query = userDoc(uid).collection("studio_announcements")
+                .orderBy("createdAtMillis", Query.Direction.DESCENDING)
+                .limit(30)
+        ) { it.sortedByDescending { a -> a.createdAtMillis } }
+
+    suspend fun fetchAnnouncementReadsOnce(uid: String): Result<List<AnnouncementReadRecord>> =
+        fetchQueryOnce(
+            uid = uid,
+            path = "users/$uid/announcement_reads",
+            query = userDoc(uid).collection("announcement_reads")
+                .orderBy("readAtMillis", Query.Direction.DESCENDING)
+                .limit(200)
+        ) { it.sortedByDescending { r -> r.readAtMillis } }
+
+    suspend fun syncSessionBookedCounts(updates: Map<String, Int>): Result<Unit> = try {
+        if (updates.isEmpty()) {
+            Result.success(Unit)
+        } else {
+            val uid = requireUserId()
+            updates.entries.toList().chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { (sessionId, count) ->
+                    batch.update(
+                        userDoc(uid).collection("sessions").document(sessionId),
+                        mapOf(
+                            "bookedCount" to count.coerceIn(0, 200),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.UPDATE, "users/$uidOrUnknown/sessions")
+        Result.failure(e)
+    }
 
     fun observeOwnPtAccount(uid: String): Flow<PtAccountRecord?> = flow {
         require(uid.isNotBlank()) { "UID inválido." }
@@ -598,6 +775,7 @@ class FirestoreStudioRepository(
                 "ses_10" to SeedCatalog.createSession(uid, weekKey2, nextMonday, 5, 18, 30, 60, 6, "")
             )
             sampleSessions.forEach { (sid, s) ->
+                val initialBookedCount = if (sid == "ses_1" || sid == "ses_5" || sid == "ses_6") 1 else 0
                 writes += userDoc(uid).collection("sessions").document(sid) to mapOf(
                     "userId" to uid,
                     "weekKey" to s.weekKey,
@@ -608,6 +786,7 @@ class FirestoreStudioRepository(
                     "capacity" to s.capacity,
                     "note" to s.note,
                     "startMillis" to s.startMillis,
+                    "bookedCount" to initialBookedCount,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1107,6 +1286,7 @@ class FirestoreStudioRepository(
                                 "capacity" to s.capacity,
                                 "note" to s.note,
                                 "startMillis" to s.startMillis,
+                                "bookedCount" to 0,
                                 "createdAt" to FieldValue.serverTimestamp(),
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
@@ -1370,6 +1550,7 @@ class FirestoreStudioRepository(
                     "note" to s.note,
                     "startMillis" to s.startMillis,
                     "ptPrivatePersonal" to ptPrivatePersonal,
+                    "bookedCount" to 0,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1485,12 +1666,18 @@ class FirestoreStudioRepository(
             .toMutableSet()
 
         var writeCount = 0
+        val existingSessionIncrement = mutableMapOf<String, Int>()
         prevSessions.forEach { prev ->
             val parts = prev.timeLabel.split(":")
             val h = parts.getOrNull(0)?.toIntOrNull() ?: 18
             val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
             val slotKey = "${prev.dayOfWeek}|${prev.timeLabel}|${prev.ptPrivatePersonal}"
             var targetSession = targetSessionByKey[slotKey]
+            val isNewSession = targetSession == null
+
+            val activePrevBookings = if (prev.ptPrivatePersonal) {
+                prevBookings.filter { it.sessionId == prev.id && it.status != BookingStatus.CANCELLED.name }
+            } else emptyList()
 
             if (targetSession == null) {
                 val s = SeedCatalog.createSession(
@@ -1505,6 +1692,9 @@ class FirestoreStudioRepository(
                     prev.note
                 )
                 val ref = userDoc(uid).collection("sessions").document()
+                val newPrivateCount = activePrevBookings.count { prevB ->
+                    "${ref.id}|${prevB.clientId}" !in existingBookingKeys
+                }
                 batch.set(
                     ref,
                     mapOf(
@@ -1518,20 +1708,19 @@ class FirestoreStudioRepository(
                         "note" to s.note,
                         "startMillis" to s.startMillis,
                         "ptPrivatePersonal" to prev.ptPrivatePersonal,
+                        "bookedCount" to newPrivateCount,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                targetSession = s.copy(id = ref.id, ptPrivatePersonal = prev.ptPrivatePersonal)
+                targetSession = s.copy(id = ref.id, ptPrivatePersonal = prev.ptPrivatePersonal, bookedCount = newPrivateCount)
                 createdSessions.add(targetSession)
                 targetSessionByKey[slotKey] = targetSession
                 writeCount++
             }
 
             if (prev.ptPrivatePersonal) {
-                val activePrevBookings = prevBookings.filter {
-                    it.sessionId == prev.id && it.status != BookingStatus.CANCELLED.name
-                }
+                var addedForExisting = 0
                 activePrevBookings.forEach { prevB ->
                     val bkKey = "${targetSession.id}|${prevB.clientId}"
                     if (existingBookingKeys.add(bkKey)) {
@@ -1563,10 +1752,23 @@ class FirestoreStudioRepository(
                                 requestedAtMillis = nowMs
                             )
                         )
+                        addedForExisting++
                         writeCount++
                     }
                 }
+                if (!isNewSession && addedForExisting > 0) {
+                    existingSessionIncrement[targetSession.id] = (existingSessionIncrement[targetSession.id] ?: 0) + addedForExisting
+                }
             }
+        }
+        existingSessionIncrement.forEach { (sid, delta) ->
+            batch.update(
+                userDoc(uid).collection("sessions").document(sid),
+                mapOf(
+                    "bookedCount" to FieldValue.increment(delta.toLong()),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
         }
         if (writeCount > 0) batch.commit().await()
         Result.success(DuplicateWeekResult(createdSessions, createdBookings))
@@ -1632,6 +1834,7 @@ class FirestoreStudioRepository(
                 "note" to s.note,
                 "startMillis" to s.startMillis,
                 "ptPrivatePersonal" to true,
+                "bookedCount" to 1,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -1679,6 +1882,13 @@ class FirestoreStudioRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         )
+        batch.update(
+            userDoc(uid).collection("sessions").document(sessionId),
+            mapOf(
+                "bookedCount" to FieldValue.increment(1L),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
         batch.commit().await()
         Result.success(Unit)
     } catch (e: CancellationException) {
@@ -1697,6 +1907,18 @@ class FirestoreStudioRepository(
         val uid = requireUserId()
         val batch = db.batch()
         batch.delete(userDoc(uid).collection("bookings").document(bookingId))
+        if (booking?.status == BookingStatus.CONFIRMED.name && booking.sessionId.isNotBlank()) {
+            val cur = session?.bookedCount
+            if (cur != null && cur > 0) {
+                batch.update(
+                    userDoc(uid).collection("sessions").document(booking.sessionId),
+                    mapOf(
+                        "bookedCount" to maxOf(0, cur - 1),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+        }
         if (
             grantRemovedCredit &&
             booking != null &&
@@ -1746,6 +1968,7 @@ class FirestoreStudioRepository(
         val uid = requireUserId()
         val now = System.currentTimeMillis()
         val batch = db.batch()
+        val confirmedDeltaBySession = mutableMapOf<String, Int>()
         bookings.forEach { b ->
             val ref = userDoc(uid).collection("bookings").document(b.id)
             if (b.status == BookingStatus.CANCELLED.name) {
@@ -1779,7 +2002,19 @@ class FirestoreStudioRepository(
                 }
             } else {
                 batch.update(ref, mapOf("status" to BookingStatus.CONFIRMED.name, "updatedAt" to FieldValue.serverTimestamp()))
+                if (b.status != BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
+                    confirmedDeltaBySession[b.sessionId] = (confirmedDeltaBySession[b.sessionId] ?: 0) + 1
+                }
             }
+        }
+        confirmedDeltaBySession.forEach { (sid, delta) ->
+            batch.update(
+                userDoc(uid).collection("sessions").document(sid),
+                mapOf(
+                    "bookedCount" to FieldValue.increment(delta.toLong()),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
         }
         batch.commit().await()
         Result.success(Unit)
@@ -1839,9 +2074,13 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
-    suspend fun restoreBookings(snapshots: List<BookingRecord>): Result<Unit> = try {
+    suspend fun restoreBookings(
+        snapshots: List<BookingRecord>,
+        sessionsById: Map<String, TrainingSessionRecord> = emptyMap()
+    ): Result<Unit> = try {
         val uid = requireUserId()
         val batch = db.batch()
+        val decrementBySession = mutableMapOf<String, Int>()
         snapshots.forEach { b ->
             val ref = userDoc(uid).collection("bookings").document(b.id.ifBlank { userDoc(uid).collection("bookings").document().id })
             if (b.status == BookingStatus.CANCELLED.name) {
@@ -1860,6 +2099,21 @@ class FirestoreStudioRepository(
                 )
             } else {
                 batch.update(ref, mapOf("status" to b.status, "updatedAt" to FieldValue.serverTimestamp()))
+                if (b.status != BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
+                    decrementBySession[b.sessionId] = (decrementBySession[b.sessionId] ?: 0) + 1
+                }
+            }
+        }
+        decrementBySession.forEach { (sid, delta) ->
+            val cur = sessionsById[sid]?.bookedCount
+            if (cur != null && cur > 0) {
+                batch.update(
+                    userDoc(uid).collection("sessions").document(sid),
+                    mapOf(
+                        "bookedCount" to maxOf(0, cur - delta),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
             }
         }
         batch.commit().await()
@@ -1871,16 +2125,51 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
-    suspend fun moveBookingToSession(booking: BookingRecord, newSessionId: String): Result<Unit> = try {
+    suspend fun moveBookingToSession(
+        booking: BookingRecord,
+        newSessionId: String,
+        oldSession: TrainingSessionRecord? = null
+    ): Result<Unit> = try {
         val uid = requireUserId()
-        userDoc(uid).collection("bookings").document(booking.id)
-            .update(
+        val batch = db.batch()
+        batch.update(
+            userDoc(uid).collection("bookings").document(booking.id),
+            mapOf(
+                "sessionId" to newSessionId,
+                "status" to BookingStatus.CONFIRMED.name,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        if (booking.sessionId != newSessionId) {
+            if (booking.status == BookingStatus.CONFIRMED.name && booking.sessionId.isNotBlank()) {
+                val cur = oldSession?.bookedCount
+                if (cur != null && cur > 0) {
+                    batch.update(
+                        userDoc(uid).collection("sessions").document(booking.sessionId),
+                        mapOf(
+                            "bookedCount" to maxOf(0, cur - 1),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            batch.update(
+                userDoc(uid).collection("sessions").document(newSessionId),
                 mapOf(
-                    "sessionId" to newSessionId,
-                    "status" to BookingStatus.CONFIRMED.name,
+                    "bookedCount" to FieldValue.increment(1L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
+        } else if (booking.status != BookingStatus.CONFIRMED.name) {
+            batch.update(
+                userDoc(uid).collection("sessions").document(newSessionId),
+                mapOf(
+                    "bookedCount" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        batch.commit().await()
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -1891,21 +2180,22 @@ class FirestoreStudioRepository(
 
     suspend fun swapBookingToSession(
         booking: BookingRecord,
-        newSession: TrainingSessionRecord
+        newSession: TrainingSessionRecord,
+        oldSession: TrainingSessionRecord? = null
     ): Result<Unit> = try {
         val uid = requireUserId()
+        val batch = db.batch()
         if (booking.weekKey == newSession.weekKey) {
-            userDoc(uid).collection("bookings").document(booking.id)
-                .update(
-                    mapOf(
-                        "sessionId" to newSession.id,
-                        "status" to BookingStatus.CONFIRMED.name,
-                        "attendanceStatus" to "",
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            batch.update(
+                userDoc(uid).collection("bookings").document(booking.id),
+                mapOf(
+                    "sessionId" to newSession.id,
+                    "status" to BookingStatus.CONFIRMED.name,
+                    "attendanceStatus" to "",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
         } else {
-            val batch = db.batch()
             batch.delete(userDoc(uid).collection("bookings").document(booking.id))
             batch.delete(
                 userDoc(uid).collection("week_responses")
@@ -1925,8 +2215,37 @@ class FirestoreStudioRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
-            batch.commit().await()
         }
+        if (booking.sessionId != newSession.id) {
+            if (booking.status == BookingStatus.CONFIRMED.name && booking.sessionId.isNotBlank()) {
+                val cur = oldSession?.bookedCount
+                if (cur != null && cur > 0) {
+                    batch.update(
+                        userDoc(uid).collection("sessions").document(booking.sessionId),
+                        mapOf(
+                            "bookedCount" to maxOf(0, cur - 1),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            batch.update(
+                userDoc(uid).collection("sessions").document(newSession.id),
+                mapOf(
+                    "bookedCount" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        } else if (booking.status != BookingStatus.CONFIRMED.name) {
+            batch.update(
+                userDoc(uid).collection("sessions").document(newSession.id),
+                mapOf(
+                    "bookedCount" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        batch.commit().await()
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -1987,18 +2306,19 @@ class FirestoreStudioRepository(
                 }
             }
 
-            // Query live week bookings to prevent race-condition duplicates on rapid taps
+            // Query ONLY this student's bookings to prevent race-condition duplicates without reading colleagues
             val liveById = linkedMapOf<String, BookingRecord>()
             try {
                 val liveSnap = userDoc(uid).collection("bookings")
-                    .whereEqualTo("weekKey", weekKey)
+                    .whereEqualTo("clientId", clientId)
                     .get()
                     .await()
                 liveSnap.documents.forEach { doc ->
+                    val bWeekKey = doc.getString("weekKey").orEmpty()
                     val bClientId = doc.getString("clientId").orEmpty()
                     val bSessionId = doc.getString("sessionId").orEmpty()
                     val bStatus = doc.getString("status") ?: BookingStatus.PENDING.name
-                    if (bClientId != clientId || bStatus == BookingStatus.CANCELLED.name) return@forEach
+                    if (bWeekKey != weekKey || bClientId != clientId || bStatus == BookingStatus.CANCELLED.name) return@forEach
                     if (visibleSessionDayById.isNotEmpty() && bSessionId !in visibleSessionDayById) {
                         return@forEach
                     }
@@ -2006,7 +2326,7 @@ class FirestoreStudioRepository(
                         id = doc.id,
                         userId = uid,
                         sessionId = bSessionId,
-                        weekKey = doc.getString("weekKey") ?: weekKey,
+                        weekKey = bWeekKey,
                         clientId = bClientId,
                         status = bStatus,
                         attendanceStatus = doc.getString("attendanceStatus").orEmpty(),
@@ -2038,11 +2358,15 @@ class FirestoreStudioRepository(
                 it.status == BookingStatus.CONFIRMED.name || it.status == BookingStatus.ALTERED.name
             }
             val now = System.currentTimeMillis()
+            val confirmedDecrementBySession = mutableMapOf<String, Int>()
 
             if (selectedSessionIds.isEmpty()) {
                 if (hadConfirmed) {
                     val cancelledSessions = mutableSetOf<String>()
                     activeExisting.forEach { b ->
+                        if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
+                            confirmedDecrementBySession[b.sessionId] = (confirmedDecrementBySession[b.sessionId] ?: 0) + 1
+                        }
                         if (!cancelledSessions.add(b.sessionId)) {
                             batch.delete(userDoc(uid).collection("bookings").document(b.id))
                         } else {
@@ -2070,6 +2394,9 @@ class FirestoreStudioRepository(
                     if (b.sessionId !in selectedSessionIds || !keptSessionIds.add(b.sessionId)) {
                         // Delete unselected bookings AND any duplicate docs for the same sessionId
                         batch.delete(userDoc(uid).collection("bookings").document(b.id))
+                        if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
+                            confirmedDecrementBySession[b.sessionId] = (confirmedDecrementBySession[b.sessionId] ?: 0) + 1
+                        }
                         if (
                             b.sessionId !in selectedSessionIds &&
                             b.status == BookingStatus.CONFIRMED.name &&
@@ -2141,6 +2468,18 @@ class FirestoreStudioRepository(
                     )
                 }
             }
+            confirmedDecrementBySession.forEach { (sid, delta) ->
+                val cur = sessionsById[sid]?.bookedCount
+                if (cur != null && cur > 0) {
+                    batch.update(
+                        userDoc(uid).collection("sessions").document(sid),
+                        mapOf(
+                            "bookedCount" to maxOf(0, cur - delta),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
             batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -2153,12 +2492,34 @@ class FirestoreStudioRepository(
         }
     }
 
-    suspend fun upsertWeekResponse(weekKey: String, clientId: String, status: String, existingBookings: List<BookingRecord> = emptyList()): Result<Unit> = try {
+    suspend fun upsertWeekResponse(
+        weekKey: String,
+        clientId: String,
+        status: String,
+        existingBookings: List<BookingRecord> = emptyList(),
+        sessionsById: Map<String, TrainingSessionRecord> = emptyMap()
+    ): Result<Unit> = try {
         val uid = requireUserId()
         val batch = db.batch()
         if (status == "UNAVAILABLE") {
+            val decrementBySession = mutableMapOf<String, Int>()
             existingBookings.forEach { b ->
                 batch.delete(userDoc(uid).collection("bookings").document(b.id))
+                if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
+                    decrementBySession[b.sessionId] = (decrementBySession[b.sessionId] ?: 0) + 1
+                }
+            }
+            decrementBySession.forEach { (sid, delta) ->
+                val cur = sessionsById[sid]?.bookedCount
+                if (cur != null && cur > 0) {
+                    batch.update(
+                        userDoc(uid).collection("sessions").document(sid),
+                        mapOf(
+                            "bookedCount" to maxOf(0, cur - delta),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
             }
         }
         val docId = "${weekKey}_$clientId"
@@ -2998,6 +3359,13 @@ class FirestoreStudioRepository(
                 "status" to BookingStatus.CONFIRMED.name,
                 "requestedAtMillis" to System.currentTimeMillis(),
                 "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.update(
+            userDoc(uid).collection("sessions").document(entry.sessionId),
+            mapOf(
+                "bookedCount" to FieldValue.increment(1L),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         )

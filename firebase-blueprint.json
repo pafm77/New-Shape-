@@ -54,6 +54,8 @@
         "capacity": { "type": "integer" },
         "note": { "type": "string" },
         "startMillis": { "type": "integer" },
+        "ptPrivatePersonal": { "type": "boolean" },
+        "bookedCount": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

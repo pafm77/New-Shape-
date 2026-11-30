@@ -502,6 +502,8 @@ private fun PorConfirmarSection(
                     fidelizacoes = state.fidelizacoes,
                     bookings = state.bookings,
                     isSuperAdmin = state.isSuperAdmin,
+                    paymentsLoaded = state.paymentsLoaded,
+                    onLoadPayments = { viewModel.ensurePaymentsLoaded() },
                     onJumpToFinance = onJumpToFinance,
                     onJumpToFidelizacoes = onJumpToFidelizacoes
                 )

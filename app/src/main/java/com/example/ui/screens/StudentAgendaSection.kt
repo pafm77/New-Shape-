@@ -963,9 +963,7 @@ internal fun StudentAgendaSection(
                 }
             } else {
                 items(daySessions, key = { it.id }) { session ->
-                    val confirmedCount = state.bookings.count {
-                        it.sessionId == session.id && it.status == BookingStatus.CONFIRMED.name
-                    }
+                    val confirmedCount = session.effectiveConfirmedCount(state.bookings)
                     val isFull = confirmedCount >= session.capacity
                     val isSelected = session.id in selectedSessionIds
                     val isMakeupDraft = session.id in draftMakeupSessionIds
@@ -2121,7 +2119,7 @@ internal fun StudentAgendaSection(
                     s.dayOfWeek !in otherBookedDays &&
                     (s.startMillis <= 0L || now < s.startMillis) &&
                     (cutoffMs <= 0L || s.startMillis <= 0L || now <= s.startMillis - cutoffMs) &&
-                    state.bookings.count { it.sessionId == s.id && it.status == BookingStatus.CONFIRMED.name } < s.capacity
+                    s.effectiveConfirmedCount(state.bookings) < s.capacity
             }
             .sortedWith(compareBy<TrainingSessionRecord> { it.startMillis }.thenBy { it.timeLabel })
         val candidatesByDay = candidates.groupBy { it.dayOfWeek }.toSortedMap()
@@ -2176,9 +2174,7 @@ internal fun StudentAgendaSection(
                                 )
                             }
                             items(dayList, key = { it.id }) { candidate ->
-                                val confCount = state.bookings.count {
-                                    it.sessionId == candidate.id && it.status == BookingStatus.CONFIRMED.name
-                                }
+                                val confCount = candidate.effectiveConfirmedCount(state.bookings)
                                 val spotsLeft = (candidate.capacity - confCount).coerceAtLeast(0)
                                 val endT = studentComputeEndTime(candidate.timeLabel, candidate.durationMinutes)
                                 Surface(

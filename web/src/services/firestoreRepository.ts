@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -99,6 +100,53 @@ function startOfIsoWeekWeeksAgoMillis(weeksAgo: number): number {
   return utcMidnight - daysSinceMonday * DAY_MS - weeksAgo * WEEK_MS;
 }
 
+export type SecondaryBundleKey =
+  | 'training'
+  | 'assessments'
+  | 'payments'
+  | 'templates'
+  | 'announcements';
+
+const secondaryBundleListeners = new Set<(bundle: SecondaryBundleKey) => void>();
+
+export function onSecondaryBundleDirty(
+  listener: (bundle: SecondaryBundleKey) => void
+): () => void {
+  secondaryBundleListeners.add(listener);
+  return () => {
+    secondaryBundleListeners.delete(listener);
+  };
+}
+
+function notifyBundleDirty(bundle: SecondaryBundleKey): void {
+  secondaryBundleListeners.forEach((fn) => {
+    try {
+      fn(bundle);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+export async function syncSessionBookedCounts(
+  uid: string,
+  updates: Array<{ sessionId: string; bookedCount: number }>
+): Promise<void> {
+  if (updates.length === 0) return;
+  for (let i = 0; i < updates.length; i += 400) {
+    const chunk = updates.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach(({ sessionId, bookedCount }) => {
+      const safeCount = Math.max(0, Math.min(200, Math.round(bookedCount)));
+      batch.update(doc(subcol(uid, 'sessions'), sessionId), {
+        bookedCount: safeCount,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  }
+}
+
 function mapClientRecord(uid: string, id: string, d: Record<string, unknown>): ClientRecord {
   return {
     id,
@@ -145,9 +193,7 @@ export interface StudioStreams {
   sessions: (items: TrainingSessionRecord[]) => void;
   bookings: (items: BookingRecord[]) => void;
   weekResponses: (items: WeekResponseRecord[]) => void;
-  payments: (items: PaymentRecord[]) => void;
   fidelizacoes: (items: FidelizacaoRecord[]) => void;
-  templates: (items: MessageTemplateRecord[]) => void;
   ptNotifications?: (items: PtNotificationRecord[]) => void;
   waitlistEntries?: (items: WaitlistEntryRecord[]) => void;
   studioAnnouncements?: (items: StudioAnnouncementRecord[]) => void;
@@ -158,9 +204,7 @@ export interface StudioStreams {
 }
 
 export interface StudioSubscriptionOptions {
-  includePayments?: boolean;
   includePtNotifications?: boolean;
-  includeTemplates?: boolean;
   scopedClientId?: string | null;
   minimalAuthOnly?: boolean;
   includeFullHistory?: boolean;
@@ -185,9 +229,7 @@ export function subscribeStudioData(
   options: StudioSubscriptionOptions = {}
 ): () => void {
   const {
-    includePayments = true,
     includePtNotifications = false,
-    includeTemplates = true,
     scopedClientId = null,
     minimalAuthOnly = false,
     includeFullHistory = false,
@@ -265,9 +307,7 @@ export function subscribeStudioData(
     handlers.sessions([]);
     handlers.bookings([]);
     handlers.weekResponses([]);
-    handlers.payments([]);
     handlers.fidelizacoes([]);
-    handlers.templates([]);
     handlers.ptNotifications?.([]);
     handlers.waitlistEntries?.([]);
     handlers.studioAnnouncements?.([]);
@@ -304,7 +344,7 @@ export function subscribeStudioData(
     );
   }
 
-  // Weeks: stable Monday-snapped cutoff (6w for student, 16w default for PT unless full history)
+  // Weeks: short window (1w back for student, 4w default for PT unless full history)
   const weekMapper = (id: string, d: Record<string, unknown>): TrainingWeekRecord => ({
     id,
     userId: String(d.userId ?? uid),
@@ -317,7 +357,7 @@ export function subscribeStudioData(
   });
   if (scopedClientId) {
     listenQuery<TrainingWeekRecord>(
-      query(subcol(uid, 'weeks'), where('startDateMillis', '>=', startOfIsoWeekWeeksAgoMillis(6))),
+      query(subcol(uid, 'weeks'), where('startDateMillis', '>=', startOfIsoWeekWeeksAgoMillis(1))),
       weekMapper,
       (list) => list.sort((a, b) => a.startDateMillis - b.startDateMillis),
       handlers.weeks
@@ -331,14 +371,14 @@ export function subscribeStudioData(
     );
   } else {
     listenQuery<TrainingWeekRecord>(
-      query(subcol(uid, 'weeks'), where('startDateMillis', '>=', startOfIsoWeekWeeksAgoMillis(16))),
+      query(subcol(uid, 'weeks'), where('startDateMillis', '>=', startOfIsoWeekWeeksAgoMillis(4))),
       weekMapper,
       (list) => list.sort((a, b) => a.startDateMillis - b.startDateMillis),
       handlers.weeks
     );
   }
 
-  // Sessions: stable Monday-snapped cutoff (6w for student, 12w default for PT unless full history)
+  // Sessions: short window (1w back for student, 4w default for PT unless full history) + bookedCount
   const sessionMapper = (id: string, d: Record<string, unknown>): TrainingSessionRecord => ({
     id,
     userId: String(d.userId ?? uid),
@@ -351,11 +391,15 @@ export function subscribeStudioData(
     note: String(d.note ?? ''),
     startMillis: Number(d.startMillis ?? 0),
     ptPrivatePersonal: Boolean(d.ptPrivatePersonal ?? false),
+    bookedCount:
+      typeof d.bookedCount === 'number' && Number.isFinite(d.bookedCount)
+        ? Math.max(0, Math.round(d.bookedCount))
+        : undefined,
   });
 
   if (scopedClientId) {
     listenQuery<TrainingSessionRecord>(
-      query(subcol(uid, 'sessions'), where('startMillis', '>=', startOfIsoWeekWeeksAgoMillis(6))),
+      query(subcol(uid, 'sessions'), where('startMillis', '>=', startOfIsoWeekWeeksAgoMillis(1))),
       sessionMapper,
       (list) => list.sort((a, b) => a.startMillis - b.startMillis),
       handlers.sessions
@@ -369,14 +413,15 @@ export function subscribeStudioData(
     );
   } else {
     listenQuery<TrainingSessionRecord>(
-      query(subcol(uid, 'sessions'), where('startMillis', '>=', startOfIsoWeekWeeksAgoMillis(12))),
+      query(subcol(uid, 'sessions'), where('startMillis', '>=', startOfIsoWeekWeeksAgoMillis(4))),
       sessionMapper,
       (list) => list.sort((a, b) => a.startMillis - b.startMillis),
       handlers.sessions
     );
   }
 
-  // Bookings: stable Monday-snapped cutoff (student: all own + 3w studio for slot counts; PT: 12w unless full history)
+  // Bookings: student reads ONLY their own bookings (0 colleague reads; slot occupancy comes from session.bookedCount!)
+  // PT reads 4w window by default unless full history is enabled.
   const bookingMapper = (id: string, d: Record<string, unknown>): BookingRecord => ({
     id,
     userId: String(d.userId ?? uid),
@@ -395,36 +440,11 @@ export function subscribeStudioData(
   });
 
   if (scopedClientId) {
-    let ownBookings: BookingRecord[] = [];
-    let recentBookings: BookingRecord[] = [];
-    const emitMergedBookings = () => {
-      const merged = new Map<string, BookingRecord>();
-      recentBookings.forEach((b) => merged.set(b.id, b));
-      ownBookings.forEach((b) => merged.set(b.id, b));
-      handlers.bookings(
-        Array.from(merged.values()).sort((a, b) => a.requestedAtMillis - b.requestedAtMillis)
-      );
-    };
     listenQuery<BookingRecord>(
       query(subcol(uid, 'bookings'), where('clientId', '==', scopedClientId)),
       bookingMapper,
-      (list) => list,
-      (list) => {
-        ownBookings = list;
-        emitMergedBookings();
-      }
-    );
-    listenQuery<BookingRecord>(
-      query(
-        subcol(uid, 'bookings'),
-        where('requestedAtMillis', '>=', startOfIsoWeekWeeksAgoMillis(3))
-      ),
-      bookingMapper,
-      (list) => list,
-      (list) => {
-        recentBookings = list;
-        emitMergedBookings();
-      }
+      (list) => list.sort((a, b) => a.requestedAtMillis - b.requestedAtMillis),
+      handlers.bookings
     );
   } else if (includeFullHistory) {
     listen<BookingRecord>(
@@ -437,7 +457,7 @@ export function subscribeStudioData(
     listenQuery<BookingRecord>(
       query(
         subcol(uid, 'bookings'),
-        where('requestedAtMillis', '>=', startOfIsoWeekWeeksAgoMillis(12))
+        where('requestedAtMillis', '>=', startOfIsoWeekWeeksAgoMillis(4))
       ),
       bookingMapper,
       (list) => list.sort((a, b) => a.requestedAtMillis - b.requestedAtMillis),
@@ -445,42 +465,39 @@ export function subscribeStudioData(
     );
   }
 
-  listen<WeekResponseRecord>(
-    'week_responses',
-    (id, d) => ({
-      id,
-      userId: String(d.userId ?? uid),
-      weekKey: String(d.weekKey ?? ''),
-      clientId: String(d.clientId ?? ''),
-      status: (String(d.status ?? 'UNAVAILABLE') as 'UNAVAILABLE' | 'REMINDED'),
-    }),
-    (list) => list,
-    handlers.weekResponses,
-    true
-  );
-
-  // PT Payments & Fidelizações (for Super-Admin / PT Início banners; students lazy-load on Mensalidade tab)
-  if (!scopedClientId && includePayments) {
-    listen<PaymentRecord>(
-      'payments',
-      (id, d) => ({
-        id,
-        userId: String(d.userId ?? uid),
-        clientId: String(d.clientId ?? ''),
-        monthYear: String(d.monthYear ?? ''),
-        monthLabel: String(d.monthLabel ?? ''),
-        amountEur: Number(d.amountEur ?? 0),
-        paid: Boolean(d.paid ?? true),
-        paidAtMillis: Number(d.paidAtMillis ?? 0),
-        note: String(d.note ?? ''),
-      }),
-      (list) => list.sort((a, b) => b.paidAtMillis - a.paidAtMillis),
-      handlers.payments
+  // Week responses: filtered to recent 4 weeks for PT unless full history; own responses for student
+  const weekResponseMapper = (id: string, d: Record<string, unknown>): WeekResponseRecord => ({
+    id,
+    userId: String(d.userId ?? uid),
+    weekKey: String(d.weekKey ?? ''),
+    clientId: String(d.clientId ?? ''),
+    status: String(d.status ?? 'UNAVAILABLE') as 'UNAVAILABLE' | 'REMINDED',
+  });
+  if (scopedClientId) {
+    listenQuery<WeekResponseRecord>(
+      query(subcol(uid, 'week_responses'), where('clientId', '==', scopedClientId)),
+      weekResponseMapper,
+      (list) => list,
+      handlers.weekResponses
     );
-  } else if (!scopedClientId) {
-    handlers.payments([]);
+  } else if (includeFullHistory) {
+    listen<WeekResponseRecord>(
+      'week_responses',
+      weekResponseMapper,
+      (list) => list,
+      handlers.weekResponses
+    );
+  } else {
+    const minWeekKey = formatWeekKey(new Date(startOfIsoWeekWeeksAgoMillis(4)));
+    listenQuery<WeekResponseRecord>(
+      query(subcol(uid, 'week_responses'), where('weekKey', '>=', minWeekKey)),
+      weekResponseMapper,
+      (list) => list,
+      handlers.weekResponses
+    );
   }
 
+  // Fidelizações for PT (used for expiring contract banners on Início & Clients)
   if (!scopedClientId) {
     listen<FidelizacaoRecord>(
       'fidelizacoes',
@@ -496,25 +513,6 @@ export function subscribeStudioData(
       (list) => list.sort((a, b) => a.endDateMillis - b.endDateMillis),
       handlers.fidelizacoes
     );
-  }
-
-  if (includeTemplates) {
-    listen<MessageTemplateRecord>(
-      'templates',
-      (id, d) => ({
-        id,
-        userId: String(d.userId ?? uid),
-        templateKey: String(d.templateKey ?? id),
-        title: String(d.title ?? ''),
-        description: String(d.description ?? ''),
-        body: String(d.body ?? ''),
-        defaultBody: String(d.defaultBody ?? ''),
-      }),
-      (list) => list,
-      handlers.templates
-    );
-  } else {
-    handlers.templates([]);
   }
 
   if (includePtNotifications && handlers.ptNotifications) {
@@ -614,6 +612,7 @@ export function subscribeStudioData(
   }
 
   if (scopedClientId && handlers.makeupCredits) {
+    const todayCutoff = startOfUtcDayMillis(0);
     listen<MakeupCreditRecord>(
       'makeup_credits',
       (id, d) => ({
@@ -633,7 +632,10 @@ export function subscribeStudioData(
         expiresAtMillis: Number(d.expiresAtMillis ?? 0),
         dismissed: Boolean(d.dismissed ?? false),
       }),
-      (list) => list.sort((a, b) => b.occurredAtMillis - a.occurredAtMillis),
+      (list) =>
+        list
+          .filter((c) => !c.dismissed && c.expiresAtMillis >= todayCutoff)
+          .sort((a, b) => b.occurredAtMillis - a.occurredAtMillis),
       handlers.makeupCredits,
       true
     );
@@ -644,54 +646,19 @@ export function subscribeStudioData(
   };
 }
 
-/** Lazy bundle: Exercises (PT only), Workout Plans & Items, Load Logs, Feedback, and PT Makeup Credits. */
-export function subscribeTrainingBundle(
+/** One-time fetch (getDocs): Exercises (PT only), Workout Plans & Items, Load Logs, Feedback, and Active PT Makeup Credits. */
+export async function fetchTrainingBundle(
   uid: string,
-  handlers: {
-    exercises: (items: ExerciseRecord[]) => void;
-    workoutPlans: (items: WorkoutPlanRecord[]) => void;
-    workoutPlanItems: (items: WorkoutPlanItemRecord[]) => void;
-    workoutLoadLogs: (items: WorkoutLoadLogRecord[]) => void;
-    workoutFeedback: (items: WorkoutFeedbackRecord[]) => void;
-    makeupCredits?: (items: MakeupCreditRecord[]) => void;
-    onError: (err: Error) => void;
-  },
   options: { scopedClientId?: string | null; includeExercises?: boolean } = {}
-): () => void {
+): Promise<{
+  exercises: ExerciseRecord[];
+  workoutPlans: WorkoutPlanRecord[];
+  workoutPlanItems: WorkoutPlanItemRecord[];
+  workoutLoadLogs: WorkoutLoadLogRecord[];
+  workoutFeedback: WorkoutFeedbackRecord[];
+  makeupCredits?: MakeupCreditRecord[];
+}> {
   const { scopedClientId = null, includeExercises = false } = options;
-  const unsubs: Unsubscribe[] = [];
-  let dynamicPlanItemUnsubs: Unsubscribe[] = [];
-  let subscribedPlanIdsKey = '';
-  const clearDynamicPlanItemUnsubs = () => {
-    dynamicPlanItemUnsubs.forEach((u) => u());
-    dynamicPlanItemUnsubs = [];
-  };
-
-  if (includeExercises) {
-    unsubs.push(
-      onSnapshot(
-        query(subcol(uid, 'exercises'), where('custom', '==', true)),
-        (snap) => {
-          const customList: ExerciseRecord[] = snap.docs.map((docSnap) => {
-            const d = docSnap.data() as Record<string, unknown>;
-            return {
-              id: docSnap.id,
-              userId: String(d.userId ?? uid),
-              name: String(d.name ?? ''),
-              muscleGroup: String(d.muscleGroup ?? ''),
-              equipment: String(d.equipment ?? ''),
-              instructions: String(d.instructions ?? ''),
-              custom: Boolean(d.custom ?? true),
-            };
-          });
-          handlers.exercises(mergeExercisesWithDefaults(uid, customList));
-        },
-        (err) => handlers.onError(err)
-      )
-    );
-  } else {
-    handlers.exercises([]);
-  }
 
   const workoutPlanItemMapper = (id: string, d: Record<string, unknown>): WorkoutPlanItemRecord => ({
     id,
@@ -715,343 +682,310 @@ export function subscribeTrainingBundle(
     ? query(subcol(uid, 'workout_plans'), where('clientId', '==', scopedClientId))
     : subcol(uid, 'workout_plans');
 
-  unsubs.push(
-    onSnapshot(
-      plansSource,
-      (snap) => {
-        const plans: WorkoutPlanRecord[] = snap.docs
-          .map((docSnap) => {
-            const d = docSnap.data() as Record<string, unknown>;
-            return {
-              id: docSnap.id,
-              userId: String(d.userId ?? uid),
-              clientId: String(d.clientId ?? ''),
-              title: String(d.title ?? ''),
-              splitLabel: String(d.splitLabel ?? ''),
-              availableFromDate: typeof d.availableFromDate === 'string' ? d.availableFromDate : '',
-              createdAtMillis: Number(d.createdAtMillis ?? 0),
-            };
-          })
-          .sort((a, b) => b.createdAtMillis - a.createdAtMillis);
-        handlers.workoutPlans(plans);
-
-        if (!scopedClientId) return;
-        const planIds = Array.from(new Set(plans.map((p) => p.id))).sort();
-        const nextKey = planIds.join('|');
-        if (nextKey === subscribedPlanIdsKey) return;
-        subscribedPlanIdsKey = nextKey;
-        clearDynamicPlanItemUnsubs();
-        if (planIds.length === 0) {
-          handlers.workoutPlanItems([]);
-          return;
-        }
-        const chunks: string[][] = [];
-        for (let i = 0; i < planIds.length; i += 30) {
-          chunks.push(planIds.slice(i, i + 30));
-        }
-        const chunkResults = new Map<number, WorkoutPlanItemRecord[]>();
-        const emitItems = () => {
-          const merged: WorkoutPlanItemRecord[] = [];
-          chunkResults.forEach((arr) => merged.push(...arr));
-          handlers.workoutPlanItems(merged.sort((a, b) => a.orderIndex - b.orderIndex));
-        };
-        chunks.forEach((chunk, idx) => {
-          const u = onSnapshot(
-            query(subcol(uid, 'workout_plan_items'), where('planId', 'in', chunk)),
-            (itemSnap) => {
-              chunkResults.set(
-                idx,
-                itemSnap.docs.map((d) =>
-                  workoutPlanItemMapper(d.id, d.data() as Record<string, unknown>)
-                )
-              );
-              emitItems();
-            },
-            (err) => handlers.onError(err)
-          );
-          dynamicPlanItemUnsubs.push(u);
-        });
-      },
-      (err) => handlers.onError(err)
-    )
-  );
-
-  if (!scopedClientId) {
-    unsubs.push(
-      onSnapshot(
-        subcol(uid, 'workout_plan_items'),
-        (snap) => {
-          const items = snap.docs
-            .map((d) => workoutPlanItemMapper(d.id, d.data() as Record<string, unknown>))
-            .sort((a, b) => a.orderIndex - b.orderIndex);
-          handlers.workoutPlanItems(items);
-        },
-        (err) => handlers.onError(err)
-      )
-    );
-  }
-
   const loadLogsSource = scopedClientId
     ? query(subcol(uid, 'workout_load_logs'), where('clientId', '==', scopedClientId))
     : query(subcol(uid, 'workout_load_logs'), orderBy('loggedAtMillis', 'desc'), limit(300));
-  unsubs.push(
-    onSnapshot(
-      loadLogsSource,
-      (snap) => {
-        const list: WorkoutLoadLogRecord[] = snap.docs
-          .map((docSnap) => {
-            const d = docSnap.data() as Record<string, unknown>;
-            return {
-              id: docSnap.id,
-              userId: String(d.userId ?? uid),
-              clientId: String(d.clientId ?? ''),
-              planId: String(d.planId ?? ''),
-              planItemId: String(d.planItemId ?? ''),
-              exerciseId: String(d.exerciseId ?? ''),
-              exerciseName: String(d.exerciseName ?? ''),
-              loadKg: String(d.loadKg ?? ''),
-              numericKg: Number(d.numericKg ?? 0),
-              loggedAtMillis: Number(d.loggedAtMillis ?? 0),
-            };
-          })
-          .sort((a, b) => a.loggedAtMillis - b.loggedAtMillis);
-        handlers.workoutLoadLogs(list);
-      },
-      (err) => handlers.onError(err)
-    )
-  );
 
   const feedbackSource = scopedClientId
     ? query(subcol(uid, 'workout_feedback'), where('clientId', '==', scopedClientId))
     : query(subcol(uid, 'workout_feedback'), orderBy('timestampMillis', 'desc'), limit(120));
-  unsubs.push(
-    onSnapshot(
-      feedbackSource,
-      (snap) => {
-        const list: WorkoutFeedbackRecord[] = snap.docs
-          .map((docSnap) => {
-            const d = docSnap.data() as Record<string, unknown>;
-            return {
-              id: docSnap.id,
-              userId: String(d.userId ?? uid),
-              clientId: String(d.clientId ?? ''),
-              clientName: String(d.clientName ?? ''),
-              planId: String(d.planId ?? ''),
-              planTitle: String(d.planTitle ?? ''),
-              rpe: Number(d.rpe ?? 7),
-              feeling: (
-                d.feeling === 'LEVE' || d.feeling === 'PESADO' ? d.feeling : 'IDEAL'
-              ) as WorkoutFeedbackFeeling,
-              note: String(d.note ?? ''),
-              timestampMillis: Number(d.timestampMillis ?? 0),
-            };
-          })
-          .sort((a, b) => b.timestampMillis - a.timestampMillis);
-        handlers.workoutFeedback(list);
-      },
-      (err) => handlers.onError(err)
-    )
-  );
 
-  if (!scopedClientId && handlers.makeupCredits) {
-    unsubs.push(
-      onSnapshot(
-        subcol(uid, 'makeup_credits'),
-        (snap) => {
-          const list: MakeupCreditRecord[] = snap.docs
-            .map((docSnap) => {
-              const d = docSnap.data() as Record<string, unknown>;
-              return {
-                id: docSnap.id,
-                userId: String(d.userId ?? uid),
-                clientId: String(d.clientId ?? ''),
-                reason: (
-                  d.reason === 'ABSENT' ||
-                  d.reason === 'MISSED_WEEK' ||
-                  d.reason === 'MANUAL'
-                    ? d.reason
-                    : 'REMOVED'
-                ) as MakeupCreditReason,
-                weekKey: String(d.weekKey ?? ''),
-                sourceLabel: String(d.sourceLabel ?? ''),
-                occurredAtMillis: Number(d.occurredAtMillis ?? 0),
-                expiresAtMillis: Number(d.expiresAtMillis ?? 0),
-                dismissed: Boolean(d.dismissed ?? false),
-              };
-            })
-            .sort((a, b) => b.occurredAtMillis - a.occurredAtMillis);
-          handlers.makeupCredits?.(list);
-        },
-        (err) => handlers.onError(err)
+  const [exSnap, plansSnap, loadLogsSnap, feedbackSnap, ptItemsSnap, ptCreditsSnap] =
+    await Promise.all([
+      includeExercises
+        ? getDocs(query(subcol(uid, 'exercises'), where('custom', '==', true)))
+        : Promise.resolve(null),
+      getDocs(plansSource),
+      getDocs(loadLogsSource),
+      getDocs(feedbackSource),
+      !scopedClientId ? getDocs(subcol(uid, 'workout_plan_items')) : Promise.resolve(null),
+      !scopedClientId
+        ? getDocs(
+            query(
+              subcol(uid, 'makeup_credits'),
+              where('expiresAtMillis', '>=', startOfUtcDayMillis(0))
+            )
+          )
+        : Promise.resolve(null),
+    ]);
+
+  const exercises: ExerciseRecord[] = exSnap
+    ? mergeExercisesWithDefaults(
+        uid,
+        exSnap.docs.map((docSnap) => {
+          const d = docSnap.data() as Record<string, unknown>;
+          return {
+            id: docSnap.id,
+            userId: String(d.userId ?? uid),
+            name: String(d.name ?? ''),
+            muscleGroup: String(d.muscleGroup ?? ''),
+            equipment: String(d.equipment ?? ''),
+            instructions: String(d.instructions ?? ''),
+            custom: Boolean(d.custom ?? true),
+          };
+        })
+      )
+    : [];
+
+  const workoutPlans: WorkoutPlanRecord[] = plansSnap.docs
+    .map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: docSnap.id,
+        userId: String(d.userId ?? uid),
+        clientId: String(d.clientId ?? ''),
+        title: String(d.title ?? ''),
+        splitLabel: String(d.splitLabel ?? ''),
+        availableFromDate: typeof d.availableFromDate === 'string' ? d.availableFromDate : '',
+        createdAtMillis: Number(d.createdAtMillis ?? 0),
+      };
+    })
+    .sort((a, b) => b.createdAtMillis - a.createdAtMillis);
+
+  let workoutPlanItems: WorkoutPlanItemRecord[] = [];
+  if (!scopedClientId && ptItemsSnap) {
+    workoutPlanItems = ptItemsSnap.docs
+      .map((d) => workoutPlanItemMapper(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => a.orderIndex - b.orderIndex);
+  } else if (scopedClientId && workoutPlans.length > 0) {
+    const planIds = Array.from(new Set(workoutPlans.map((p) => p.id)));
+    const chunks: string[][] = [];
+    for (let i = 0; i < planIds.length; i += 30) {
+      chunks.push(planIds.slice(i, i + 30));
+    }
+    const itemSnaps = await Promise.all(
+      chunks.map((chunk) =>
+        getDocs(query(subcol(uid, 'workout_plan_items'), where('planId', 'in', chunk)))
       )
     );
+    workoutPlanItems = itemSnaps
+      .flatMap((s) =>
+        s.docs.map((d) => workoutPlanItemMapper(d.id, d.data() as Record<string, unknown>))
+      )
+      .sort((a, b) => a.orderIndex - b.orderIndex);
   }
 
-  return () => {
-    clearDynamicPlanItemUnsubs();
-    unsubs.forEach((u) => u());
+  const workoutLoadLogs: WorkoutLoadLogRecord[] = loadLogsSnap.docs
+    .map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: docSnap.id,
+        userId: String(d.userId ?? uid),
+        clientId: String(d.clientId ?? ''),
+        planId: String(d.planId ?? ''),
+        planItemId: String(d.planItemId ?? ''),
+        exerciseId: String(d.exerciseId ?? ''),
+        exerciseName: String(d.exerciseName ?? ''),
+        loadKg: String(d.loadKg ?? ''),
+        numericKg: Number(d.numericKg ?? 0),
+        loggedAtMillis: Number(d.loggedAtMillis ?? 0),
+      };
+    })
+    .sort((a, b) => a.loggedAtMillis - b.loggedAtMillis);
+
+  const workoutFeedback: WorkoutFeedbackRecord[] = feedbackSnap.docs
+    .map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: docSnap.id,
+        userId: String(d.userId ?? uid),
+        clientId: String(d.clientId ?? ''),
+        clientName: String(d.clientName ?? ''),
+        planId: String(d.planId ?? ''),
+        planTitle: String(d.planTitle ?? ''),
+        rpe: Number(d.rpe ?? 7),
+        feeling: (
+          d.feeling === 'LEVE' || d.feeling === 'PESADO' ? d.feeling : 'IDEAL'
+        ) as WorkoutFeedbackFeeling,
+        note: String(d.note ?? ''),
+        timestampMillis: Number(d.timestampMillis ?? 0),
+      };
+    })
+    .sort((a, b) => b.timestampMillis - a.timestampMillis);
+
+  const makeupCredits: MakeupCreditRecord[] | undefined = ptCreditsSnap
+    ? ptCreditsSnap.docs
+        .map((docSnap) => {
+          const d = docSnap.data() as Record<string, unknown>;
+          return {
+            id: docSnap.id,
+            userId: String(d.userId ?? uid),
+            clientId: String(d.clientId ?? ''),
+            reason: (
+              d.reason === 'ABSENT' ||
+              d.reason === 'MISSED_WEEK' ||
+              d.reason === 'MANUAL'
+                ? d.reason
+                : 'REMOVED'
+            ) as MakeupCreditReason,
+            weekKey: String(d.weekKey ?? ''),
+            sourceLabel: String(d.sourceLabel ?? ''),
+            occurredAtMillis: Number(d.occurredAtMillis ?? 0),
+            expiresAtMillis: Number(d.expiresAtMillis ?? 0),
+            dismissed: Boolean(d.dismissed ?? false),
+          };
+        })
+        .sort((a, b) => b.occurredAtMillis - a.occurredAtMillis)
+    : undefined;
+
+  return {
+    exercises,
+    workoutPlans,
+    workoutPlanItems,
+    workoutLoadLogs,
+    workoutFeedback,
+    makeupCredits,
   };
 }
 
-/** Lazy bundle: Physical Assessments (opened only when visiting Avaliação / Alunos). */
-export function subscribeAssessmentsBundle(
+/** One-time fetch (getDocs): Physical Assessments (opened only when visiting Avaliação / Alunos). */
+export async function fetchAssessmentsBundle(
   uid: string,
-  onAssessments: (items: PhysicalAssessmentRecord[]) => void,
-  onError: (err: Error) => void,
   scopedClientId: string | null = null
-): () => void {
+): Promise<PhysicalAssessmentRecord[]> {
   const source = scopedClientId
     ? query(subcol(uid, 'physical_assessments'), where('clientId', '==', scopedClientId))
     : subcol(uid, 'physical_assessments');
-  return onSnapshot(
-    source,
-    (snap) => {
-      const list: PhysicalAssessmentRecord[] = snap.docs
-        .map((docSnap) => {
-          const d = docSnap.data() as Record<string, unknown>;
-          return {
-            id: docSnap.id,
-            userId: String(d.userId ?? uid),
-            clientId: String(d.clientId ?? ''),
-            dateMillis: Number(d.dateMillis ?? 0),
-            weightKg: Number(d.weightKg ?? 0),
-            ageYears: Number(d.ageYears ?? 25),
-            heightCm: Number(d.heightCm ?? 170),
-            sex: (String(d.sex) === 'F' ? 'F' : 'M') as 'M' | 'F',
-            bodyFatPct: Number(d.bodyFatPct ?? 0),
-            muscleMassKg: Number(d.muscleMassKg ?? 0),
-            visceralFat: Number(d.visceralFat ?? 0),
-            bmi: Number(d.bmi ?? 0),
-            bmrKcal: Number(d.bmrKcal ?? 0),
-            notes: String(d.notes ?? ''),
-          };
-        })
-        .sort((a, b) => a.dateMillis - b.dateMillis);
-      onAssessments(list);
-    },
-    (err) => onError(err)
-  );
+  const snap = await getDocs(source);
+  return snap.docs
+    .map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: docSnap.id,
+        userId: String(d.userId ?? uid),
+        clientId: String(d.clientId ?? ''),
+        dateMillis: Number(d.dateMillis ?? 0),
+        weightKg: Number(d.weightKg ?? 0),
+        ageYears: Number(d.ageYears ?? 25),
+        heightCm: Number(d.heightCm ?? 170),
+        sex: (String(d.sex) === 'F' ? 'F' : 'M') as 'M' | 'F',
+        bodyFatPct: Number(d.bodyFatPct ?? 0),
+        muscleMassKg: Number(d.muscleMassKg ?? 0),
+        visceralFat: Number(d.visceralFat ?? 0),
+        bmi: Number(d.bmi ?? 0),
+        bmrKcal: Number(d.bmrKcal ?? 0),
+        notes: String(d.notes ?? ''),
+      };
+    })
+    .sort((a, b) => a.dateMillis - b.dateMillis);
 }
 
-/** Lazy bundle: External student Payments & Fidelizações (loaded only when opening Mensalidade tab). */
-export function subscribeStudentFinanceBundle(
+/** One-time fetch (getDocs): Payments (PT on Pagamentos/Alunos/Resumo; student on Mensalidade). */
+export async function fetchPaymentsBundle(
   uid: string,
-  scopedClientId: string,
-  handlers: {
-    payments: (items: PaymentRecord[]) => void;
-    fidelizacoes: (items: FidelizacaoRecord[]) => void;
-    onError: (err: Error) => void;
-  }
-): () => void {
-  const unsubPay = onSnapshot(
-    query(subcol(uid, 'payments'), where('clientId', '==', scopedClientId)),
-    (snap) => {
-      const list: PaymentRecord[] = snap.docs
-        .map((docSnap) => {
-          const d = docSnap.data() as Record<string, unknown>;
-          return {
-            id: docSnap.id,
-            userId: String(d.userId ?? uid),
-            clientId: String(d.clientId ?? ''),
-            monthYear: String(d.monthYear ?? ''),
-            monthLabel: String(d.monthLabel ?? ''),
-            amountEur: Number(d.amountEur ?? 0),
-            paid: Boolean(d.paid ?? true),
-            paidAtMillis: Number(d.paidAtMillis ?? 0),
-            note: String(d.note ?? ''),
-          };
-        })
-        .sort((a, b) => b.paidAtMillis - a.paidAtMillis);
-      handlers.payments(list);
-    },
-    (err) => handlers.onError(err)
-  );
-
-  const unsubFid = onSnapshot(
-    query(subcol(uid, 'fidelizacoes'), where('clientId', '==', scopedClientId)),
-    (snap) => {
-      const list: FidelizacaoRecord[] = snap.docs
-        .map((docSnap) => {
-          const d = docSnap.data() as Record<string, unknown>;
-          return {
-            id: docSnap.id,
-            userId: String(d.userId ?? uid),
-            clientId: String(d.clientId ?? ''),
-            durationMonths: (Number(d.durationMonths) === 12 ? 12 : 6) as 6 | 12,
-            startDateMillis: Number(d.startDateMillis ?? 0),
-            endDateMillis: Number(d.endDateMillis ?? 0),
-            notes: String(d.notes ?? ''),
-          };
-        })
-        .sort((a, b) => a.endDateMillis - b.endDateMillis);
-      handlers.fidelizacoes(list);
-    },
-    (err) => handlers.onError(err)
-  );
-
-  return () => {
-    unsubPay();
-    unsubFid();
-  };
+  scopedClientId: string | null = null
+): Promise<PaymentRecord[]> {
+  const source = scopedClientId
+    ? query(subcol(uid, 'payments'), where('clientId', '==', scopedClientId))
+    : subcol(uid, 'payments');
+  const snap = await getDocs(source);
+  return snap.docs
+    .map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: docSnap.id,
+        userId: String(d.userId ?? uid),
+        clientId: String(d.clientId ?? ''),
+        monthYear: String(d.monthYear ?? ''),
+        monthLabel: String(d.monthLabel ?? ''),
+        amountEur: Number(d.amountEur ?? 0),
+        paid: Boolean(d.paid ?? true),
+        paidAtMillis: Number(d.paidAtMillis ?? 0),
+        note: String(d.note ?? ''),
+      };
+    })
+    .sort((a, b) => b.paidAtMillis - a.paidAtMillis);
 }
 
-/** Lazy bundle: PT Studio Announcements & Reads (loaded only when visiting Gestão tab). */
-export function subscribePtAnnouncementsBundle(
+/** One-time fetch (getDocs): External student Payments & Fidelizações (loaded only when opening Mensalidade tab). */
+export async function fetchStudentFinanceBundle(
   uid: string,
-  handlers: {
-    studioAnnouncements: (items: StudioAnnouncementRecord[]) => void;
-    announcementReads: (items: AnnouncementReadRecord[]) => void;
-    onError: (err: Error) => void;
-  }
-): () => void {
-  const unsubAnn = onSnapshot(
-    query(subcol(uid, 'studio_announcements'), orderBy('createdAtMillis', 'desc'), limit(30)),
-    (snap) => {
-      const list: StudioAnnouncementRecord[] = snap.docs
-        .map((docSnap) => {
-          const d = docSnap.data() as Record<string, unknown>;
-          return {
-            id: docSnap.id,
-            userId: String(d.userId ?? uid),
-            title: String(d.title ?? ''),
-            message: String(d.message ?? ''),
-            durationDays: Number(d.durationDays ?? 7),
-            createdAtMillis: Number(d.createdAtMillis ?? 0),
-            expiresAtMillis: Number(d.expiresAtMillis ?? 0),
-            active: Boolean(d.active ?? true),
-          };
-        })
-        .sort((a, b) => b.createdAtMillis - a.createdAtMillis);
-      handlers.studioAnnouncements(list);
-    },
-    (err) => handlers.onError(err)
-  );
+  scopedClientId: string
+): Promise<{
+  payments: PaymentRecord[];
+  fidelizacoes: FidelizacaoRecord[];
+}> {
+  const [payments, fidSnap] = await Promise.all([
+    fetchPaymentsBundle(uid, scopedClientId),
+    getDocs(query(subcol(uid, 'fidelizacoes'), where('clientId', '==', scopedClientId))),
+  ]);
 
-  const unsubReads = onSnapshot(
-    query(subcol(uid, 'announcement_reads'), orderBy('readAtMillis', 'desc'), limit(200)),
-    (snap) => {
-      const list: AnnouncementReadRecord[] = snap.docs
-        .map((docSnap) => {
-          const d = docSnap.data() as Record<string, unknown>;
-          return {
-            id: docSnap.id,
-            userId: String(d.userId ?? uid),
-            announcementId: String(d.announcementId ?? ''),
-            clientId: String(d.clientId ?? ''),
-            clientName: String(d.clientName ?? ''),
-            readAtMillis: Number(d.readAtMillis ?? 0),
-          };
-        })
-        .sort((a, b) => b.readAtMillis - a.readAtMillis);
-      handlers.announcementReads(list);
-    },
-    (err) => handlers.onError(err)
-  );
+  const fidelizacoes: FidelizacaoRecord[] = fidSnap.docs
+    .map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: docSnap.id,
+        userId: String(d.userId ?? uid),
+        clientId: String(d.clientId ?? ''),
+        durationMonths: (Number(d.durationMonths) === 12 ? 12 : 6) as 6 | 12,
+        startDateMillis: Number(d.startDateMillis ?? 0),
+        endDateMillis: Number(d.endDateMillis ?? 0),
+        notes: String(d.notes ?? ''),
+      };
+    })
+    .sort((a, b) => a.endDateMillis - b.endDateMillis);
 
-  return () => {
-    unsubAnn();
-    unsubReads();
-  };
+  return { payments, fidelizacoes };
+}
+
+/** One-time fetch (getDocs): Message Templates (PT only, loaded once). */
+export async function fetchTemplatesOnce(uid: string): Promise<MessageTemplateRecord[]> {
+  const snap = await getDocs(subcol(uid, 'templates'));
+  return snap.docs.map((docSnap) => {
+    const d = docSnap.data() as Record<string, unknown>;
+    return {
+      id: docSnap.id,
+      userId: String(d.userId ?? uid),
+      templateKey: String(d.templateKey ?? docSnap.id),
+      title: String(d.title ?? ''),
+      description: String(d.description ?? ''),
+      body: String(d.body ?? ''),
+      defaultBody: String(d.defaultBody ?? ''),
+    };
+  });
+}
+
+/** One-time fetch (getDocs): PT Studio Announcements & Reads (loaded only when visiting Gestão tab). */
+export async function fetchPtAnnouncementsBundle(uid: string): Promise<{
+  studioAnnouncements: StudioAnnouncementRecord[];
+  announcementReads: AnnouncementReadRecord[];
+}> {
+  const [annSnap, readsSnap] = await Promise.all([
+    getDocs(query(subcol(uid, 'studio_announcements'), orderBy('createdAtMillis', 'desc'), limit(30))),
+    getDocs(query(subcol(uid, 'announcement_reads'), orderBy('readAtMillis', 'desc'), limit(200))),
+  ]);
+
+  const studioAnnouncements: StudioAnnouncementRecord[] = annSnap.docs
+    .map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: docSnap.id,
+        userId: String(d.userId ?? uid),
+        title: String(d.title ?? ''),
+        message: String(d.message ?? ''),
+        durationDays: Number(d.durationDays ?? 7),
+        createdAtMillis: Number(d.createdAtMillis ?? 0),
+        expiresAtMillis: Number(d.expiresAtMillis ?? 0),
+        active: Boolean(d.active ?? true),
+      };
+    })
+    .sort((a, b) => b.createdAtMillis - a.createdAtMillis);
+
+  const announcementReads: AnnouncementReadRecord[] = readsSnap.docs
+    .map((docSnap) => {
+      const d = docSnap.data() as Record<string, unknown>;
+      return {
+        id: docSnap.id,
+        userId: String(d.userId ?? uid),
+        announcementId: String(d.announcementId ?? ''),
+        clientId: String(d.clientId ?? ''),
+        clientName: String(d.clientName ?? ''),
+        readAtMillis: Number(d.readAtMillis ?? 0),
+      };
+    })
+    .sort((a, b) => b.readAtMillis - a.readAtMillis);
+
+  return { studioAnnouncements, announcementReads };
 }
 
 // --- PT Accounts & Admin Approval ---
@@ -1346,11 +1280,13 @@ export async function ensureSeeded(uid: string, isSuperAdmin = false): Promise<v
     ['ses_10', createSessionModel(uid, weekKey2, monday2.getTime(), 5, 18, 30, 60, 6, '')],
   ] as const;
 
+  const sampleConfirmedCounts: Record<string, number> = { ses_1: 1, ses_5: 1, ses_6: 1 };
   sampleSessions.forEach(([sid, s]) => {
     writes.push([
       doc(subcol(uid, 'sessions'), sid),
       {
         ...s,
+        bookedCount: sampleConfirmedCounts[sid] ?? 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       },
@@ -1794,6 +1730,7 @@ export async function applyFixedSchedulesForWeek(
           sessionRef,
           {
             ...sessionData,
+            bookedCount: 0,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           },
@@ -2021,6 +1958,7 @@ export async function createSessions(
         doc(subcol(uid, 'sessions')),
         {
           ...s,
+          bookedCount: 0,
           ptPrivatePersonal: Boolean(ptPrivatePersonal),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -2050,11 +1988,13 @@ export async function deleteSession(
 ): Promise<void> {
   const now = Date.now();
   const batch = writeBatch(db);
+  let grantedCredit = false;
   relatedBookings
     .filter((b) => b.sessionId === sessionId)
     .forEach((b) => {
       batch.delete(doc(subcol(uid, 'bookings'), b.id));
       if (!b.makeup && b.status === 'CONFIRMED' && b.attendanceStatus !== 'ABSENT') {
+        grantedCredit = true;
         const occurred =
           (session && session.startMillis > 0 ? session.startMillis : 0) ||
           (b.requestedAtMillis > 0 ? b.requestedAtMillis : 0) ||
@@ -2078,6 +2018,7 @@ export async function deleteSession(
     });
   batch.delete(doc(subcol(uid, 'sessions'), sessionId));
   await batch.commit();
+  if (grantedCredit) notifyBundleDirty('training');
 }
 
 export async function duplicatePreviousWeek(
@@ -2111,6 +2052,9 @@ export async function duplicatePreviousWeek(
       .map((b) => `${b.sessionId}|${b.clientId}`)
   );
 
+  const newSessionPayloads = new Map<string, Record<string, unknown>>();
+  const existingSessionIncrements = new Map<string, number>();
+
   prevSessions.forEach((prev) => {
     const [hStr, mStr] = prev.timeLabel.split(':');
     const h = Number(hStr) || 18;
@@ -2132,16 +2076,16 @@ export async function duplicatePreviousWeek(
         prev.note
       );
       const ref = doc(subcol(uid, 'sessions'));
-      writes.push([
-        ref,
-        {
-          ...s,
-          ptPrivatePersonal: isPrivate,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-      ]);
-      targetSession = { id: ref.id, ...s, ptPrivatePersonal: isPrivate };
+      const payload: Record<string, unknown> = {
+        ...s,
+        bookedCount: 0,
+        ptPrivatePersonal: isPrivate,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      writes.push([ref, payload]);
+      newSessionPayloads.set(ref.id, payload);
+      targetSession = { id: ref.id, ...s, bookedCount: 0, ptPrivatePersonal: isPrivate };
       createdSessions.push(targetSession);
       targetSessionByKey.set(slotKey, targetSession);
       addedSessions += 1;
@@ -2172,6 +2116,17 @@ export async function duplicatePreviousWeek(
               updatedAt: serverTimestamp(),
             },
           ]);
+          const createdPayload = newSessionPayloads.get(targetSession!.id);
+          if (createdPayload) {
+            const nextCount = Number(createdPayload.bookedCount ?? 0) + 1;
+            createdPayload.bookedCount = nextCount;
+            targetSession!.bookedCount = nextCount;
+          } else {
+            existingSessionIncrements.set(
+              targetSession!.id,
+              (existingSessionIncrements.get(targetSession!.id) ?? 0) + 1
+            );
+          }
           createdBookings.push({
             id: bRef.id,
             userId: uid,
@@ -2189,6 +2144,16 @@ export async function duplicatePreviousWeek(
   });
 
   if (writes.length > 0) await commitWrites(writes);
+  if (existingSessionIncrements.size > 0) {
+    const incBatch = writeBatch(db);
+    existingSessionIncrements.forEach((delta, sid) => {
+      incBatch.update(doc(subcol(uid, 'sessions'), sid), {
+        bookedCount: increment(delta),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await incBatch.commit();
+  }
   return {
     added: addedSessions,
     addedPrivateBookings,
@@ -2235,6 +2200,7 @@ export async function createPrivatePersonalSessionAndBooking(
   const batch = writeBatch(db);
   batch.set(sessionRef, {
     ...sessionModel,
+    bookedCount: 1,
     ptPrivatePersonal: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -2273,6 +2239,10 @@ export async function addManualBooking(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  batch.update(doc(subcol(uid, 'sessions'), sessionId), {
+    bookedCount: increment(1),
+    updatedAt: serverTimestamp(),
+  });
   await batch.commit();
 }
 
@@ -2289,36 +2259,54 @@ export async function removeBooking(
   const session = options?.session;
   const grantRemovedCredit = options?.grantRemovedCredit ?? true;
 
-  if (
+  const shouldGrantCredit = Boolean(
     grantRemovedCredit &&
+      booking &&
+      !booking.makeup &&
+      booking.status === 'CONFIRMED' &&
+      booking.attendanceStatus !== 'ABSENT'
+  );
+  const shouldDecrementCount = Boolean(
     booking &&
-    !booking.makeup &&
-    booking.status === 'CONFIRMED' &&
-    booking.attendanceStatus !== 'ABSENT'
-  ) {
-    const now = Date.now();
-    const occurred =
-      (session && session.startMillis > 0 ? session.startMillis : 0) ||
-      (booking.requestedAtMillis > 0 ? booking.requestedAtMillis : 0) ||
-      now;
-    const label = session
-      ? `Treino removido · ${session.dateLabel} ${session.timeLabel}`
-      : `Treino removido (${booking.weekKey})`;
+      booking.status === 'CONFIRMED' &&
+      session &&
+      typeof session.bookedCount === 'number' &&
+      session.bookedCount > 0
+  );
+
+  if (shouldGrantCredit || shouldDecrementCount) {
     const batch = writeBatch(db);
     batch.delete(doc(subcol(uid, 'bookings'), bookingId));
-    batch.set(doc(subcol(uid, 'makeup_credits')), {
-      userId: uid,
-      clientId: booking.clientId,
-      reason: 'REMOVED',
-      weekKey: booking.weekKey.slice(0, 30),
-      sourceLabel: label.slice(0, 160),
-      occurredAtMillis: Math.round(occurred),
-      expiresAtMillis: Math.round(occurred + MAKEUP_VALIDITY_MILLIS),
-      dismissed: false,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    if (shouldDecrementCount && session) {
+      batch.update(doc(subcol(uid, 'sessions'), session.id), {
+        bookedCount: Math.max(0, (session.bookedCount ?? 0) - 1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (shouldGrantCredit && booking) {
+      const now = Date.now();
+      const occurred =
+        (session && session.startMillis > 0 ? session.startMillis : 0) ||
+        (booking.requestedAtMillis > 0 ? booking.requestedAtMillis : 0) ||
+        now;
+      const label = session
+        ? `Treino removido · ${session.dateLabel} ${session.timeLabel}`
+        : `Treino removido (${booking.weekKey})`;
+      batch.set(doc(subcol(uid, 'makeup_credits')), {
+        userId: uid,
+        clientId: booking.clientId,
+        reason: 'REMOVED',
+        weekKey: booking.weekKey.slice(0, 30),
+        sourceLabel: label.slice(0, 160),
+        occurredAtMillis: Math.round(occurred),
+        expiresAtMillis: Math.round(occurred + MAKEUP_VALIDITY_MILLIS),
+        dismissed: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
+    if (shouldGrantCredit) notifyBundleDirty('training');
     return;
   }
 
@@ -2332,11 +2320,14 @@ export async function confirmClientBookings(
 ): Promise<void> {
   const now = Date.now();
   const batch = writeBatch(db);
+  const newlyConfirmedBySession = new Map<string, number>();
+  let grantedCredit = false;
   bookings.forEach((b) => {
     const ref = doc(subcol(uid, 'bookings'), b.id);
     if (b.status === 'CANCELLED') {
       batch.delete(ref);
       if (!b.makeup && b.attendanceStatus !== 'ABSENT') {
+        grantedCredit = true;
         const sess = sessionsById?.get(b.sessionId);
         const occurred =
           (sess && sess.startMillis > 0 ? sess.startMillis : 0) ||
@@ -2360,9 +2351,22 @@ export async function confirmClientBookings(
       }
     } else {
       batch.update(ref, { status: 'CONFIRMED', updatedAt: serverTimestamp() });
+      if (b.status !== 'CONFIRMED') {
+        newlyConfirmedBySession.set(
+          b.sessionId,
+          (newlyConfirmedBySession.get(b.sessionId) ?? 0) + 1
+        );
+      }
     }
   });
+  newlyConfirmedBySession.forEach((delta, sid) => {
+    batch.update(doc(subcol(uid, 'sessions'), sid), {
+      bookedCount: increment(delta),
+      updatedAt: serverTimestamp(),
+    });
+  });
   await batch.commit();
+  if (grantedCredit) notifyBundleDirty('training');
 }
 
 export async function addManualMakeupCredit(
@@ -2386,6 +2390,7 @@ export async function addManualMakeupCredit(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  notifyBundleDirty('training');
 }
 
 export async function dismissMakeupCredit(
@@ -2397,10 +2402,16 @@ export async function dismissMakeupCredit(
     dismissed,
     updatedAt: serverTimestamp(),
   });
+  notifyBundleDirty('training');
 }
 
-export async function restoreBookings(uid: string, snapshots: BookingRecord[]): Promise<void> {
+export async function restoreBookings(
+  uid: string,
+  snapshots: BookingRecord[],
+  sessionsById?: Map<string, TrainingSessionRecord>
+): Promise<void> {
   const batch = writeBatch(db);
+  const revertConfirmedBySession = new Map<string, number>();
   snapshots.forEach((b) => {
     const ref = doc(subcol(uid, 'bookings'), b.id);
     if (b.status === 'CANCELLED') {
@@ -2416,17 +2427,38 @@ export async function restoreBookings(uid: string, snapshots: BookingRecord[]): 
       });
     } else {
       batch.update(ref, { status: b.status, updatedAt: serverTimestamp() });
+      if (b.status !== 'CONFIRMED') {
+        revertConfirmedBySession.set(
+          b.sessionId,
+          (revertConfirmedBySession.get(b.sessionId) ?? 0) + 1
+        );
+      }
+    }
+  });
+  revertConfirmedBySession.forEach((delta, sid) => {
+    const sess = sessionsById?.get(sid);
+    if (sess && typeof sess.bookedCount === 'number' && sess.bookedCount > 0) {
+      batch.update(doc(subcol(uid, 'sessions'), sid), {
+        bookedCount: Math.max(0, sess.bookedCount - delta),
+        updatedAt: serverTimestamp(),
+      });
     }
   });
   await batch.commit();
 }
 
 export async function moveBooking(uid: string, bookingId: string, newSessionId: string): Promise<void> {
-  await updateDoc(doc(subcol(uid, 'bookings'), bookingId), {
+  const batch = writeBatch(db);
+  batch.update(doc(subcol(uid, 'bookings'), bookingId), {
     sessionId: newSessionId,
     status: 'CONFIRMED',
     updatedAt: serverTimestamp(),
   });
+  batch.update(doc(subcol(uid, 'sessions'), newSessionId), {
+    bookedCount: increment(1),
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
 }
 
 export async function swapBookingToSession(
@@ -2434,28 +2466,34 @@ export async function swapBookingToSession(
   booking: BookingRecord,
   newSession: TrainingSessionRecord
 ): Promise<void> {
+  const batch = writeBatch(db);
   if (booking.weekKey === newSession.weekKey) {
-    await updateDoc(doc(subcol(uid, 'bookings'), booking.id), {
+    batch.update(doc(subcol(uid, 'bookings'), booking.id), {
       sessionId: newSession.id,
       status: 'CONFIRMED',
       attendanceStatus: '',
       updatedAt: serverTimestamp(),
     });
-    return;
+  } else {
+    batch.delete(doc(subcol(uid, 'bookings'), booking.id));
+    batch.delete(doc(subcol(uid, 'week_responses'), `${newSession.weekKey}_${booking.clientId}`));
+    batch.set(doc(subcol(uid, 'bookings')), {
+      userId: uid,
+      sessionId: newSession.id,
+      weekKey: newSession.weekKey,
+      clientId: booking.clientId,
+      status: 'CONFIRMED',
+      requestedAtMillis: Date.now(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
   }
-  const batch = writeBatch(db);
-  batch.delete(doc(subcol(uid, 'bookings'), booking.id));
-  batch.delete(doc(subcol(uid, 'week_responses'), `${newSession.weekKey}_${booking.clientId}`));
-  batch.set(doc(subcol(uid, 'bookings')), {
-    userId: uid,
-    sessionId: newSession.id,
-    weekKey: newSession.weekKey,
-    clientId: booking.clientId,
-    status: 'CONFIRMED',
-    requestedAtMillis: Date.now(),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  if (booking.sessionId !== newSession.id || booking.status !== 'CONFIRMED') {
+    batch.update(doc(subcol(uid, 'sessions'), newSession.id), {
+      bookedCount: increment(1),
+      updatedAt: serverTimestamp(),
+    });
+  }
   await batch.commit();
 }
 
@@ -2503,18 +2541,19 @@ export async function submitStudentBookings(
       }
     }
 
-    // Fetch live week bookings from Firestore to prevent race-condition duplicates on rapid taps
+    // Fetch ONLY this student's own bookings (never read colleagues' bookings!)
     const liveById = new Map<string, BookingRecord>();
     try {
       const liveSnap = await getDocs(
-        query(subcol(uid, 'bookings'), where('weekKey', '==', weekKey))
+        query(subcol(uid, 'bookings'), where('clientId', '==', clientId))
       );
       liveSnap.docs.forEach((d) => {
         const data = d.data();
+        const bWeekKey = String(data.weekKey ?? '');
         const bClientId = String(data.clientId ?? '');
         const bSessionId = String(data.sessionId ?? '');
         const bStatus = String(data.status ?? 'PENDING') as BookingRecord['status'];
-        if (bClientId !== clientId || bStatus === 'CANCELLED') return;
+        if (bWeekKey !== weekKey || bClientId !== clientId || bStatus === 'CANCELLED') return;
         if (visibleSessionDayById && visibleSessionDayById.size > 0 && !visibleSessionDayById.has(bSessionId)) {
           return;
         }
@@ -2522,7 +2561,7 @@ export async function submitStudentBookings(
           id: d.id,
           userId: String(data.userId ?? uid),
           sessionId: bSessionId,
-          weekKey: String(data.weekKey ?? weekKey),
+          weekKey: bWeekKey,
           clientId: bClientId,
           status: bStatus,
           attendanceStatus: String(data.attendanceStatus ?? '') as AttendanceStatus,
@@ -2557,11 +2596,30 @@ export async function submitStudentBookings(
     const wasConfirmed = activeExisting.some((b) => b.status === 'CONFIRMED');
     const now = Date.now();
     const makeupSet = makeupSessionIds ?? new Set<string>();
+    const removedConfirmedBySession = new Map<string, number>();
+
+    const applySessionBookedCountDecrements = () => {
+      removedConfirmedBySession.forEach((delta, sid) => {
+        const sess = sessionsById?.get(sid);
+        if (sess && typeof sess.bookedCount === 'number' && sess.bookedCount > 0) {
+          batch.update(doc(subcol(uid, 'sessions'), sid), {
+            bookedCount: Math.max(0, sess.bookedCount - delta),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+    };
 
     if (selectedSessionIds.size === 0 && activeExisting.length > 0) {
       if (wasConfirmed) {
         const cancelledSessions = new Set<string>();
         activeExisting.forEach((b) => {
+          if (b.status === 'CONFIRMED') {
+            removedConfirmedBySession.set(
+              b.sessionId,
+              (removedConfirmedBySession.get(b.sessionId) ?? 0) + 1
+            );
+          }
           if (cancelledSessions.has(b.sessionId)) {
             batch.delete(doc(subcol(uid, 'bookings'), b.id));
           } else {
@@ -2576,6 +2634,7 @@ export async function submitStudentBookings(
       } else {
         activeExisting.forEach((b) => batch.delete(doc(subcol(uid, 'bookings'), b.id)));
       }
+      applySessionBookedCountDecrements();
       await batch.commit();
       return;
     }
@@ -2585,6 +2644,12 @@ export async function submitStudentBookings(
     activeExisting.forEach((b) => {
       if (!selectedSessionIds.has(b.sessionId) || keptSessionIds.has(b.sessionId)) {
         batch.delete(doc(subcol(uid, 'bookings'), b.id));
+        if (b.status === 'CONFIRMED') {
+          removedConfirmedBySession.set(
+            b.sessionId,
+            (removedConfirmedBySession.get(b.sessionId) ?? 0) + 1
+          );
+        }
         if (
           !selectedSessionIds.has(b.sessionId) &&
           b.status === 'CONFIRMED' &&
@@ -2645,7 +2710,9 @@ export async function submitStudentBookings(
       });
     });
 
+    applySessionBookedCountDecrements();
     await batch.commit();
+    if (netLostConfirmed > 0) notifyBundleDirty('training');
   } finally {
     inFlightStudentBookingKeys.delete(lockKey);
   }
@@ -2655,10 +2722,29 @@ export async function markStudentUnavailable(
   uid: string,
   weekKey: string,
   clientId: string,
-  existingBookings: BookingRecord[]
+  existingBookings: BookingRecord[],
+  sessionsById?: Map<string, TrainingSessionRecord>
 ): Promise<void> {
   const batch = writeBatch(db);
-  existingBookings.forEach((b) => batch.delete(doc(subcol(uid, 'bookings'), b.id)));
+  const removedConfirmedBySession = new Map<string, number>();
+  existingBookings.forEach((b) => {
+    batch.delete(doc(subcol(uid, 'bookings'), b.id));
+    if (b.status === 'CONFIRMED') {
+      removedConfirmedBySession.set(
+        b.sessionId,
+        (removedConfirmedBySession.get(b.sessionId) ?? 0) + 1
+      );
+    }
+  });
+  removedConfirmedBySession.forEach((delta, sid) => {
+    const sess = sessionsById?.get(sid);
+    if (sess && typeof sess.bookedCount === 'number' && sess.bookedCount > 0) {
+      batch.update(doc(subcol(uid, 'sessions'), sid), {
+        bookedCount: Math.max(0, sess.bookedCount - delta),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  });
   batch.set(doc(subcol(uid, 'week_responses'), `${weekKey}_${clientId}`), {
     userId: uid,
     weekKey,
@@ -2815,6 +2901,7 @@ export async function recordPayment(
       // Ignore if client document is missing
     }
   }
+  notifyBundleDirty('payments');
 }
 
 export async function splitPaymentIntoFidelizacao(
@@ -2876,10 +2963,12 @@ export async function splitPaymentIntoFidelizacao(
   } catch {
     // Ignore if client document is missing
   }
+  notifyBundleDirty('payments');
 }
 
 export async function deletePayment(uid: string, paymentId: string): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'payments'), paymentId));
+  notifyBundleDirty('payments');
 }
 
 export async function saveFidelizacao(
@@ -2954,10 +3043,12 @@ export async function addCustomExercise(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  notifyBundleDirty('training');
 }
 
 export async function deleteExercise(uid: string, id: string): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'exercises'), id));
+  notifyBundleDirty('training');
 }
 
 function normalizeAvailableFromDate(raw?: string): string {
@@ -3004,6 +3095,7 @@ export async function createWorkoutPlansForClients(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    notifyBundleDirty('training');
     return 0;
   }
   const cleanDate = normalizeAvailableFromDate(availableFromDate);
@@ -3021,6 +3113,7 @@ export async function createWorkoutPlansForClients(
     },
   ]);
   await commitWrites(writes);
+  notifyBundleDirty('training');
   return uniqueIds.length;
 }
 
@@ -3082,6 +3175,7 @@ export async function assignWorkoutPlanToClients(
   });
 
   await commitWrites(writes);
+  notifyBundleDirty('training');
   return uniqueTargets.length;
 }
 
@@ -3094,6 +3188,7 @@ export async function updateWorkoutPlanSchedule(
     availableFromDate: normalizeAvailableFromDate(availableFromDate),
     updatedAt: serverTimestamp(),
   });
+  notifyBundleDirty('training');
 }
 
 export async function deleteWorkoutPlan(
@@ -3107,6 +3202,7 @@ export async function deleteWorkoutPlan(
     .forEach((i) => batch.delete(doc(subcol(uid, 'workout_plan_items'), i.id)));
   batch.delete(doc(subcol(uid, 'workout_plans'), planId));
   await batch.commit();
+  notifyBundleDirty('training');
 }
 
 export async function addExerciseToPlan(
@@ -3149,6 +3245,7 @@ export async function addExerciseToPlan(
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
+  notifyBundleDirty('training');
 }
 
 export async function linkExerciseWithPrevious(
@@ -3177,6 +3274,7 @@ export async function linkExerciseWithPrevious(
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
+  notifyBundleDirty('training');
 }
 
 export async function ungroupSupersetBlock(
@@ -3201,6 +3299,7 @@ export async function ungroupSupersetBlock(
     });
   });
   await batch.commit();
+  notifyBundleDirty('training');
 }
 
 export function parseLoadKgNumber(loadKg: string): number {
@@ -3247,6 +3346,7 @@ export async function updateWorkoutPlanItemLoad(
       updatedAt: serverTimestamp(),
     });
   }
+  notifyBundleDirty('training');
 }
 
 export async function removeExerciseFromPlan(
@@ -3279,6 +3379,7 @@ export async function removeExerciseFromPlan(
     });
   }
   await batch.commit();
+  notifyBundleDirty('training');
 }
 
 // --- Waitlist (Lista de Espera) ---
@@ -3319,6 +3420,10 @@ export async function promoteWaitlistEntry(
     status: 'CONFIRMED',
     requestedAtMillis: Date.now(),
     createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.update(doc(subcol(uid, 'sessions'), entry.sessionId), {
+    bookedCount: increment(1),
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
@@ -3364,10 +3469,12 @@ export async function addPhysicalAssessment(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  notifyBundleDirty('assessments');
 }
 
 export async function deletePhysicalAssessment(uid: string, id: string): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'physical_assessments'), id));
+  notifyBundleDirty('assessments');
 }
 
 // --- Templates & Settings ---
@@ -3380,6 +3487,7 @@ export async function saveMessageTemplate(
     body: body.slice(0, 1500),
     updatedAt: serverTimestamp(),
   });
+  notifyBundleDirty('templates');
 }
 
 export async function saveStudioSettings(
@@ -3532,6 +3640,7 @@ export async function createStudioAnnouncement(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  notifyBundleDirty('announcements');
   return ref.id;
 }
 
@@ -3543,6 +3652,7 @@ export async function closeStudioAnnouncement(
     active: false,
     updatedAt: serverTimestamp(),
   });
+  notifyBundleDirty('announcements');
 }
 
 export async function deleteStudioAnnouncement(
@@ -3556,6 +3666,7 @@ export async function deleteStudioAnnouncement(
   readsSnap.forEach((d) => batch.delete(d.ref));
   batch.delete(doc(subcol(uid, 'studio_announcements'), announcementId));
   await batch.commit();
+  notifyBundleDirty('announcements');
 }
 
 export async function markAnnouncementRead(
@@ -3586,6 +3697,7 @@ export async function markAnnouncementRead(
       updatedAt: serverTimestamp(),
     });
   }
+  notifyBundleDirty('announcements');
 }
 
 // --- Post-Workout Feedback ---
@@ -3645,6 +3757,7 @@ export async function addWorkoutFeedback(
     // Non-blocking notification failure
   }
 
+  notifyBundleDirty('training');
   return ref.id;
 }
 
@@ -3653,5 +3766,6 @@ export async function deleteWorkoutFeedback(
   feedbackId: string
 ): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'workout_feedback'), feedbackId));
+  notifyBundleDirty('training');
 }
 

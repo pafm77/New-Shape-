@@ -101,6 +101,20 @@ export interface TrainingSessionRecord {
   note: string;
   startMillis: number;
   ptPrivatePersonal?: boolean;
+  bookedCount?: number;
+}
+
+export function getSessionConfirmedCount(
+  session: TrainingSessionRecord,
+  bookings: BookingRecord[]
+): number {
+  const localConfirmed = bookings.filter(
+    (b) => b.sessionId === session.id && b.status === 'CONFIRMED'
+  ).length;
+  if (typeof session.bookedCount === 'number' && Number.isFinite(session.bookedCount)) {
+    return Math.max(0, Math.max(session.bookedCount, localConfirmed));
+  }
+  return localConfirmed;
 }
 
 export interface BookingRecord {

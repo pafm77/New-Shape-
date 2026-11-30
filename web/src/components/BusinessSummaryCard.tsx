@@ -77,6 +77,8 @@ export interface BusinessSummaryCardProps {
   bookings: BookingRecord[];
   isSuperAdmin: boolean;
   userEmail?: string | null;
+  paymentsLoaded?: boolean;
+  onLoadPayments?: () => void;
   onJumpToFinance?: () => void;
   onJumpToFidelizacoes?: () => void;
 }
@@ -283,6 +285,8 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
   bookings,
   isSuperAdmin,
   userEmail,
+  paymentsLoaded = true,
+  onLoadPayments,
   onJumpToFinance,
   onJumpToFidelizacoes,
 }) => {
@@ -607,6 +611,9 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
         <button
           type="button"
           onClick={() => {
+            if (!paymentsLoaded && onLoadPayments) {
+              onLoadPayments();
+            }
             setCollapsed(false);
             setFocus((cur) => (cur === 'revenue' ? 'all' : 'revenue'));
           }}
@@ -621,7 +628,7 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
               <CreditCard className="h-3.5 w-3.5" />
               Mensalidades (Mês)
             </span>
-            {analytics.revenueDeltaPct !== null && (
+            {paymentsLoaded && analytics.revenueDeltaPct !== null && (
               <span
                 className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                   analytics.revenueDeltaPct >= 0
@@ -639,21 +646,34 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
               </span>
             )}
           </div>
-          <p className="mt-1.5 text-xl sm:text-2xl font-black tracking-tight text-white">
-            €{analytics.currentMonthMensalidades.toFixed(0)}
-          </p>
-          <p className="mt-1 text-[11px] text-[#A1A1AA]">
-            Média {periodMonths}m:{' '}
-            <span className="font-semibold text-[#D4D4D8]">
-              €{analytics.avgMonthlyMensalidades.toFixed(0)}/mês
-            </span>
-            {analytics.futurePrepaidEur > 0 && (
-              <span className="text-[#86EFAC]">
-                {' '}
-                · +€{analytics.futurePrepaidEur.toFixed(0)} adiant.
-              </span>
-            )}
-          </p>
+          {!paymentsLoaded ? (
+            <>
+              <p className="mt-1.5 text-lg sm:text-xl font-black tracking-tight text-[#FACC15]">
+                Sob pedido
+              </p>
+              <p className="mt-1 text-[11px] text-[#A1A1AA]">
+                Toca para carregar pagamentos (poupa leituras)
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="mt-1.5 text-xl sm:text-2xl font-black tracking-tight text-white">
+                €{analytics.currentMonthMensalidades.toFixed(0)}
+              </p>
+              <p className="mt-1 text-[11px] text-[#A1A1AA]">
+                Média {periodMonths}m:{' '}
+                <span className="font-semibold text-[#D4D4D8]">
+                  €{analytics.avgMonthlyMensalidades.toFixed(0)}/mês
+                </span>
+                {analytics.futurePrepaidEur > 0 && (
+                  <span className="text-[#86EFAC]">
+                    {' '}
+                    · +€{analytics.futurePrepaidEur.toFixed(0)} adiant.
+                  </span>
+                )}
+              </p>
+            </>
+          )}
         </button>
 
         {/* KPI 2: Novos Alunos */}
@@ -824,7 +844,26 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
                 </div>
 
                 <div className="mt-3 h-[220px] w-full">
-                  {analytics.totalMensalidadesWindow <= 0 ? (
+                  {!paymentsLoaded ? (
+                    <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-[#EAB308]/40 bg-[#121214]/70 p-4 text-center">
+                      <CreditCard className="h-6 w-6 text-[#EAB308]" />
+                      <p className="mt-2 text-xs font-bold text-[#F4F4F5]">
+                        Pagamentos em modo económico
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
+                        Carregados só quando precisares para poupar leituras da base de dados.
+                      </p>
+                      {onLoadPayments && (
+                        <button
+                          type="button"
+                          onClick={onLoadPayments}
+                          className="mt-3 rounded-xl bg-[#EAB308] px-3.5 py-2 text-xs font-extrabold text-[#121214] hover:bg-[#FACC15] transition"
+                        >
+                          Carregar mensalidades
+                        </button>
+                      )}
+                    </div>
+                  ) : analytics.totalMensalidadesWindow <= 0 ? (
                     <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-[#323238] bg-[#121214]/70 p-4 text-center">
                       <CreditCard className="h-6 w-6 text-[#EAB308]/60" />
                       <p className="mt-2 text-xs font-bold text-[#F4F4F5]">

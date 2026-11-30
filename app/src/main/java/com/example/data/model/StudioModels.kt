@@ -81,9 +81,16 @@ data class TrainingSessionRecord(
     val note: String = "",
     val startMillis: Long = 0L,
     val ptPrivatePersonal: Boolean = false,
+    val bookedCount: Int? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+fun TrainingSessionRecord.effectiveConfirmedCount(bookings: List<BookingRecord>): Int {
+    val localConfirmed = bookings.count { it.sessionId == id && it.status == BookingStatus.CONFIRMED.name }
+    val stored = bookedCount
+    return if (stored != null) maxOf(0, maxOf(stored, localConfirmed)) else localConfirmed
+}
 
 enum class BookingStatus {
     PENDING, CONFIRMED, ALTERED, CANCELLED

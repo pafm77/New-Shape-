@@ -99,6 +99,8 @@ interface PtHomeSectionProps {
   sessions: TrainingSessionRecord[];
   bookings: BookingRecord[];
   payments?: PaymentRecord[];
+  paymentsLoaded?: boolean;
+  onLoadPayments?: () => void;
   fidelizacoes?: FidelizacaoRecord[];
   waitlistEntries: WaitlistEntryRecord[];
   weekResponses: WeekResponseRecord[];
@@ -129,6 +131,8 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
   sessions,
   bookings,
   payments = [],
+  paymentsLoaded = true,
+  onLoadPayments,
   fidelizacoes = [],
   waitlistEntries,
   weekResponses,
@@ -203,6 +207,8 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
           sessions={sessions}
           bookings={bookings}
           payments={payments}
+          paymentsLoaded={paymentsLoaded}
+          onLoadPayments={onLoadPayments}
           fidelizacoes={fidelizacoes}
           weekResponses={weekResponses}
           ptNotifications={ptNotifications}
@@ -302,6 +308,8 @@ const PorConfirmarView: React.FC<{
   sessions: TrainingSessionRecord[];
   bookings: BookingRecord[];
   payments: PaymentRecord[];
+  paymentsLoaded?: boolean;
+  onLoadPayments?: () => void;
   fidelizacoes: FidelizacaoRecord[];
   weekResponses: WeekResponseRecord[];
   ptNotifications: PtNotificationRecord[];
@@ -328,6 +336,8 @@ const PorConfirmarView: React.FC<{
   sessions,
   bookings,
   payments,
+  paymentsLoaded = true,
+  onLoadPayments,
   fidelizacoes,
   weekResponses,
   ptNotifications,
@@ -656,6 +666,8 @@ const PorConfirmarView: React.FC<{
         <BusinessSummaryCard
           clients={clients}
           payments={payments}
+          paymentsLoaded={paymentsLoaded}
+          onLoadPayments={onLoadPayments}
           fidelizacoes={fidelizacoes}
           bookings={bookings}
           isSuperAdmin={isSuperAdmin}

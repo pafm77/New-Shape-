@@ -9,7 +9,10 @@ import com.example.data.SeedCatalog
 import com.example.data.model.*
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -76,7 +79,9 @@ data class StudioUiState(
     val settings: StudioSettingsRecord = StudioSettingsRecord(),
     val waitingWhatsAppReturn: Boolean = false,
     val undoSnapshot: UndoConfirmationSnapshot? = null,
-    val statusBannerMessage: String? = null
+    val statusBannerMessage: String? = null,
+    val includeFullHistory: Boolean = false,
+    val paymentsLoaded: Boolean = false
 ) {
     val isPtApproved: Boolean
         get() = isSuperAdmin || ownPtAccount?.status == "APPROVED"
@@ -202,7 +207,36 @@ class NewShapeViewModel(
     private val _statusBanner = MutableStateFlow<String?>(null)
     private val _pendingWhatsAppPrompt = MutableStateFlow<StudentWhatsAppAlertPrompt?>(null)
     private val _bookingActionBusy = MutableStateFlow(false)
+    private val _includeFullHistory = MutableStateFlow(false)
     val bookingActionBusy: StateFlow<Boolean> = _bookingActionBusy.asStateFlow()
+
+    // One-time fetched secondary collections (no permanent realtime listeners)
+    private val _payments = MutableStateFlow<List<PaymentRecord>>(emptyList())
+    private val _paymentsLoaded = MutableStateFlow(!isSuperAdmin)
+    private val _exercises = MutableStateFlow(
+        SeedCatalog.defaultExercises
+            .map { it.copy(userId = currentUserId, custom = false) }
+            .sortedWith(compareBy<ExerciseRecord> { it.muscleGroup }.thenBy { it.name })
+    )
+    private val _workoutPlans = MutableStateFlow<List<WorkoutPlanRecord>>(emptyList())
+    private val _workoutPlanItems = MutableStateFlow<List<WorkoutPlanItemRecord>>(emptyList())
+    private val _workoutLoadLogs = MutableStateFlow<List<WorkoutLoadLogRecord>>(emptyList())
+    private val _workoutFeedback = MutableStateFlow<List<WorkoutFeedbackRecord>>(emptyList())
+    private val _makeupCredits = MutableStateFlow<List<MakeupCreditRecord>>(emptyList())
+    private val _physicalAssessments = MutableStateFlow<List<PhysicalAssessmentRecord>>(emptyList())
+    private val _messageTemplates = MutableStateFlow(
+        SeedCatalog.defaultTemplates.map { it.copy(userId = currentUserId) }
+    )
+    private val _studioAnnouncements = MutableStateFlow<List<StudioAnnouncementRecord>>(emptyList())
+    private val _announcementReads = MutableStateFlow<List<AnnouncementReadRecord>>(emptyList())
+
+    private var paymentsFetched = !isSuperAdmin
+    private var trainingFetched = false
+    private var makeupCreditsFetched = false
+    private var assessmentsFetched = false
+    private var templatesFetched = false
+    private var announcementsFetched = false
+    private var lastSyncedBookedCountSig = ""
 
     private var undoTimerJob: Job? = null
 
@@ -225,48 +259,204 @@ class NewShapeViewModel(
                 set(Calendar.MILLISECOND, 0)
             }
             _selectedWeekKey.value = SeedCatalog.formatWeekKey(cal)
+            ensureTemplatesLoaded()
+        }
+
+        // PT self-healing sync: keep session.bookedCount aligned with confirmed bookings
+        viewModelScope.launch {
+            streamState.collect { st ->
+                val data = (st as? StudioStreamState.Ready)?.data ?: return@collect
+                if (!data.isPtApproved || data.sessions.isEmpty()) return@collect
+                val confirmedBySession = mutableMapOf<String, Int>()
+                data.bookings.forEach { b ->
+                    if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
+                        confirmedBySession[b.sessionId] = (confirmedBySession[b.sessionId] ?: 0) + 1
+                    }
+                }
+                val updates = linkedMapOf<String, Int>()
+                data.sessions.forEach { s ->
+                    val actual = confirmedBySession[s.id] ?: 0
+                    if (s.bookedCount == null || s.bookedCount != actual) {
+                        updates[s.id] = actual
+                    }
+                }
+                if (updates.isEmpty()) return@collect
+                val sig = updates.entries.sortedBy { it.key }.joinToString("|") { "${it.key}:${it.value}" }
+                if (sig == lastSyncedBookedCountSig) return@collect
+                lastSyncedBookedCountSig = sig
+                repository.syncSessionBookedCounts(updates).onFailure {
+                    lastSyncedBookedCountSig = ""
+                }
+            }
+        }
+    }
+
+    fun toggleFullHistory() {
+        _includeFullHistory.value = !_includeFullHistory.value
+    }
+
+    fun ensurePaymentsLoaded(force: Boolean = false) {
+        if (!isSuperAdmin) {
+            _paymentsLoaded.value = true
+            return
+        }
+        if (paymentsFetched && !force) return
+        paymentsFetched = true
+        viewModelScope.launch {
+            repository.fetchPaymentsOnce(currentUserId)
+                .onSuccess {
+                    _payments.value = it
+                    _paymentsLoaded.value = true
+                }
+                .onFailure {
+                    paymentsFetched = false
+                    Log.w(TAG, "fetchPaymentsOnce failed", it)
+                }
+        }
+    }
+
+    fun ensureMakeupCreditsLoaded(force: Boolean = false) {
+        if (makeupCreditsFetched && !force) return
+        makeupCreditsFetched = true
+        viewModelScope.launch {
+            repository.fetchMakeupCreditsOnce(currentUserId)
+                .onSuccess { _makeupCredits.value = it }
+                .onFailure {
+                    makeupCreditsFetched = false
+                    Log.w(TAG, "fetchMakeupCreditsOnce failed", it)
+                }
+        }
+    }
+
+    fun ensureTrainingLoaded(force: Boolean = false) {
+        if (trainingFetched && !force) {
+            ensureMakeupCreditsLoaded(force = false)
+            return
+        }
+        trainingFetched = true
+        viewModelScope.launch {
+            try {
+                coroutineScope {
+                    val exDef = async { repository.fetchExercisesOnce(currentUserId) }
+                    val plansDef = async { repository.fetchWorkoutPlansOnce(currentUserId) }
+                    val itemsDef = async { repository.fetchWorkoutPlanItemsOnce(currentUserId) }
+                    val logsDef = async { repository.fetchWorkoutLoadLogsOnce(currentUserId) }
+                    val fbDef = async { repository.fetchWorkoutFeedbackOnce(currentUserId) }
+                    val creditsDef = if (!makeupCreditsFetched || force) {
+                        makeupCreditsFetched = true
+                        async { repository.fetchMakeupCreditsOnce(currentUserId) }
+                    } else null
+
+                    exDef.await().onSuccess { _exercises.value = it }
+                    plansDef.await().onSuccess { _workoutPlans.value = it }
+                    itemsDef.await().onSuccess { _workoutPlanItems.value = it }
+                    logsDef.await().onSuccess { _workoutLoadLogs.value = it }
+                    fbDef.await().onSuccess { _workoutFeedback.value = it }
+                    creditsDef?.await()?.onSuccess { _makeupCredits.value = it }
+                        ?.onFailure { makeupCreditsFetched = false }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                trainingFetched = false
+                Log.w(TAG, "ensureTrainingLoaded failed", e)
+            }
+        }
+    }
+
+    fun ensureAssessmentsLoaded(force: Boolean = false) {
+        if (assessmentsFetched && !force) return
+        assessmentsFetched = true
+        viewModelScope.launch {
+            repository.fetchPhysicalAssessmentsOnce(currentUserId)
+                .onSuccess { _physicalAssessments.value = it }
+                .onFailure {
+                    assessmentsFetched = false
+                    Log.w(TAG, "fetchPhysicalAssessmentsOnce failed", it)
+                }
+        }
+    }
+
+    fun ensureTemplatesLoaded(force: Boolean = false) {
+        if (templatesFetched && !force) return
+        templatesFetched = true
+        viewModelScope.launch {
+            repository.fetchTemplatesOnce(currentUserId)
+                .onSuccess { list ->
+                    if (list.isNotEmpty()) _messageTemplates.value = list
+                }
+                .onFailure {
+                    templatesFetched = false
+                    Log.w(TAG, "fetchTemplatesOnce failed", it)
+                }
+        }
+    }
+
+    fun ensureAnnouncementsLoaded(force: Boolean = false) {
+        if (announcementsFetched && !force) return
+        announcementsFetched = true
+        viewModelScope.launch {
+            try {
+                coroutineScope {
+                    val annDef = async { repository.fetchStudioAnnouncementsOnce(currentUserId) }
+                    val readsDef = async { repository.fetchAnnouncementReadsOnce(currentUserId) }
+                    annDef.await().onSuccess { _studioAnnouncements.value = it }
+                    readsDef.await().onSuccess { _announcementReads.value = it }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                announcementsFetched = false
+                Log.w(TAG, "ensureAnnouncementsLoaded failed", e)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scheduleDataFlow = _includeFullHistory.flatMapLatest { fullHistory ->
+        combine(
+            repository.observeWeeks(currentUserId, includeFullHistory = fullHistory),
+            repository.observeSessions(currentUserId, includeFullHistory = fullHistory),
+            repository.observeBookings(currentUserId, includeFullHistory = fullHistory),
+            repository.observeWeekResponses(currentUserId, includeFullHistory = fullHistory)
+        ) { weeks, sessions, bookings, responses ->
+            ScheduleSlice(weeks, sessions, bookings, responses)
         }
     }
 
     private val baseDataFlow = combine(
         repository.observeClients(currentUserId),
-        repository.observeWeeks(currentUserId),
-        repository.observeSessions(currentUserId),
-        repository.observeBookings(currentUserId),
-        repository.observeWeekResponses(currentUserId)
-    ) { clients, weeks, sessions, bookings, responses ->
-        BaseSlice(clients, weeks, sessions, bookings, responses)
+        scheduleDataFlow
+    ) { clients, sched ->
+        BaseSlice(clients, sched.weeks, sched.sessions, sched.bookings, sched.weekResponses)
     }
 
-    private val paymentsFlow: Flow<List<PaymentRecord>> =
-        if (isSuperAdmin) repository.observePayments(currentUserId) else flowOf(emptyList())
-
     private val mgmtDataFlow = combine(
-        paymentsFlow,
+        _payments,
         repository.observeFidelizacoes(currentUserId),
-        repository.observeExercises(currentUserId),
-        repository.observeWorkoutPlans(currentUserId),
-        repository.observeWorkoutPlanItems(currentUserId)
+        _exercises,
+        _workoutPlans,
+        _workoutPlanItems
     ) { payments, fidelizacoes, exercises, plans, items ->
         MgmtSlice(payments, fidelizacoes, exercises, plans, items)
     }
 
     private val engagementDataFlow = combine(
-        repository.observeStudioAnnouncements(currentUserId),
-        repository.observeAnnouncementReads(currentUserId),
-        repository.observeWorkoutFeedback(currentUserId),
-        repository.observeMakeupCredits(currentUserId)
+        _studioAnnouncements,
+        _announcementReads,
+        _workoutFeedback,
+        _makeupCredits
     ) { announcements, reads, feedback, makeupCredits ->
         EngagementSlice(announcements, reads, feedback, makeupCredits)
     }
 
     private val extraDataFlow = combine(
-        repository.observePhysicalAssessments(currentUserId),
+        _physicalAssessments,
         combine(
-            repository.observeTemplates(currentUserId),
+            _messageTemplates,
             repository.observeSettings(currentUserId)
         ) { templates, settings -> templates to settings },
-        repository.observeWorkoutLoadLogs(currentUserId),
+        _workoutLoadLogs,
         repository.observeWaitlistEntries(currentUserId),
         engagementDataFlow
     ) { assessments, (templates, settings), loadLogs, waitlist, engagement ->
@@ -297,9 +487,11 @@ class NewShapeViewModel(
         _activeStudentId,
         _selectedWeekKey,
         _waitingWhatsApp,
-        _undoSnapshot
-    ) { role, studentId, weekKey, waitingWa, undo ->
-        ControlSlice(role, studentId, weekKey, waitingWa, undo)
+        combine(_undoSnapshot, _includeFullHistory, _paymentsLoaded) { undo, fullHist, payLoaded ->
+            Triple(undo, fullHist, payLoaded)
+        }
+    ) { role, studentId, weekKey, waitingWa, (undo, fullHist, payLoaded) ->
+        ControlSlice(role, studentId, weekKey, waitingWa, undo, fullHist, payLoaded)
     }
 
     val streamState: StateFlow<StudioStreamState> = combine(
@@ -341,7 +533,9 @@ class NewShapeViewModel(
             settings = extra.settings,
             waitingWhatsAppReturn = ctrl.waitingWhatsAppReturn,
             undoSnapshot = ctrl.undoSnapshot,
-            statusBannerMessage = banner
+            statusBannerMessage = banner,
+            includeFullHistory = ctrl.includeFullHistory,
+            paymentsLoaded = ctrl.paymentsLoaded
         )
         StudioStreamState.Ready(uiState) as StudioStreamState
     }
@@ -440,6 +634,11 @@ class NewShapeViewModel(
                     if (_activeStudentId.value == client.id) {
                         _activeStudentId.value = null
                     }
+                    if (paymentsFetched) ensurePaymentsLoaded(force = true)
+                    if (trainingFetched) ensureTrainingLoaded(force = true)
+                    if (assessmentsFetched) ensureAssessmentsLoaded(force = true)
+                    if (announcementsFetched) ensureAnnouncementsLoaded(force = true)
+                    if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                     _statusBanner.value = "Conta de ${client.name} eliminada permanentemente."
                     onDone(true)
                 }
@@ -640,7 +839,10 @@ class NewShapeViewModel(
         val session = data?.sessions?.find { it.id == sessionId }
         viewModelScope.launch {
             repository.deleteSession(sessionId, bookings, session)
-                .onSuccess { _statusBanner.value = "Treino apagado." }
+                .onSuccess {
+                    if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
+                    _statusBanner.value = "Treino apagado."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -787,6 +989,9 @@ class NewShapeViewModel(
             val snapshots = card.items.map { it.booking }
             repository.confirmClientBookings(snapshots, sessionMap)
                 .onSuccess {
+                    if (makeupCreditsFetched && snapshots.any { it.status == BookingStatus.CANCELLED.name }) {
+                        ensureMakeupCreditsLoaded(force = true)
+                    }
                     _waitingWhatsApp.value = true
                     _undoSnapshot.value = UndoConfirmationSnapshot(card.client.name, snapshots)
                     undoTimerJob?.cancel()
@@ -805,6 +1010,9 @@ class NewShapeViewModel(
             val snapshots = card.items.map { it.booking }
             repository.confirmClientBookings(snapshots, sessionMap)
                 .onSuccess {
+                    if (makeupCreditsFetched && snapshots.any { it.status == BookingStatus.CANCELLED.name }) {
+                        ensureMakeupCreditsLoaded(force = true)
+                    }
                     _statusBanner.value = "Confirmado para ${card.client.name} ✓ (sem envio de mensagem)"
                     _undoSnapshot.value = UndoConfirmationSnapshot(card.client.name, snapshots)
                     undoTimerJob?.cancel()
@@ -819,18 +1027,20 @@ class NewShapeViewModel(
 
     fun undoLastConfirmation() {
         val snapshot = _undoSnapshot.value ?: return
+        val sessionMap = currentData?.sessions?.associateBy { it.id }.orEmpty()
         undoTimerJob?.cancel()
         _undoSnapshot.value = null
         viewModelScope.launch {
-            repository.restoreBookings(snapshot.bookings)
+            repository.restoreBookings(snapshot.bookings, sessionMap)
                 .onSuccess { _statusBanner.value = "${snapshot.clientName} voltou para a fila." }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
 
     fun rejectBooking(booking: BookingRecord) {
+        val session = currentData?.sessions?.find { it.id == booking.sessionId }
         viewModelScope.launch {
-            repository.removeBooking(booking.id, booking = booking, grantRemovedCredit = false)
+            repository.removeBooking(booking.id, booking = booking, session = session, grantRemovedCredit = false)
                 .onSuccess { _waitingWhatsApp.value = true }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
@@ -841,6 +1051,9 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.confirmClientBookings(listOf(booking), sessionMap)
                 .onSuccess {
+                    if (makeupCreditsFetched && booking.status == BookingStatus.CANCELLED.name) {
+                        ensureMakeupCreditsLoaded(force = true)
+                    }
                     _statusBanner.value = if (clientName.isNotBlank()) {
                         "$clientName aceite ✓ (envia a mensagem no final quando quiseres)"
                     } else {
@@ -857,6 +1070,9 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.confirmClientBookings(bookingsToAccept, sessionMap)
                 .onSuccess {
+                    if (makeupCreditsFetched && bookingsToAccept.any { it.status == BookingStatus.CANCELLED.name }) {
+                        ensureMakeupCreditsLoaded(force = true)
+                    }
                     _statusBanner.value = "${bookingsToAccept.size} marcação(ões) aceite(s) ✓"
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -864,8 +1080,9 @@ class NewShapeViewModel(
     }
 
     fun rejectBookingSilently(booking: BookingRecord, clientName: String = "") {
+        val session = currentData?.sessions?.find { it.id == booking.sessionId }
         viewModelScope.launch {
-            repository.removeBooking(booking.id, booking = booking, grantRemovedCredit = false)
+            repository.removeBooking(booking.id, booking = booking, session = session, grantRemovedCredit = false)
                 .onSuccess {
                     _statusBanner.value = if (clientName.isNotBlank()) {
                         "Pedido de $clientName recusado."
@@ -878,8 +1095,9 @@ class NewShapeViewModel(
     }
 
     fun moveBooking(booking: BookingRecord, newSessionId: String) {
+        val oldSession = currentData?.sessions?.find { it.id == booking.sessionId }
         viewModelScope.launch {
-            repository.moveBookingToSession(booking, newSessionId)
+            repository.moveBookingToSession(booking, newSessionId, oldSession)
                 .onSuccess { _waitingWhatsApp.value = true }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
@@ -890,8 +1108,9 @@ class NewShapeViewModel(
         newSession: TrainingSessionRecord,
         clientName: String = ""
     ) {
+        val oldSession = currentData?.sessions?.find { it.id == booking.sessionId }
         viewModelScope.launch {
-            repository.swapBookingToSession(booking, newSession)
+            repository.swapBookingToSession(booking, newSession, oldSession)
                 .onSuccess {
                     _statusBanner.value = if (clientName.isNotBlank()) {
                         "Horário de $clientName trocado para ${newSession.dateLabel} às ${newSession.timeLabel}."
@@ -923,6 +1142,7 @@ class NewShapeViewModel(
                 grantRemovedCredit = true
             )
                 .onSuccess {
+                    if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                     if (booking != null && !booking.makeup && booking.status == BookingStatus.CONFIRMED.name && booking.attendanceStatus != "ABSENT") {
                         _statusBanner.value = "Treino removido · Direito a compensação (30 dias) registado ✓"
                     }
@@ -939,7 +1159,10 @@ class NewShapeViewModel(
                 sourceLabel = label,
                 weekKey = currentData?.selectedWeekKey.orEmpty()
             )
-                .onSuccess { _statusBanner.value = "+1 compensação (30 dias) atribuída a $clientName ✓" }
+                .onSuccess {
+                    ensureMakeupCreditsLoaded(force = true)
+                    _statusBanner.value = "+1 compensação (30 dias) atribuída a $clientName ✓"
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -947,7 +1170,10 @@ class NewShapeViewModel(
     fun dismissMakeupCredit(creditId: String) {
         viewModelScope.launch {
             repository.dismissMakeupCredit(creditId, dismissed = true)
-                .onSuccess { _statusBanner.value = "Crédito de compensação anulado." }
+                .onSuccess {
+                    ensureMakeupCreditsLoaded(force = true)
+                    _statusBanner.value = "Crédito de compensação anulado."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1034,6 +1260,7 @@ class NewShapeViewModel(
                     sessionsById = sessionMap
                 )
                     .onSuccess {
+                        if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                         if (isCancel) {
                             val removedText = formatList(existingIds)
                             val summary = "Cancelou os treinos da semana $weekLabel ($removedText)."
@@ -1134,6 +1361,7 @@ class NewShapeViewModel(
                     sessionsById = sessionMap
                 )
                     .onSuccess {
+                        if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                         val summary = "$clientName desmarcou o treino de $cancelledDesc (semana $weekLabel)."
                         repository.createPtNotification(clientId, clientName, "CANCELLED", summary, weekKey)
                         val waMsg = "Olá! Sou $clientName (New Shape). Tive de desmarcar o meu treino de $cancelledDesc (semana $weekLabel). Já atualizei na app!"
@@ -1207,6 +1435,7 @@ class NewShapeViewModel(
                     sessionsById = sessionMap
                 )
                     .onSuccess {
+                        if (makeupCreditsFetched) ensureMakeupCreditsLoaded(force = true)
                         val summary = "$clientName trocou o treino na semana $weekLabel: saiu de $oldDesc para $newDesc."
                         repository.createPtNotification(clientId, clientName, "ALTERED", summary, weekKey)
                         val waMsg = "Olá! Sou $clientName (New Shape). Troquei o meu treino da semana $weekLabel:\n• Anterior: $oldDesc\n• Novo horário: $newDesc\nJá atualizei na app!"
@@ -1238,7 +1467,7 @@ class NewShapeViewModel(
             .joinToString(", ") { "${it.dateLabel} ${it.timeLabel.replace(":", "h")}" }
 
         viewModelScope.launch {
-            repository.upsertWeekResponse(weekKey, clientId, "UNAVAILABLE", existing)
+            repository.upsertWeekResponse(weekKey, clientId, "UNAVAILABLE", existing, sessionMap)
                 .onSuccess {
                     if (existing.isNotEmpty()) {
                         val summary = "Cancelou os treinos da semana $weekLabel ($removedText) e marcou 'Esta semana não posso'."
@@ -1341,6 +1570,7 @@ class NewShapeViewModel(
                 skipAutoFidelizacao = skipAutoFidelizacao
             )
                 .onSuccess {
+                    ensurePaymentsLoaded(force = true)
                     val extrasParts = buildList {
                         if (seguroEur > 0.0) add("Seguro €${String.format("%.2f", seguroEur)}")
                         if (joiaEur > 0.0) add("Jóia €${String.format("%.2f", joiaEur)}")
@@ -1362,6 +1592,7 @@ class NewShapeViewModel(
     fun deletePayment(paymentId: String) {
         viewModelScope.launch {
             repository.deletePayment(paymentId)
+                .onSuccess { ensurePaymentsLoaded(force = true) }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1371,6 +1602,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.splitPaymentIntoFidelizacao(payment, months)
                 .onSuccess {
+                    ensurePaymentsLoaded(force = true)
                     val perMonth = payment.amountEur / months
                     _statusBanner.value = "Pagamento dividido por $months meses (€${String.format("%.2f", perMonth)}/mês) e adicionado em Fidelizações!"
                 }
@@ -1406,7 +1638,10 @@ class NewShapeViewModel(
         if (name.isBlank()) return
         viewModelScope.launch {
             repository.addCustomExercise(name, muscleGroup, equipment, instructions)
-                .onSuccess { _statusBanner.value = "Exercício \"$name\" adicionado à biblioteca." }
+                .onSuccess {
+                    ensureTrainingLoaded(force = true)
+                    _statusBanner.value = "Exercício \"$name\" adicionado à biblioteca."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1414,6 +1649,7 @@ class NewShapeViewModel(
     fun deleteExercise(id: String) {
         viewModelScope.launch {
             repository.deleteExercise(id)
+                .onSuccess { ensureTrainingLoaded(force = true) }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1422,7 +1658,10 @@ class NewShapeViewModel(
         if (title.isBlank()) return
         viewModelScope.launch {
             repository.createWorkoutPlan(clientId, title, splitLabel)
-                .onSuccess { _statusBanner.value = "Plano de treino criado." }
+                .onSuccess {
+                    ensureTrainingLoaded(force = true)
+                    _statusBanner.value = "Plano de treino criado."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1437,6 +1676,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.createWorkoutPlansForClients(clientIds, title, splitLabel, availableFromDate)
                 .onSuccess { count ->
+                    ensureTrainingLoaded(force = true)
                     val schedSuffix = if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                         " (acesso a partir de ${formatIsoDatePt(availableFromDate)})"
                     } else ""
@@ -1460,6 +1700,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.assignWorkoutPlanToClients(sourcePlan, items, targetClientIds, availableFromDate)
                 .onSuccess { count ->
+                    ensureTrainingLoaded(force = true)
                     val schedSuffix = if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                         " · acesso em ${formatIsoDatePt(availableFromDate)}"
                     } else ""
@@ -1473,6 +1714,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.updateWorkoutPlanSchedule(planId, availableFromDate)
                 .onSuccess {
+                    ensureTrainingLoaded(force = true)
                     _statusBanner.value = if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                         "Acesso do aluno agendado para ${formatIsoDatePt(availableFromDate)}."
                     } else {
@@ -1487,6 +1729,7 @@ class NewShapeViewModel(
         val items = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
             repository.deleteWorkoutPlan(planId, items)
+                .onSuccess { ensureTrainingLoaded(force = true) }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1520,6 +1763,7 @@ class NewShapeViewModel(
                 groupWithPreviousItem = prevItem
             )
                 .onSuccess {
+                    ensureTrainingLoaded(force = true)
                     if (prevItem != null) {
                         _statusBanner.value = "Exercício agrupado sem descanso com \"${prevItem.exerciseName}\"!"
                     }
@@ -1532,6 +1776,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.linkExerciseWithPrevious(prevItem, currentItem)
                 .onSuccess {
+                    ensureTrainingLoaded(force = true)
                     _statusBanner.value = "Exercícios agrupados (sem descanso entre eles)!"
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1542,7 +1787,10 @@ class NewShapeViewModel(
         if (blockItems.isEmpty()) return
         viewModelScope.launch {
             repository.ungroupSupersetBlock(blockItems)
-                .onSuccess { _statusBanner.value = "Grupo de exercícios separado." }
+                .onSuccess {
+                    ensureTrainingLoaded(force = true)
+                    _statusBanner.value = "Grupo de exercícios separado."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1561,7 +1809,10 @@ class NewShapeViewModel(
                 exerciseId = item?.exerciseId.orEmpty(),
                 exerciseName = item?.exerciseName.orEmpty()
             )
-                .onSuccess { _statusBanner.value = "Carga guardada ($loadKg)." }
+                .onSuccess {
+                    ensureTrainingLoaded(force = true)
+                    _statusBanner.value = "Carga guardada ($loadKg)."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1570,6 +1821,7 @@ class NewShapeViewModel(
         val allItems = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
             repository.removeExerciseFromPlan(itemId, allItems)
+                .onSuccess { ensureTrainingLoaded(force = true) }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1646,6 +1898,7 @@ class NewShapeViewModel(
                 notes = notes
             )
                 .onSuccess {
+                    ensureAssessmentsLoaded(force = true)
                     if (notifyPt) {
                         val parts = mutableListOf(String.format(java.util.Locale.US, "%.1f kg", weightKg))
                         if (bodyFatPct > 0.0) parts += String.format(java.util.Locale.US, "%.1f%% MG", bodyFatPct)
@@ -1671,7 +1924,10 @@ class NewShapeViewModel(
     fun deletePhysicalAssessment(assessmentId: String) {
         viewModelScope.launch {
             repository.deletePhysicalAssessment(assessmentId)
-                .onSuccess { _statusBanner.value = "Avaliação removida." }
+                .onSuccess {
+                    ensureAssessmentsLoaded(force = true)
+                    _statusBanner.value = "Avaliação removida."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1680,7 +1936,10 @@ class NewShapeViewModel(
     fun saveTemplate(template: MessageTemplateRecord) {
         viewModelScope.launch {
             repository.saveTemplate(template)
-                .onSuccess { _statusBanner.value = "Mensagem \"${template.title}\" guardada." }
+                .onSuccess {
+                    ensureTemplatesLoaded(force = true)
+                    _statusBanner.value = "Mensagem \"${template.title}\" guardada."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1688,7 +1947,10 @@ class NewShapeViewModel(
     fun resetTemplate(template: MessageTemplateRecord) {
         viewModelScope.launch {
             repository.resetTemplate(template)
-                .onSuccess { _statusBanner.value = "Mensagem reposta ao original." }
+                .onSuccess {
+                    ensureTemplatesLoaded(force = true)
+                    _statusBanner.value = "Mensagem reposta ao original."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1732,7 +1994,10 @@ class NewShapeViewModel(
     fun createStudioAnnouncement(title: String, message: String, durationDays: Int) {
         viewModelScope.launch {
             repository.createStudioAnnouncement(title, message, durationDays)
-                .onSuccess { _statusBanner.value = "Aviso publicado por $durationDays dia(s)!" }
+                .onSuccess {
+                    ensureAnnouncementsLoaded(force = true)
+                    _statusBanner.value = "Aviso publicado por $durationDays dia(s)!"
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1740,7 +2005,10 @@ class NewShapeViewModel(
     fun closeStudioAnnouncement(announcementId: String) {
         viewModelScope.launch {
             repository.closeStudioAnnouncement(announcementId)
-                .onSuccess { _statusBanner.value = "Aviso encerrado." }
+                .onSuccess {
+                    ensureAnnouncementsLoaded(force = true)
+                    _statusBanner.value = "Aviso encerrado."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1748,7 +2016,10 @@ class NewShapeViewModel(
     fun deleteStudioAnnouncement(announcementId: String) {
         viewModelScope.launch {
             repository.deleteStudioAnnouncement(announcementId)
-                .onSuccess { _statusBanner.value = "Aviso removido." }
+                .onSuccess {
+                    ensureAnnouncementsLoaded(force = true)
+                    _statusBanner.value = "Aviso removido."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1756,7 +2027,10 @@ class NewShapeViewModel(
     fun markAnnouncementRead(announcementId: String, client: ClientRecord) {
         viewModelScope.launch {
             repository.markAnnouncementRead(announcementId, client.id, client.name)
-                .onSuccess { _statusBanner.value = "Aviso marcado como lido!" }
+                .onSuccess {
+                    ensureAnnouncementsLoaded(force = true)
+                    _statusBanner.value = "Aviso marcado como lido!"
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1780,7 +2054,10 @@ class NewShapeViewModel(
                 feeling = feeling,
                 note = note
             )
-                .onSuccess { _statusBanner.value = "Feedback enviado ao PT! Bom descanso." }
+                .onSuccess {
+                    ensureTrainingLoaded(force = true)
+                    _statusBanner.value = "Feedback enviado ao PT! Bom descanso."
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1788,6 +2065,7 @@ class NewShapeViewModel(
     fun deleteWorkoutFeedback(feedbackId: String) {
         viewModelScope.launch {
             repository.deleteWorkoutFeedback(feedbackId)
+                .onSuccess { ensureTrainingLoaded(force = true) }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1830,6 +2108,13 @@ class NewShapeViewModel(
     }
 }
 
+private data class ScheduleSlice(
+    val weeks: List<TrainingWeekRecord>,
+    val sessions: List<TrainingSessionRecord>,
+    val bookings: List<BookingRecord>,
+    val weekResponses: List<WeekResponseRecord>
+)
+
 private data class BaseSlice(
     val clients: List<ClientRecord>,
     val weeks: List<TrainingWeekRecord>,
@@ -1870,7 +2155,9 @@ private data class ControlSlice(
     val activeStudentId: String?,
     val selectedWeekKey: String,
     val waitingWhatsAppReturn: Boolean,
-    val undoSnapshot: UndoConfirmationSnapshot?
+    val undoSnapshot: UndoConfirmationSnapshot?,
+    val includeFullHistory: Boolean,
+    val paymentsLoaded: Boolean
 )
 
 private data class PtAdminSlice(
