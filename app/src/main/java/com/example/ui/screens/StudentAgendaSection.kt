@@ -35,11 +35,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.SeedCatalog
 import com.example.data.model.*
+import com.example.notifications.CalendarExportHelper
 import com.example.notifications.WorkoutNotificationHelper
 import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import java.util.Calendar
 
 private val STUDENT_DAY_SHORT_PT = mapOf(
@@ -238,7 +240,13 @@ internal fun StudentAgendaSection(
     }
 
     val cutoffMs = state.settings.effectiveCutoffMinutes() * 60_000L
-    val nowMs = System.currentTimeMillis()
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
     val hasConfirmedInWeek = existingBookings.any { it.status == BookingStatus.CONFIRMED.name }
     val canEditExisting = existingBookings.isEmpty() || !hasConfirmedInWeek || state.settings.clientsCanEdit
     val weeklyLimit = student.weeklySessionLimit.coerceAtLeast(0)
@@ -282,6 +290,14 @@ internal fun StudentAgendaSection(
     var showPastConfirmed by remember { mutableStateOf(false) }
     var cancelTarget by remember { mutableStateOf<Pair<BookingRecord, TrainingSessionRecord>?>(null) }
     var swapTarget by remember { mutableStateOf<Pair<BookingRecord, TrainingSessionRecord>?>(null) }
+
+    val nextWorkoutItem = remember(upcomingConfirmed, myPendingAll) {
+        when {
+            upcomingConfirmed.isNotEmpty() -> Triple(upcomingConfirmed.first().first, upcomingConfirmed.first().second, true)
+            myPendingAll.isNotEmpty() -> Triple(myPendingAll.first().first, myPendingAll.first().second, false)
+            else -> null
+        }
+    }
 
     val totalManageableCount = upcomingConfirmed.size + myPendingAll.size
 
@@ -339,6 +355,142 @@ internal fun StudentAgendaSection(
                 bookings = state.bookings,
                 sessions = visibleSessions
             )
+        }
+
+        if (nextWorkoutItem != null) {
+            val (nextBooking, nextSession, isNextConfirmed) = nextWorkoutItem
+            val nextWeek = weekMap[nextBooking.weekKey]
+            val headline = CalendarExportHelper.formatNextWorkoutHeadline(nextSession, nowMs)
+            val endTime = studentComputeEndTime(nextSession.timeLabel, nextSession.durationMinutes)
+            val workoutType = nextWeek?.workoutTypeForDay(nextSession.dayOfWeek).orEmpty()
+
+            item(key = "student_next_workout_card") {
+                Surface(
+                    color = if (isNextConfirmed) ConfirmedGreenContainer.copy(alpha = 0.72f) else NewShapeGoldMuted.copy(alpha = 0.65f),
+                    shape = MaterialTheme.shapes.large,
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (isNextConfirmed) ConfirmedGreen.copy(alpha = 0.8f) else NewShapeGold.copy(alpha = 0.75f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("student_next_workout_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Schedule,
+                                    contentDescription = "Próximo treino",
+                                    tint = NewShapeGoldBright,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "PRÓXIMO TREINO",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = NewShapeGoldBright
+                                )
+                            }
+                            StatusPill(
+                                text = if (isNextConfirmed) "Confirmado ✓" else "Por confirmar",
+                                textColor = if (isNextConfirmed) ConfirmedGreen else PendingAmber,
+                                containerColor = if (isNextConfirmed) ConfirmedGreenContainer else PendingAmberContainer
+                            )
+                        }
+
+                        Text(
+                            text = headline.fullLine,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimaryDark
+                        )
+
+                        Text(
+                            text = buildString {
+                                append(nextSession.dateLabel)
+                                append(" · ${nextSession.timeLabel.replace(":", "h")}")
+                                if (endTime.isNotBlank()) append(" – ${endTime.replace(":", "h")}")
+                                append(" · ${nextSession.durationMinutes} min")
+                                if (workoutType.isNotBlank()) append(" · $workoutType")
+                                if (nextSession.note.isNotBlank()) append(" · ${nextSession.note}")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondaryDark
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isNextConfirmed) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val ok = CalendarExportHelper.addWorkoutToCalendar(
+                                            context = context,
+                                            session = nextSession,
+                                            week = nextWeek,
+                                            clientName = student.name
+                                        )
+                                        if (!ok) {
+                                            Toast.makeText(
+                                                context,
+                                                "Não foi possível abrir o calendário.",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("student_next_workout_calendar_btn"),
+                                    border = BorderStroke(1.dp, ConfirmedGreen.copy(alpha = 0.75f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = ConfirmedGreenContainer,
+                                        contentColor = ConfirmedGreen
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Event,
+                                        contentDescription = "Adicionar ao calendário",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Calendário", fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                            if (subTab != 1) {
+                                OutlinedButton(
+                                    onClick = { subTab = 1 },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("student_next_workout_view_bookings_btn"),
+                                    border = BorderStroke(1.dp, HairlineBorder),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = CharcoalSurface,
+                                        contentColor = TextPrimaryDark
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Text("Ver marcações", fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Sub-tab Switcher: Horários | Marcações
@@ -1410,6 +1562,47 @@ internal fun StudentAgendaSection(
                             Spacer(Modifier.height(10.dp))
                             HorizontalDivider(color = ConfirmedGreen.copy(alpha = 0.25f))
                             Spacer(Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    val ok = CalendarExportHelper.addWorkoutToCalendar(
+                                        context = context,
+                                        session = session,
+                                        week = week,
+                                        clientName = student.name
+                                    )
+                                    if (!ok) {
+                                        Toast.makeText(
+                                            context,
+                                            "Não foi possível abrir o calendário.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("student_calendar_booking_${booking.id}"),
+                                border = BorderStroke(1.dp, ConfirmedGreen.copy(alpha = 0.7f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = ConfirmedGreenContainer.copy(alpha = 0.85f),
+                                    contentColor = ConfirmedGreen
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Event,
+                                    contentDescription = "Adicionar ao calendário",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Adicionar ao Calendário",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
                             if (lockReason == null) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1419,7 +1612,7 @@ internal fun StudentAgendaSection(
                                         onClick = { swapTarget = booking to session },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 44.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("student_swap_booking_${booking.id}"),
                                         border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.7f)),
                                         colors = ButtonDefaults.outlinedButtonColors(
@@ -1440,7 +1633,7 @@ internal fun StudentAgendaSection(
                                         onClick = { cancelTarget = booking to session },
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 44.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("student_cancel_booking_${booking.id}"),
                                         border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.7f)),
                                         colors = ButtonDefaults.outlinedButtonColors(

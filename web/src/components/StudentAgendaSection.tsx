@@ -4,6 +4,7 @@ import {
   Bell,
   Calendar,
   CalendarCheck2,
+  CalendarPlus,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -39,6 +40,10 @@ import {
   requestNotificationPermission,
   saveReminderPreferences,
 } from '../services/notificationService';
+import {
+  downloadWorkoutIcs,
+  formatNextWorkoutHeadline,
+} from '../services/calendarExport';
 import {
   BrandCard,
   EmptyState,
@@ -262,7 +267,12 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
       .sort((a, b) => a.session.startMillis - b.session.startMillis);
   }, [bookings, client.id, sessionMap, weekMap]);
 
-  const nowMs = Date.now();
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const upcomingConfirmed = useMemo(
     () =>
       myConfirmedItems.filter(
@@ -281,6 +291,28 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
         .reverse(),
     [myConfirmedItems, nowMs]
   );
+
+  const nextWorkoutItem = useMemo(() => {
+    if (upcomingConfirmed.length > 0) {
+      return { ...upcomingConfirmed[0], isConfirmed: true as const };
+    }
+    if (myPendingItems.length > 0) {
+      return { ...myPendingItems[0], isConfirmed: false as const };
+    }
+    return null;
+  }, [upcomingConfirmed, myPendingItems]);
+
+  const handleAddToCalendar = (
+    session: TrainingSessionRecord,
+    week?: TrainingWeekRecord
+  ) => {
+    const ok = downloadWorkoutIcs(session, week, client.name);
+    onBanner(
+      ok
+        ? 'Ficheiro .ics guardado! Abre-o para adicionar ao Calendário.'
+        : 'Não foi possível gerar o ficheiro de calendário.'
+    );
+  };
 
   // Selected draft sessions across the active week for quick pill summary
   const selectedWeekSummary = useMemo(() => {
@@ -516,6 +548,67 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Top Hero Card: Próximo treino (100% local, 0 extra reads) */}
+      {nextWorkoutItem && (() => {
+        const { session, week, isConfirmed } = nextWorkoutItem;
+        const headline = formatNextWorkoutHeadline(session, nowMs);
+        const endTime = computeEndTimeLabel(session.timeLabel, session.durationMinutes);
+        const workoutType = week ? getWeekDayWorkoutType(week, session.dayOfWeek) : '';
+        return (
+          <div
+            className={`rounded-2xl border p-4 shadow-sm ${
+              isConfirmed
+                ? 'border-[#22C55E]/70 bg-gradient-to-br from-[#143521]/85 via-[#18231C] to-[#1B1B1E]'
+                : 'border-[#EAB308]/60 bg-gradient-to-br from-[#3D3314]/75 via-[#242016] to-[#1B1B1E]'
+            }`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+                    <Clock className="h-3.5 w-3.5" />
+                    Próximo treino
+                  </span>
+                  <StatusPill tone={isConfirmed ? 'green' : 'amber'}>
+                    {isConfirmed ? 'Confirmado ✓' : 'Por confirmar'}
+                  </StatusPill>
+                  {workoutType && <StatusPill tone="gold">{workoutType}</StatusPill>}
+                </div>
+                <p className="mt-1.5 text-base sm:text-lg font-extrabold text-[#F4F4F5] leading-snug">
+                  {headline.fullLine}
+                </p>
+                <p className="mt-0.5 text-xs text-[#D4D4D8]">
+                  {session.dateLabel} · {session.timeLabel.replace(':', 'h')}
+                  {endTime ? ` – ${endTime.replace(':', 'h')}` : ''} · {session.durationMinutes} min
+                  {session.note ? ` · ${session.note}` : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isConfirmed && (
+                  <button
+                    type="button"
+                    onClick={() => handleAddToCalendar(session, week)}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#22C55E]/65 bg-[#143521] px-3 py-2 text-xs font-bold text-[#86EFAC] transition hover:bg-[#1B472C]"
+                  >
+                    <CalendarPlus className="h-4 w-4" />
+                    Calendário
+                  </button>
+                )}
+                {subTab !== 'marcacoes' && (
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('marcacoes')}
+                    className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#323238] bg-[#242429]/90 px-3 py-2 text-xs font-bold text-[#F4F4F5] transition hover:border-[#EAB308]"
+                  >
+                    Ver marcações
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Sub-tab Switcher: Horários (Marcar) vs Marcações (Confirmados) */}
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-1.5">
         <button
@@ -1548,7 +1641,15 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
                     {(() => {
                       const editState = getBookingEditState(booking, session);
                       return (
-                        <div className="mt-3 pt-3 border-t border-[#22C55E]/25 flex flex-wrap items-center justify-between gap-2">
+                        <div className="mt-3 pt-3 border-t border-[#22C55E]/25 space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => handleAddToCalendar(session, week)}
+                            className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#22C55E]/60 bg-[#143521]/90 px-3 py-2 text-xs font-bold text-[#86EFAC] transition hover:bg-[#1B472C]"
+                          >
+                            <CalendarPlus className="h-4 w-4" />
+                            Adicionar ao Calendário (.ics)
+                          </button>
                           {editState.canModify ? (
                             <div className="grid w-full grid-cols-2 gap-2">
                               <button
@@ -1569,7 +1670,7 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
                               </button>
                             </div>
                           ) : (
-                            <span className="text-[11px] text-[#F59E0B]">
+                            <span className="block text-[11px] text-[#F59E0B]">
                               {editState.lockReason}
                             </span>
                           )}
