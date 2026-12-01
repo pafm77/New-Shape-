@@ -175,7 +175,7 @@ internal fun StudentAgendaSection(
                 context = context,
                 clientId = student.id,
                 bookings = state.bookings,
-                sessions = state.sessions.filter { !it.ptPrivatePersonal },
+                sessions = state.sessions.filter { !it.isPtOnlyPersonalSession() },
                 leadMinutes = leadMinutes
             )
         } else {
@@ -185,7 +185,7 @@ internal fun StudentAgendaSection(
     }
 
     val visibleSessions = remember(state.sessions) {
-        state.sessions.filter { !it.ptPrivatePersonal }
+        state.sessions.filter { !it.isPtOnlyPersonalSession() }
     }
     val visibleSessionIds = remember(visibleSessions) {
         visibleSessions.map { it.id }.toSet()

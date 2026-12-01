@@ -1220,7 +1220,7 @@ class FirestoreStudioRepository(
             existingSessions
                 .filter { it.weekKey == targetWeek.weekKey }
                 .forEach { s ->
-                    val key = "${s.dayOfWeek}|${s.timeLabel}"
+                    val key = "${s.dayOfWeek}|${s.timeLabel}|${s.isPtOnlyPersonalSession()}"
                     if (!sessionInfoBySlotKey.containsKey(key)) {
                         sessionInfoBySlotKey[key] = s.id to s.startMillis
                     }
@@ -1237,10 +1237,12 @@ class FirestoreStudioRepository(
             var createdBookings = 0
 
             for (client in targetClients) {
+                val isPersonalClient = client.trainingType == "PERSONALIZADO"
                 val slots = SeedCatalog.normalizeFixedSlots(client.fixedSlots)
                 for (rawSlot in slots) {
                     val parsed = SeedCatalog.parseFixedSlot(rawSlot) ?: continue
-                    val existingEntry = sessionInfoBySlotKey[parsed.key]
+                    val slotLookupKey = "${parsed.key}|$isPersonalClient"
+                    val existingEntry = sessionInfoBySlotKey[slotLookupKey]
                     val sessionId: String
                     if (existingEntry != null) {
                         if (existingEntry.second > 0L && existingEntry.second <= now) continue
@@ -1254,8 +1256,8 @@ class FirestoreStudioRepository(
                             hour = parsed.hour,
                             minute = parsed.minute,
                             durationMinutes = 60,
-                            capacity = if (client.trainingType == "PERSONALIZADO") 1 else 6,
-                            note = "Horário Fixo"
+                            capacity = if (isPersonalClient) 1 else 6,
+                            note = if (isPersonalClient) "Horário Fixo · Personalizado" else "Horário Fixo"
                         )
                         if (s.startMillis > 0L && s.startMillis <= now) continue
                         val sessionRef = userDoc(uid).collection("sessions").document()
@@ -1270,13 +1272,14 @@ class FirestoreStudioRepository(
                                 "capacity" to s.capacity,
                                 "note" to s.note,
                                 "startMillis" to s.startMillis,
+                                "ptPrivatePersonal" to isPersonalClient,
                                 "bookedCount" to 0,
                                 "createdAt" to FieldValue.serverTimestamp(),
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         )
                         sessionId = sessionRef.id
-                        sessionInfoBySlotKey[parsed.key] = sessionId to s.startMillis
+                        sessionInfoBySlotKey[slotLookupKey] = sessionId to s.startMillis
                         createdSessions++
                     }
 
@@ -1517,6 +1520,7 @@ class FirestoreStudioRepository(
         ptPrivatePersonal: Boolean = false
     ): Result<Unit> = try {
         val uid = requireUserId()
+        val effectivePrivate = shouldBePtPrivatePersonal(ptPrivatePersonal, capacity, note)
         val batch = db.batch()
         selectedDays.sorted().forEach { day ->
             val s = SeedCatalog.createSession(uid, week.weekKey, week.startDateMillis, day, hour, minute, durationMinutes, capacity, note.trim().take(200))
@@ -1533,7 +1537,7 @@ class FirestoreStudioRepository(
                     "capacity" to s.capacity,
                     "note" to s.note,
                     "startMillis" to s.startMillis,
-                    "ptPrivatePersonal" to ptPrivatePersonal,
+                    "ptPrivatePersonal" to effectivePrivate,
                     "bookedCount" to 0,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1555,14 +1559,17 @@ class FirestoreStudioRepository(
             val uid = requireUserId()
             val docRef = userDoc(uid).collection("sessions").document(session.id)
             path = docRef.path
+            val safeCapacity = session.capacity.coerceIn(1, 100)
+            val safeNote = session.note.trim().take(200)
+            val effectivePrivate = shouldBePtPrivatePersonal(session.ptPrivatePersonal, safeCapacity, safeNote)
             docRef.update(
                 mapOf(
                     "timeLabel" to session.timeLabel.take(20),
                     "durationMinutes" to session.durationMinutes.coerceIn(10, 300),
-                    "capacity" to session.capacity.coerceIn(1, 100),
-                    "note" to session.note.trim().take(200),
+                    "capacity" to safeCapacity,
+                    "note" to safeNote,
                     "startMillis" to session.startMillis,
-                    "ptPrivatePersonal" to session.ptPrivatePersonal,
+                    "ptPrivatePersonal" to effectivePrivate,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -1614,7 +1621,7 @@ class FirestoreStudioRepository(
 
         val targetSessionByKey = mutableMapOf<String, TrainingSessionRecord>()
         existingTargetSessions.forEach { s ->
-            val key = "${s.dayOfWeek}|${s.timeLabel}|${s.ptPrivatePersonal}"
+            val key = "${s.dayOfWeek}|${s.timeLabel}|${s.isPtOnlyPersonalSession()}"
             targetSessionByKey.putIfAbsent(key, s)
         }
         val existingBookingKeys = existingTargetBookings
@@ -1628,11 +1635,12 @@ class FirestoreStudioRepository(
             val parts = prev.timeLabel.split(":")
             val h = parts.getOrNull(0)?.toIntOrNull() ?: 18
             val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
-            val slotKey = "${prev.dayOfWeek}|${prev.timeLabel}|${prev.ptPrivatePersonal}"
+            val isPrivate = prev.isPtOnlyPersonalSession()
+            val slotKey = "${prev.dayOfWeek}|${prev.timeLabel}|$isPrivate"
             var targetSession = targetSessionByKey[slotKey]
             val isNewSession = targetSession == null
 
-            val activePrevBookings = if (prev.ptPrivatePersonal) {
+            val activePrevBookings = if (isPrivate) {
                 prevBookings.filter { it.sessionId == prev.id && it.status != BookingStatus.CANCELLED.name }
             } else emptyList()
 
@@ -1664,19 +1672,19 @@ class FirestoreStudioRepository(
                         "capacity" to s.capacity,
                         "note" to s.note,
                         "startMillis" to s.startMillis,
-                        "ptPrivatePersonal" to prev.ptPrivatePersonal,
+                        "ptPrivatePersonal" to isPrivate,
                         "bookedCount" to newPrivateCount,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                targetSession = s.copy(id = ref.id, ptPrivatePersonal = prev.ptPrivatePersonal, bookedCount = newPrivateCount)
+                targetSession = s.copy(id = ref.id, ptPrivatePersonal = isPrivate, bookedCount = newPrivateCount)
                 createdSessions.add(targetSession)
                 targetSessionByKey[slotKey] = targetSession
                 writeCount++
             }
 
-            if (prev.ptPrivatePersonal) {
+            if (isPrivate) {
                 var addedForExisting = 0
                 activePrevBookings.forEach { prevB ->
                     val bkKey = "${targetSession.id}|${prevB.clientId}"
@@ -2140,6 +2148,14 @@ class FirestoreStudioRepository(
         }
 
         return try {
+            // Block students from ever booking PT-only personalized sessions
+            for (sid in selectedSessionIds) {
+                val targetSession = sessionsById[sid]
+                if (targetSession != null && targetSession.isPtOnlyPersonalSession()) {
+                    return Result.failure(IllegalStateException("Este horário é exclusivo de treino personalizado (gerido pelo PT)."))
+                }
+            }
+
             // Enforce at most 1 training per day across selected sessions
             if (visibleSessionDayById.isNotEmpty()) {
                 val seenDays = mutableSetOf<Int>()

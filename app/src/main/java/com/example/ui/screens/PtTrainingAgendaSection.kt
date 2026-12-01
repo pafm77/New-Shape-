@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.SeedCatalog
 import com.example.data.model.BookingStatus
 import com.example.data.model.TrainingSessionRecord
+import com.example.data.model.isPtOnlyPersonalSession
 import com.example.data.model.workoutTypeForDay
 import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
@@ -133,7 +134,7 @@ fun PtTrainingAgendaSection(
             val ses = sessionMap[b.sessionId] ?: return@forEach
             if (ses.startMillis <= 0L) return@forEach
             val client = clientMap[b.clientId]
-            val isPersonal = ses.ptPrivatePersonal || client?.trainingType == "PERSONALIZADO"
+            val isPersonal = ses.isPtOnlyPersonalSession() || client?.trainingType == "PERSONALIZADO"
             if (!isPersonal) return@forEach
             sCal.timeInMillis = ses.startMillis
             if (sCal.get(Calendar.YEAR) != targetYear || sCal.get(Calendar.MONTH) != targetMonth) return@forEach
@@ -569,7 +570,7 @@ fun PtTrainingAgendaSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    if (session.ptPrivatePersonal) {
+                                    if (session.isPtOnlyPersonalSession()) {
                                         StatusPill(
                                             text = "Oculto",
                                             textColor = NewShapeGoldBright,
@@ -613,7 +614,7 @@ fun PtTrainingAgendaSection(
                                     Text("Todos ✓", color = ConfirmedGreen, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            if (session.ptPrivatePersonal) {
+                            if (session.isPtOnlyPersonalSession()) {
                                 IconButton(
                                     onClick = { viewModel.deleteSession(session.id) },
                                     modifier = Modifier.testTag("agenda_delete_private_${session.id}")

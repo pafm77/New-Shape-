@@ -24,6 +24,7 @@ import {
   WeekResponseRecord,
   getSessionConfirmedCount,
   getWeekDayWorkoutType,
+  isPtOnlyPersonalSession,
 } from '../types/studio';
 import {
   DAYS_PT,
@@ -176,7 +177,7 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
   const weekSessions = useMemo(() => {
     if (!activeWeek) return [];
     return sessions
-      .filter((s) => s.weekKey === activeWeek.weekKey && !s.ptPrivatePersonal)
+      .filter((s) => s.weekKey === activeWeek.weekKey && !isPtOnlyPersonalSession(s))
       .sort((a, b) => a.startMillis - b.startMillis || a.timeLabel.localeCompare(b.timeLabel));
   }, [sessions, activeWeek]);
 
@@ -212,7 +213,7 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
 
   // All confirmed & pending bookings across ALL weeks for the "Marcações" sub-tab
   const sessionMap = useMemo(
-    () => new Map(sessions.filter((s) => !s.ptPrivatePersonal).map((s) => [s.id, s])),
+    () => new Map(sessions.filter((s) => !isPtOnlyPersonalSession(s)).map((s) => [s.id, s])),
     [sessions]
   );
   const visibleSessionDayById = useMemo(() => {
@@ -516,7 +517,7 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
     const now = Date.now();
     return sessions
       .filter((s) => {
-        if (s.ptPrivatePersonal) return false;
+        if (isPtOnlyPersonalSession(s)) return false;
         if (s.weekKey !== weekKey) return false;
         if (s.id === swapTarget.session.id) return false;
         if (activeWeekBookedIds.has(s.id)) return false;

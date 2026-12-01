@@ -20,6 +20,7 @@ import {
   TrainingSessionRecord,
   TrainingWeekRecord,
   getWeekDayWorkoutType,
+  isPtOnlyPersonalSession,
 } from '../types/studio';
 import {
   DAYS_PT,
@@ -119,7 +120,7 @@ export const PtTrainingAgendaView: React.FC<PtTrainingAgendaViewProps> = ({
       const ses = sessionMap.get(b.sessionId);
       if (!ses || ses.startMillis <= 0) return;
       const client = clientMap.get(b.clientId);
-      const isPersonal = Boolean(ses.ptPrivatePersonal) || client?.trainingType === 'PERSONALIZADO';
+      const isPersonal = isPtOnlyPersonalSession(ses) || client?.trainingType === 'PERSONALIZADO';
       if (!isPersonal) return;
 
       const dt = new Date(ses.startMillis);
@@ -487,7 +488,7 @@ export const PtTrainingAgendaView: React.FC<PtTrainingAgendaViewProps> = ({
                     </div>
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {session.ptPrivatePersonal && (
+                        {isPtOnlyPersonalSession(session) && (
                           <StatusPill tone="gold">Personalizado · Oculto</StatusPill>
                         )}
                         <StatusPill
@@ -523,7 +524,7 @@ export const PtTrainingAgendaView: React.FC<PtTrainingAgendaViewProps> = ({
                         Todos vieram
                       </button>
                     )}
-                    {session.ptPrivatePersonal && (
+                    {isPtOnlyPersonalSession(session) && (
                       <button
                         type="button"
                         aria-label="Apagar treino personalizado oculto"

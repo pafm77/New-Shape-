@@ -41,6 +41,17 @@ service cloud.firestore {
       return isOwner(userId) || isStudioMember(userId);
     }
 
+    function isPtOnlySessionData(data) {
+      return data.get('ptPrivatePersonal', false) == true ||
+             data.capacity <= 1 ||
+             data.get('note', '').lower().matches('(?s).*(personalizado|personal training|só pt|so pt).*');
+    }
+
+    function isSessionBlockedForStudents(userId, sessionId) {
+      let sesPath = /databases/$(database)/documents/users/$(userId)/sessions/$(sessionId);
+      return exists(sesPath) && isPtOnlySessionData(get(sesPath).data);
+    }
+
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
     }
@@ -374,7 +385,7 @@ service cloud.firestore {
       }
 
       match /sessions/{sessionId} {
-        allow get: if canAccessStudio(userId) && isValidId(sessionId);
+        allow get: if isOwner(userId) || (canAccessStudio(userId) && isValidId(sessionId) && !isPtOnlySessionData(existing()));
         allow list: if canAccessStudio(userId);
         allow create: if isOwner(userId) && isValidId(sessionId) &&
                          incoming().userId == request.auth.uid &&
@@ -389,7 +400,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          (
                            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['timeLabel', 'durationMinutes', 'capacity', 'note', 'startMillis', 'ptPrivatePersonal', 'bookedCount', 'updatedAt'])) ||
-                           (isStudioMember(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'updatedAt']))
+                           (isStudioMember(userId) && !isPtOnlySessionData(existing()) && incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'updatedAt']))
                          );
         allow delete: if isOwner(userId) && isValidId(sessionId);
       }
@@ -401,6 +412,7 @@ service cloud.firestore {
                          incoming().userId == userId &&
                          (isOwner(userId) || incoming().status in ['PENDING', 'ALTERED']) &&
                          (isOwner(userId) || !('attendanceStatus' in incoming()) || incoming().attendanceStatus == '') &&
+                         (isOwner(userId) || !isSessionBlockedForStudents(userId, incoming().sessionId)) &&
                          incoming().keys().hasAll(['userId', 'sessionId', 'weekKey', 'clientId', 'status', 'requestedAtMillis', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['userId', 'sessionId', 'weekKey', 'clientId', 'status', 'attendanceStatus', 'makeup', 'requestedAtMillis', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) &&
@@ -409,6 +421,7 @@ service cloud.firestore {
                          isValidBooking(incoming()) &&
                          (isOwner(userId) || incoming().status in ['ALTERED', 'CANCELLED']) &&
                          (isOwner(userId) || !('attendanceStatus' in incoming().diff(existing()).affectedKeys())) &&
+                         (isOwner(userId) || incoming().status == 'CANCELLED' || !isSessionBlockedForStudents(userId, incoming().sessionId)) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
@@ -646,6 +659,7 @@ service cloud.firestore {
         allow list: if canAccessStudio(userId);
         allow create: if canAccessStudio(userId) && isValidId(entryId) &&
                          incoming().userId == userId &&
+                         (isOwner(userId) || !isSessionBlockedForStudents(userId, incoming().sessionId)) &&
                          incoming().keys().hasAll(['userId', 'sessionId', 'weekKey', 'clientId', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
                          incoming().keys().hasOnly(['userId', 'sessionId', 'weekKey', 'clientId', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) &&

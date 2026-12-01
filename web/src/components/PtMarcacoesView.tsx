@@ -23,6 +23,7 @@ import {
   TrainingSessionRecord,
   TrainingWeekRecord,
   WaitlistEntryRecord,
+  isPtOnlyPersonalSession,
 } from '../types/studio';
 import {
   buildMessageFromTemplate,
@@ -174,7 +175,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
       const dt = new Date(ses.startMillis);
       if (dt.getFullYear() !== y || dt.getMonth() !== m) return;
       const c = clientMap.get(b.clientId);
-      if (ses.ptPrivatePersonal || c?.trainingType === 'PERSONALIZADO') {
+      if (isPtOnlyPersonalSession(ses) || c?.trainingType === 'PERSONALIZADO') {
         given += 1;
       }
     });
@@ -221,7 +222,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
       .filter((b) => b.status === 'CONFIRMED')
       .forEach((b) => {
         const ses = sessionMap.get(b.sessionId);
-        if (!ses || ses.ptPrivatePersonal) return;
+        if (!ses || isPtOnlyPersonalSession(ses)) return;
         const arr = byClient.get(b.clientId) || [];
         if (!arr.some((x) => x.id === ses.id)) arr.push(ses);
         byClient.set(b.clientId, arr);
@@ -601,7 +602,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                             ? 'Sem pedidos'
                             : `${sessionBookings.length} pessoa(s) neste horário`}
                         </span>
-                        {session.ptPrivatePersonal && (
+                        {isPtOnlyPersonalSession(session) && (
                           <StatusPill tone="gold">Personalizado · Oculto</StatusPill>
                         )}
                         {pendingBookings.length > 0 && (
@@ -651,7 +652,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                       </div>
                     )}
 
-                    {session.ptPrivatePersonal && (
+                    {isPtOnlyPersonalSession(session) && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EAB308]/40 bg-[#3D3314]/35 px-3 py-2">
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FACC15]">
                           <EyeOff className="h-3.5 w-3.5" />

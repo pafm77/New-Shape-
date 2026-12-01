@@ -1,4 +1,4 @@
-import { BookingRecord, TrainingSessionRecord } from '../types/studio';
+import { BookingRecord, TrainingSessionRecord, isPtOnlyPersonalSession } from '../types/studio';
 
 const LS_REMINDER_ENABLED = 'newshape_reminder_enabled';
 const LS_REMINDER_LEAD_MIN = 'newshape_reminder_lead_minutes';
@@ -169,7 +169,7 @@ export function scheduleConfirmedWorkoutReminders(
     .filter((b) => b.clientId === clientId && b.status === 'CONFIRMED')
     .forEach((booking) => {
       const session = sessionMap.get(booking.sessionId);
-      if (!session || session.startMillis <= now) return;
+      if (!session || isPtOnlyPersonalSession(session) || session.startMillis <= now) return;
 
       const triggerAt = session.startMillis - leadMs;
       const delay = triggerAt - now;

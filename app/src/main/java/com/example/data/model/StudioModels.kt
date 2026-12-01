@@ -86,6 +86,29 @@ data class TrainingSessionRecord(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+fun TrainingSessionRecord.isPtOnlyPersonalSession(): Boolean {
+    if (ptPrivatePersonal) return true
+    if (capacity <= 1) return true
+    val normalizedNote = note.trim().lowercase()
+    return normalizedNote.contains("personalizado") ||
+        normalizedNote.contains("personal training") ||
+        normalizedNote.contains("só pt") ||
+        normalizedNote.contains("so pt")
+}
+
+fun shouldBePtPrivatePersonal(
+    ptPrivatePersonal: Boolean,
+    capacity: Int,
+    note: String
+): Boolean {
+    if (ptPrivatePersonal || capacity <= 1) return true
+    val normalizedNote = note.trim().lowercase()
+    return normalizedNote.contains("personalizado") ||
+        normalizedNote.contains("personal training") ||
+        normalizedNote.contains("só pt") ||
+        normalizedNote.contains("so pt")
+}
+
 fun TrainingSessionRecord.effectiveConfirmedCount(bookings: List<BookingRecord>): Int {
     val localConfirmed = bookings.count { it.sessionId == id && it.status == BookingStatus.CONFIRMED.name }
     val stored = bookedCount

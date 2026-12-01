@@ -326,7 +326,7 @@ private fun StudentSettingsDialog(
     val scope = rememberCoroutineScope()
     val firstName = student.name.trim().split(" ").firstOrNull().orEmpty().ifBlank { student.name }
     val studioDefaultLead = state.settings.effectiveReminderLeadMinutes()
-    val visibleSessions = remember(state.sessions) { state.sessions.filter { !it.ptPrivatePersonal } }
+    val visibleSessions = remember(state.sessions) { state.sessions.filter { !it.isPtOnlyPersonalSession() } }
 
     var hasNotifPermission by remember { mutableStateOf(WorkoutNotificationHelper.hasNotificationPermission(context)) }
     var remindersEnabled by remember { mutableStateOf(WorkoutNotificationHelper.isStudentRemindersEnabled(context)) }
@@ -1888,11 +1888,16 @@ private fun StudentAssessmentScreen(
                     text = "Exportar Relatório PDF de Evolução",
                     icon = Icons.Default.PictureAsPdf,
                     onClick = {
+                        val visibleSessionIds = state.sessions
+                            .asSequence()
+                            .filter { !it.isPtOnlyPersonalSession() }
+                            .map { it.id }
+                            .toSet()
                         val ok = ReportExporter.shareStudentEvolutionPdf(
                             context = context,
                             client = student,
                             assessments = state.physicalAssessments,
-                            bookings = state.bookings,
+                            bookings = state.bookings.filter { it.sessionId in visibleSessionIds },
                             workoutPlans = state.workoutPlans,
                             workoutPlanItems = state.workoutPlanItems,
                             workoutLoadLogs = state.workoutLoadLogs
@@ -1908,17 +1913,23 @@ private fun StudentAssessmentScreen(
             }
         }
         item {
+            val visibleSessions = remember(state.sessions) {
+                state.sessions.filter { !it.isPtOnlyPersonalSession() }
+            }
             StudentConsistencyCard(
                 clientId = student.id,
                 bookings = state.bookings,
-                sessions = state.sessions
+                sessions = visibleSessions
             )
         }
         item {
+            val visibleSessions = remember(state.sessions) {
+                state.sessions.filter { !it.isPtOnlyPersonalSession() }
+            }
             StudentAchievementsCard(
                 client = student,
                 bookings = state.bookings,
-                sessions = state.sessions,
+                sessions = visibleSessions,
                 workoutLoadLogs = state.workoutLoadLogs,
                 assessments = state.physicalAssessments,
                 feedbackItems = state.workoutFeedback

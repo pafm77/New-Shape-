@@ -24,6 +24,7 @@ import {
   StudioSettingsRecord,
   TrainingSessionRecord,
   TrainingWeekRecord,
+  isPtOnlyPersonalSession,
 } from '../types/studio';
 import {
   buildMessageFromTemplate,
@@ -216,7 +217,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
   const confirmedPublicCountInWeek = useMemo(
     () =>
       studentWeekBookings.filter(
-        (x) => x.booking.status === 'CONFIRMED' && !x.session.ptPrivatePersonal
+        (x) => x.booking.status === 'CONFIRMED' && !isPtOnlyPersonalSession(x.session)
       ).length,
     [studentWeekBookings]
   );
@@ -236,7 +237,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
       const dt = new Date(ses.startMillis);
       if (dt.getFullYear() !== y || dt.getMonth() !== m) return;
       const c = clientMap.get(b.clientId);
-      const isPersonal = Boolean(ses.ptPrivatePersonal) || c?.trainingType === 'PERSONALIZADO';
+      const isPersonal = isPtOnlyPersonalSession(ses) || c?.trainingType === 'PERSONALIZADO';
       if (!isPersonal) return;
       if (b.attendanceStatus === 'PRESENT') {
         studioGiven += 1;
@@ -373,7 +374,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
     try {
       await repo.addManualBooking(uid, session.id, session.weekKey, effectiveClient.id);
       onBanner(`Treino marcado para ${effectiveClient.name} (${session.dateLabel} · ${session.timeLabel}) ✓`);
-      if (shouldPromptMessage(effectiveClient) && !session.ptPrivatePersonal) {
+      if (shouldPromptMessage(effectiveClient) && !isPtOnlyPersonalSession(session)) {
         const targetWeek = weekMap.get(session.weekKey) || activeWeek;
         const singleMsg = buildConfirmMessage(effectiveClient, [session], targetWeek);
 
@@ -383,7 +384,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
               (x) =>
                 x.booking.status === 'CONFIRMED' &&
                 x.session.id !== session.id &&
-                !x.session.ptPrivatePersonal
+                !isPtOnlyPersonalSession(x.session)
             )
             .map((x) => x.session),
           session,
@@ -414,7 +415,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
     try {
       await repo.confirmClientBookings(uid, [booking], sessionMap);
       onBanner(`Horário de ${effectiveClient.name} confirmado ✓`);
-      if (shouldPromptMessage(effectiveClient) && !session.ptPrivatePersonal) {
+      if (shouldPromptMessage(effectiveClient) && !isPtOnlyPersonalSession(session)) {
         const targetWeek = weekMap.get(session.weekKey) || activeWeek;
         const msg = buildConfirmMessage(effectiveClient, [session], targetWeek);
         setMessageModal({
@@ -442,7 +443,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
       onBanner(
         `Horário de ${effectiveClient.name} trocado para ${newSession.dateLabel} às ${newSession.timeLabel} ✓`
       );
-      if (shouldPromptMessage(effectiveClient) && !newSession.ptPrivatePersonal && !oldSession.ptPrivatePersonal) {
+      if (shouldPromptMessage(effectiveClient) && !isPtOnlyPersonalSession(newSession) && !isPtOnlyPersonalSession(oldSession)) {
         const targetWeek = weekMap.get(newSession.weekKey) || activeWeek;
         const updatedWeekConfirmed = bookings
           .filter(
@@ -755,7 +756,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                   onClick={() => {
                     const confirmedSessions = studentWeekBookings
                       .filter(
-                        (x) => x.booking.status === 'CONFIRMED' && !x.session.ptPrivatePersonal
+                        (x) => x.booking.status === 'CONFIRMED' && !isPtOnlyPersonalSession(x.session)
                       )
                       .map((x) => x.session);
                     const msg = buildConfirmMessage(effectiveClient, confirmedSessions, activeWeek);
@@ -810,7 +811,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                             <span className="text-sm font-bold text-[#F4F4F5]">
                               {session.dateLabel}
                             </span>
-                            {session.ptPrivatePersonal && (
+                            {isPtOnlyPersonalSession(session) && (
                               <StatusPill tone="gold">Personalizado · Oculto</StatusPill>
                             )}
                             <StatusPill tone={isConfirmed ? 'green' : isPastSession ? 'neutral' : 'amber'}>
@@ -853,7 +854,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                             type="button"
                             disabled={busyKey === booking.id}
                             onClick={async () => {
-                              if (session.ptPrivatePersonal) {
+                              if (isPtOnlyPersonalSession(session)) {
                                 setBusyKey(booking.id);
                                 try {
                                   await repo.removeBooking(uid, booking.id, {
@@ -1052,7 +1053,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            {session.ptPrivatePersonal && (
+                            {isPtOnlyPersonalSession(session) && (
                               <StatusPill tone="gold">Personalizado · Oculto</StatusPill>
                             )}
                             <span className="inline-flex items-center gap-1 text-xs font-bold text-[#F4F4F5]">

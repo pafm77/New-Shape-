@@ -42,6 +42,8 @@ import {
   WaitlistEntryRecord,
   WeekResponseRecord,
   getWeekDayWorkoutType,
+  isPtOnlyPersonalSession,
+  shouldBePtPrivatePersonal,
 } from '../types/studio';
 import { DayWorkoutTypesModal } from './DayWorkoutTypesModal';
 import { BusinessSummaryCard } from './BusinessSummaryCard';
@@ -973,13 +975,13 @@ const SemanasView: React.FC<{
   );
 
   const privateSessionsCount = useMemo(
-    () => weekSessions.filter((s) => s.ptPrivatePersonal).length,
+    () => weekSessions.filter((s) => isPtOnlyPersonalSession(s)).length,
     [weekSessions]
   );
   const publicSessionsCount = weekSessions.length - privateSessionsCount;
   const filteredWeekSessions = useMemo(() => {
-    if (visibilityFilter === 'PUBLIC') return weekSessions.filter((s) => !s.ptPrivatePersonal);
-    if (visibilityFilter === 'PRIVATE') return weekSessions.filter((s) => Boolean(s.ptPrivatePersonal));
+    if (visibilityFilter === 'PUBLIC') return weekSessions.filter((s) => !isPtOnlyPersonalSession(s));
+    if (visibilityFilter === 'PRIVATE') return weekSessions.filter((s) => isPtOnlyPersonalSession(s));
     return weekSessions;
   }, [weekSessions, visibilityFilter]);
 
@@ -1463,6 +1465,7 @@ const SemanasView: React.FC<{
               nowDate.getFullYear() === sesDate.getFullYear() &&
               nowDate.getMonth() === sesDate.getMonth() &&
               nowDate.getDate() === sesDate.getDate();
+            const isPrivateSession = isPtOnlyPersonalSession(session);
             return (
               <div
                 key={session.id}
@@ -1470,7 +1473,7 @@ const SemanasView: React.FC<{
                 className={`flex cursor-pointer items-center justify-between gap-3 rounded-2xl border p-4 transition hover:border-[#EAB308]/60 ${
                   isToday
                     ? 'border-[#EAB308]/70 bg-[#3D3314]/35'
-                    : session.ptPrivatePersonal
+                    : isPrivateSession
                     ? 'border-[#EAB308]/45 bg-[#231F14]/70'
                     : 'border-[#323238] bg-[#1B1B1E]'
                 }`}
@@ -1480,7 +1483,7 @@ const SemanasView: React.FC<{
                     <p className="text-sm font-bold text-[#F4F4F5]">
                       {session.dateLabel} · {session.timeLabel.replace(':', 'h')}
                     </p>
-                    {session.ptPrivatePersonal && (
+                    {isPrivateSession && (
                       <StatusPill tone="gold">Personalizado · Só PT</StatusPill>
                     )}
                     {isToday && <StatusPill tone="gold">Hoje</StatusPill>}
@@ -1501,7 +1504,7 @@ const SemanasView: React.FC<{
                   </div>
                   <p className="text-xs text-[#A1A1AA]">
                     {session.durationMinutes} min{session.note ? ` · ${session.note}` : ''}
-                    {session.ptPrivatePersonal ? ' · Oculto dos alunos' : ''}
+                    {isPrivateSession ? ' · Oculto dos alunos' : ''}
                     {isToday && confirmedCount > 0 ? ' · Toca para marcar presenças' : ''}
                   </p>
                   {pendingCount > 0 && (
@@ -1815,7 +1818,11 @@ const NewSessionModal: React.FC<{
               min={1}
               max={50}
               value={capacity}
-              onChange={(e) => setCapacity(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setCapacity(next);
+                if (Number(next) === 1) setPtPrivatePersonal(true);
+              }}
             />
           </div>
         </div>
@@ -1848,7 +1855,13 @@ const NewSessionModal: React.FC<{
           </FieldLabel>
           <Input
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setNote(next);
+              if (shouldBePtPrivatePersonal(false, Number(capacity) || 6, next)) {
+                setPtPrivatePersonal(true);
+              }
+            }}
             placeholder={
               ptPrivatePersonal ? 'Ex: Treino Personalizado (Só PT)' : 'Ex: Treino ao ar livre'
             }
@@ -1861,18 +1874,22 @@ const NewSessionModal: React.FC<{
             disabled={days.length === 0}
             onClick={() => {
               const [hStr, mStr] = time.split(':');
+              const effectiveCap = Math.max(1, Number(capacity) || (ptPrivatePersonal ? 1 : 6));
+              const effectivePrivate = shouldBePtPrivatePersonal(ptPrivatePersonal, effectiveCap, note);
               onCreate(
                 days,
                 Number(hStr) || 18,
                 Number(mStr) || 0,
                 duration,
-                Math.max(1, Number(capacity) || (ptPrivatePersonal ? 1 : 6)),
+                effectiveCap,
                 note,
-                ptPrivatePersonal
+                effectivePrivate
               );
             }}
           >
-            {ptPrivatePersonal ? 'Criar horário (Só PT)' : 'Criar treino'}
+            {shouldBePtPrivatePersonal(ptPrivatePersonal, Math.max(1, Number(capacity) || (ptPrivatePersonal ? 1 : 6)), note)
+              ? 'Criar horário (Só PT)'
+              : 'Criar treino'}
           </GoldButton>
         </div>
       </div>
@@ -1889,7 +1906,7 @@ const EditSessionModal: React.FC<{
   const [duration, setDuration] = useState(String(session.durationMinutes));
   const [capacity, setCapacity] = useState(String(session.capacity));
   const [note, setNote] = useState(session.note);
-  const [ptPrivatePersonal, setPtPrivatePersonal] = useState(Boolean(session.ptPrivatePersonal));
+  const [ptPrivatePersonal, setPtPrivatePersonal] = useState(isPtOnlyPersonalSession(session));
 
   return (
     <Modal open title="Editar treino" subtitle={session.dateLabel} onClose={onClose}>
@@ -1904,7 +1921,11 @@ const EditSessionModal: React.FC<{
           <input
             type="checkbox"
             checked={ptPrivatePersonal}
-            onChange={(e) => setPtPrivatePersonal(e.target.checked)}
+            onChange={(e) => {
+              const next = e.target.checked;
+              setPtPrivatePersonal(next);
+              if (!next && capacity === '1') setCapacity('6');
+            }}
             className="mt-0.5 h-4 w-4 accent-[#EAB308]"
           />
           <div className="min-w-0 flex-1">
@@ -1913,7 +1934,7 @@ const EditSessionModal: React.FC<{
               Treino Personalizado · Só visível para o PT (oculto dos alunos)
             </p>
             <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
-              Quando ativo, este horário fica oculto no Portal do Aluno.
+              Treinos personalizados (ou com 1 vaga) ficam sempre ocultos no Portal do Aluno.
             </p>
           </div>
         </label>
@@ -1929,26 +1950,44 @@ const EditSessionModal: React.FC<{
           </div>
           <div>
             <FieldLabel>Vagas</FieldLabel>
-            <Input type="number" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+            <Input
+              type="number"
+              value={capacity}
+              onChange={(e) => {
+                const next = e.target.value;
+                setCapacity(next);
+                if (Number(next) === 1) setPtPrivatePersonal(true);
+              }}
+            />
           </div>
         </div>
         <div>
           <FieldLabel>Nota opcional</FieldLabel>
-          <Input value={note} onChange={(e) => setNote(e.target.value)} />
+          <Input
+            value={note}
+            onChange={(e) => {
+              const next = e.target.value;
+              setNote(next);
+              if (shouldBePtPrivatePersonal(false, Number(capacity) || session.capacity, next)) {
+                setPtPrivatePersonal(true);
+              }
+            }}
+          />
         </div>
         <div className="flex justify-end gap-2 pt-2">
           <SecondaryButton onClick={onClose}>Cancelar</SecondaryButton>
           <GoldButton
-            onClick={() =>
+            onClick={() => {
+              const safeCap = Math.max(1, Number(capacity) || session.capacity);
               onSave({
                 ...session,
                 timeLabel: timeLabel || session.timeLabel,
                 durationMinutes: Math.max(10, Number(duration) || session.durationMinutes),
-                capacity: Math.max(1, Number(capacity) || session.capacity),
+                capacity: safeCap,
                 note,
-                ptPrivatePersonal,
-              })
-            }
+                ptPrivatePersonal: shouldBePtPrivatePersonal(ptPrivatePersonal, safeCap, note),
+              });
+            }}
           >
             Guardar
           </GoldButton>
@@ -1989,7 +2028,7 @@ const SessionDetailModal: React.FC<{
     .filter((c) => c.active && !enrolledIds.has(c.id))
     .slice()
     .sort((a, b) => {
-      if (session.ptPrivatePersonal) {
+      if (isPtOnlyPersonalSession(session)) {
         const aPers = a.trainingType === 'PERSONALIZADO' ? 0 : 1;
         const bPers = b.trainingType === 'PERSONALIZADO' ? 0 : 1;
         if (aPers !== bPers) return aPers - bPers;
@@ -2008,7 +2047,7 @@ const SessionDetailModal: React.FC<{
       onClose={onClose}
     >
       <div className="space-y-4">
-        {session.ptPrivatePersonal && (
+        {isPtOnlyPersonalSession(session) && (
           <div className="flex items-center gap-2 rounded-xl border border-[#EAB308]/50 bg-[#3D3314]/50 px-3 py-2 text-xs font-semibold text-[#FACC15]">
             <EyeOff className="h-4 w-4 shrink-0" />
             Horário Personalizado (Só PT) · Oculto dos alunos

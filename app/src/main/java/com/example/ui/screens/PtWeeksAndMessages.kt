@@ -59,12 +59,12 @@ fun SemanasSection(
     var sessionToEdit by remember { mutableStateOf<TrainingSessionRecord?>(null) }
     var sessionToDelete by remember { mutableStateOf<TrainingSessionRecord?>(null) }
 
-    val privateCount = remember(weekSessions) { weekSessions.count { it.ptPrivatePersonal } }
+    val privateCount = remember(weekSessions) { weekSessions.count { it.isPtOnlyPersonalSession() } }
     val publicCount = (weekSessions.size - privateCount).coerceAtLeast(0)
     val filteredWeekSessions = remember(weekSessions, visibilityFilter) {
         when (visibilityFilter) {
-            "PUBLIC" -> weekSessions.filter { !it.ptPrivatePersonal }
-            "PRIVATE" -> weekSessions.filter { it.ptPrivatePersonal }
+            "PUBLIC" -> weekSessions.filter { !it.isPtOnlyPersonalSession() }
+            "PRIVATE" -> weekSessions.filter { it.isPtOnlyPersonalSession() }
             else -> weekSessions
         }
     }
@@ -493,14 +493,15 @@ fun SemanasSection(
                         c.get(Calendar.YEAR) == todayYear && c.get(Calendar.DAY_OF_YEAR) == todayDay
                     }
                 }
+                val isPrivateSession = session.isPtOnlyPersonalSession()
                 Surface(
-                    color = if (session.ptPrivatePersonal && !isToday) NewShapeGoldMuted.copy(alpha = 0.25f) else CharcoalSurface,
+                    color = if (isPrivateSession && !isToday) NewShapeGoldMuted.copy(alpha = 0.25f) else CharcoalSurface,
                     shape = MaterialTheme.shapes.medium,
                     border = BorderStroke(
                         width = if (isToday) 1.5.dp else 1.dp,
                         color = when {
                             isToday -> NewShapeGold
-                            session.ptPrivatePersonal -> NewShapeGold.copy(alpha = 0.55f)
+                            isPrivateSession -> NewShapeGold.copy(alpha = 0.55f)
                             else -> HairlineBorder
                         }
                     ),
@@ -525,7 +526,7 @@ fun SemanasSection(
                                     style = MaterialTheme.typography.titleSmall,
                                     color = TextPrimaryDark
                                 )
-                                if (session.ptPrivatePersonal) {
+                                if (isPrivateSession) {
                                     StatusPill("Só PT", NewShapeGoldBright, NewShapeGoldMuted)
                                 }
                                 if (isToday) {
@@ -547,7 +548,7 @@ fun SemanasSection(
                             Text(
                                 text = "${session.durationMinutes} min" +
                                     (if (session.note.isNotBlank()) " · ${session.note}" else "") +
-                                    (if (session.ptPrivatePersonal) " · Oculto dos alunos" else ""),
+                                    (if (isPrivateSession) " · Oculto dos alunos" else ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondaryDark
                             )
@@ -814,7 +815,11 @@ private fun NewSessionDialog(
                     )
                     OutlinedTextField(
                         value = capacityText,
-                        onValueChange = { capacityText = it.filter { c -> c.isDigit() }.take(2) },
+                        onValueChange = { raw ->
+                            val clean = raw.filter { c -> c.isDigit() }.take(2)
+                            capacityText = clean
+                            if (clean.toIntOrNull() == 1) ptPrivatePersonal = true
+                        },
                         label = { Text("Vagas") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -843,7 +848,12 @@ private fun NewSessionDialog(
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = note,
-                    onValueChange = { note = it },
+                    onValueChange = {
+                        note = it
+                        if (shouldBePtPrivatePersonal(false, capacityText.toIntOrNull() ?: 6, it)) {
+                            ptPrivatePersonal = true
+                        }
+                    },
                     label = {
                         Text(
                             if (ptPrivatePersonal) "Nota (opcional, ex: Treino Personalizado)"
@@ -857,14 +867,15 @@ private fun NewSessionDialog(
             }
         },
         confirmButton = {
+            val effectiveCap = (capacityText.toIntOrNull() ?: if (ptPrivatePersonal) 1 else 6).coerceIn(1, 50)
+            val effectivePrivate = shouldBePtPrivatePersonal(ptPrivatePersonal, effectiveCap, note)
             GoldPrimaryButton(
-                text = if (ptPrivatePersonal) "Criar (Só PT)" else "Criar treino",
+                text = if (effectivePrivate) "Criar (Só PT)" else "Criar treino",
                 enabled = selectedDays.isNotEmpty(),
                 onClick = {
                     val h = (hourText.toIntOrNull() ?: 18).coerceIn(0, 23)
                     val m = (minuteText.toIntOrNull() ?: 0).coerceIn(0, 59)
-                    val cap = (capacityText.toIntOrNull() ?: if (ptPrivatePersonal) 1 else 6).coerceIn(1, 50)
-                    onCreate(selectedDays, h, m, duration, cap, note, ptPrivatePersonal)
+                    onCreate(selectedDays, h, m, duration, effectiveCap, note, effectivePrivate)
                 },
                 testTag = "confirm_create_session_btn"
             )
@@ -885,7 +896,7 @@ private fun EditSessionDialog(
     var capacityText by remember { mutableStateOf(session.capacity.toString()) }
     var durationText by remember { mutableStateOf(session.durationMinutes.toString()) }
     var note by remember { mutableStateOf(session.note) }
-    var ptPrivatePersonal by remember { mutableStateOf(session.ptPrivatePersonal) }
+    var ptPrivatePersonal by remember { mutableStateOf(session.isPtOnlyPersonalSession()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -915,14 +926,17 @@ private fun EditSessionDialog(
                                 color = NewShapeGoldBright
                             )
                             Text(
-                                text = "Oculto dos alunos",
+                                text = "Oculto dos alunos (treinos de 1 vaga são sempre só PT)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondaryDark
                             )
                         }
                         Switch(
                             checked = ptPrivatePersonal,
-                            onCheckedChange = { ptPrivatePersonal = it },
+                            onCheckedChange = { next ->
+                                ptPrivatePersonal = next
+                                if (!next && capacityText == "1") capacityText = "6"
+                            },
                             modifier = Modifier.testTag("edit_session_private_switch")
                         )
                     }
@@ -945,7 +959,11 @@ private fun EditSessionDialog(
                     )
                     OutlinedTextField(
                         value = capacityText,
-                        onValueChange = { capacityText = it.filter { c -> c.isDigit() } },
+                        onValueChange = { raw ->
+                            val clean = raw.filter { c -> c.isDigit() }
+                            capacityText = clean
+                            if (clean.toIntOrNull() == 1) ptPrivatePersonal = true
+                        },
                         label = { Text("Vagas") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -954,7 +972,12 @@ private fun EditSessionDialog(
                 }
                 OutlinedTextField(
                     value = note,
-                    onValueChange = { note = it },
+                    onValueChange = {
+                        note = it
+                        if (shouldBePtPrivatePersonal(false, capacityText.toIntOrNull() ?: session.capacity, it)) {
+                            ptPrivatePersonal = true
+                        }
+                    },
                     label = { Text("Nota opcional") },
                     singleLine = true,
                     colors = darkFieldColors()
@@ -965,13 +988,15 @@ private fun EditSessionDialog(
             GoldPrimaryButton(
                 text = "Guardar",
                 onClick = {
+                    val safeCap = capacityText.toIntOrNull()?.coerceIn(1, 50) ?: session.capacity
+                    val cleanNote = note.trim()
                     onSave(
                         session.copy(
                             timeLabel = timeLabel.ifBlank { session.timeLabel },
                             durationMinutes = durationText.toIntOrNull()?.coerceIn(15, 180) ?: session.durationMinutes,
-                            capacity = capacityText.toIntOrNull()?.coerceIn(1, 50) ?: session.capacity,
-                            note = note.trim(),
-                            ptPrivatePersonal = ptPrivatePersonal
+                            capacity = safeCap,
+                            note = cleanNote,
+                            ptPrivatePersonal = shouldBePtPrivatePersonal(ptPrivatePersonal, safeCap, cleanNote)
                         )
                     )
                 }
@@ -1004,7 +1029,7 @@ private fun SessionDetailDialog(
         .filter { it.active && it.id !in enrolledIds }
         .sortedWith(
             compareBy<ClientRecord> {
-                if (session.ptPrivatePersonal && it.trainingType == "PERSONALIZADO") 0 else 1
+                if (session.isPtOnlyPersonalSession() && it.trainingType == "PERSONALIZADO") 0 else 1
             }.thenBy { it.name.lowercase() }
         )
     var selectedAddClient by remember(availableClients) { mutableStateOf(availableClients.firstOrNull()) }
@@ -1026,7 +1051,7 @@ private fun SessionDetailDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                if (session.ptPrivatePersonal) {
+                if (session.isPtOnlyPersonalSession()) {
                     Surface(
                         color = NewShapeGoldMuted.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(10.dp),

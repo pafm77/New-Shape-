@@ -168,7 +168,7 @@ fun PtMarcacoesSection(
             sCal.timeInMillis = ses.startMillis
             if (sCal.get(Calendar.YEAR) != y || sCal.get(Calendar.MONTH) != m) return@forEach
             val c = clientMap[b.clientId]
-            if (ses.ptPrivatePersonal || c?.trainingType == "PERSONALIZADO") given += 1
+            if (ses.isPtOnlyPersonalSession() || c?.trainingType == "PERSONALIZADO") given += 1
         }
         MONTHS_SHORT_PT[m] to given
     }
@@ -213,7 +213,7 @@ fun PtMarcacoesSection(
                 .filter { it.status == BookingStatus.CONFIRMED.name }
                 .forEach { b ->
                     val s = sessionMap[b.sessionId] ?: return@forEach
-                    if (s.ptPrivatePersonal) return@forEach
+                    if (s.isPtOnlyPersonalSession()) return@forEach
                     val list = byClient.getOrPut(b.clientId) { mutableListOf() }
                     if (list.none { it.id == s.id }) list.add(s)
                 }
@@ -574,7 +574,7 @@ fun PtMarcacoesSection(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier.padding(top = 4.dp)
                                 ) {
-                                    if (session.ptPrivatePersonal) {
+                                    if (session.isPtOnlyPersonalSession()) {
                                         StatusPill(
                                             text = "Personalizado · Oculto",
                                             textColor = NewShapeGoldBright,
@@ -664,7 +664,7 @@ fun PtMarcacoesSection(
                                     }
                                 }
 
-                                if (session.ptPrivatePersonal) {
+                                if (session.isPtOnlyPersonalSession()) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -173,7 +173,7 @@ internal fun PtTrainingMarcacoesSection(
         studentWeekBookings.count { (b, _) -> b.status == BookingStatus.CONFIRMED.name }
     }
     val confirmedPublicCountInWeek = remember(studentWeekBookings) {
-        studentWeekBookings.count { (b, s) -> b.status == BookingStatus.CONFIRMED.name && !s.ptPrivatePersonal }
+        studentWeekBookings.count { (b, s) -> b.status == BookingStatus.CONFIRMED.name && !s.isPtOnlyPersonalSession() }
     }
 
     val monthlyPersonalSummary = remember(state.bookings, sessionMap, clientMap, selectedClient?.id) {
@@ -191,7 +191,7 @@ internal fun PtTrainingMarcacoesSection(
             sCal.timeInMillis = ses.startMillis
             if (sCal.get(Calendar.YEAR) != y || sCal.get(Calendar.MONTH) != m) return@forEach
             val c = clientMap[b.clientId]
-            val isPersonal = ses.ptPrivatePersonal || c?.trainingType == "PERSONALIZADO"
+            val isPersonal = ses.isPtOnlyPersonalSession() || c?.trainingType == "PERSONALIZADO"
             if (!isPersonal) return@forEach
             when (b.attendanceStatus) {
                 "PRESENT" -> {
@@ -670,7 +670,7 @@ internal fun PtTrainingMarcacoesSection(
                             FilledTonalButton(
                                 onClick = {
                                     val confirmedSessions = studentWeekBookings
-                                        .filter { it.first.status == BookingStatus.CONFIRMED.name && !it.second.ptPrivatePersonal }
+                                        .filter { it.first.status == BookingStatus.CONFIRMED.name && !it.second.isPtOnlyPersonalSession() }
                                         .map { it.second }
                                     val msg = buildConfirmMessage(selectedClient, confirmedSessions, activeWeek)
                                     messageDraft = PtMessageDraft(
@@ -748,7 +748,7 @@ internal fun PtTrainingMarcacoesSection(
                                                         fontWeight = FontWeight.Bold,
                                                         color = TextPrimaryDark
                                                     )
-                                                    if (session.ptPrivatePersonal) {
+                                                    if (session.isPtOnlyPersonalSession()) {
                                                         StatusPill(
                                                             text = "Oculto",
                                                             textColor = NewShapeGoldBright,
@@ -849,7 +849,7 @@ internal fun PtTrainingMarcacoesSection(
                                                 FilledTonalButton(
                                                     onClick = {
                                                         viewModel.acceptBookingSilently(booking, selectedClient.name)
-                                                        if (shouldPromptMessage(selectedClient) && !session.ptPrivatePersonal) {
+                                                        if (shouldPromptMessage(selectedClient) && !session.isPtOnlyPersonalSession()) {
                                                             val msg = buildConfirmMessage(selectedClient, listOf(session), weekMap[session.weekKey] ?: activeWeek)
                                                             messageDraft = PtMessageDraft(
                                                                 title = "Marcação confirmada · Enviar mensagem",
@@ -903,7 +903,7 @@ internal fun PtTrainingMarcacoesSection(
                                                 onClick = {
                                                     viewModel.removeBooking(booking.id)
                                                     if (isSwappingThis) swappingTarget = null
-                                                    if (shouldPromptMessage(selectedClient) && !session.ptPrivatePersonal) {
+                                                    if (shouldPromptMessage(selectedClient) && !session.isPtOnlyPersonalSession()) {
                                                         val first = selectedClient.name.trim().split(" ").firstOrNull().orEmpty().ifBlank { selectedClient.name }
                                                         messageDraft = PtMessageDraft(
                                                             title = "Treino desmarcado · Avisar aluno",
@@ -1122,7 +1122,7 @@ internal fun PtTrainingMarcacoesSection(
                                         fontWeight = FontWeight.Bold,
                                         color = TextPrimaryDark
                                     )
-                                    if (session.ptPrivatePersonal) {
+                                    if (session.isPtOnlyPersonalSession()) {
                                         StatusPill(
                                             text = "Oculto",
                                             textColor = NewShapeGoldBright,
@@ -1159,7 +1159,7 @@ internal fun PtTrainingMarcacoesSection(
                                                 val (oldBooking, oldSession) = activeSwap
                                                 viewModel.swapStudentBooking(oldBooking, session, selectedClient.name)
                                                 swappingTarget = null
-                                                if (shouldPromptMessage(selectedClient) && !session.ptPrivatePersonal && !oldSession.ptPrivatePersonal) {
+                                                if (shouldPromptMessage(selectedClient) && !session.isPtOnlyPersonalSession() && !oldSession.isPtOnlyPersonalSession()) {
                                                     val targetWeek = weekMap[session.weekKey] ?: activeWeek
                                                     val otherConfirmed = state.bookings
                                                         .filter {
@@ -1169,7 +1169,7 @@ internal fun PtTrainingMarcacoesSection(
                                                                 it.id != oldBooking.id
                                                         }
                                                         .mapNotNull { sessionMap[it.sessionId] }
-                                                        .filter { !it.ptPrivatePersonal }
+                                                        .filter { !it.isPtOnlyPersonalSession() }
                                                     val allUpdated = (otherConfirmed.filter { it.id != session.id } + session)
                                                         .sortedWith(compareBy<TrainingSessionRecord> { it.startMillis }.thenBy { it.timeLabel })
                                                     val singleMsg = buildSwapMessage(selectedClient, oldSession, session, listOf(session), targetWeek)
@@ -1219,11 +1219,11 @@ internal fun PtTrainingMarcacoesSection(
                                         Button(
                                             onClick = {
                                                 viewModel.addManualClientToSession(session.id, session.weekKey, selectedClient.id)
-                                                if (shouldPromptMessage(selectedClient) && !session.ptPrivatePersonal) {
+                                                if (shouldPromptMessage(selectedClient) && !session.isPtOnlyPersonalSession()) {
                                                     val targetWeek = weekMap[session.weekKey] ?: activeWeek
                                                     val singleMsg = buildConfirmMessage(selectedClient, listOf(session), targetWeek)
                                                     val allWeek = (studentWeekBookings
-                                                        .filter { it.first.status == BookingStatus.CONFIRMED.name && it.second.id != session.id && !it.second.ptPrivatePersonal }
+                                                        .filter { it.first.status == BookingStatus.CONFIRMED.name && it.second.id != session.id && !it.second.isPtOnlyPersonalSession() }
                                                         .map { it.second } + session)
                                                         .sortedWith(compareBy<TrainingSessionRecord> { it.startMillis }.thenBy { it.timeLabel })
                                                     val weekMsg = if (allWeek.size > 1) {

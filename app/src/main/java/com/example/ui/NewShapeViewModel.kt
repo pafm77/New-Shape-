@@ -805,10 +805,11 @@ class NewShapeViewModel(
         ptPrivatePersonal: Boolean = false
     ) {
         if (selectedDays.isEmpty()) return
+        val effectivePrivate = shouldBePtPrivatePersonal(ptPrivatePersonal, capacity, note)
         viewModelScope.launch {
-            repository.createSessions(week, selectedDays, hour, minute, durationMinutes, capacity, note, ptPrivatePersonal)
+            repository.createSessions(week, selectedDays, hour, minute, durationMinutes, capacity, note, effectivePrivate)
                 .onSuccess {
-                    _statusBanner.value = if (ptPrivatePersonal) {
+                    _statusBanner.value = if (effectivePrivate) {
                         "Horário(s) personalizado(s) (Só PT) criado(s) com sucesso."
                     } else {
                         "Treino(s) criado(s) com sucesso."
@@ -1156,9 +1157,13 @@ class NewShapeViewModel(
     ) {
         if (_bookingActionBusy.value) return
         val data = currentData
-        val visibleSessions = data?.sessions?.filter { !it.ptPrivatePersonal }.orEmpty()
+        val visibleSessions = data?.sessions?.filter { !it.isPtOnlyPersonalSession() }.orEmpty()
         val visibleSessionIds = visibleSessions.map { it.id }.toSet()
         val visibleSessionDayById = visibleSessions.associate { it.id to it.dayOfWeek }
+        if (selectedSessionIds.any { it !in visibleSessionIds }) {
+            _statusBanner.value = "Este horário é exclusivo de treino personalizado e não pode ser escolhido."
+            return
+        }
 
         // Enforce client weeklySessionLimit strictly
         val studentRecord = data?.clients?.find { it.id == clientId }
@@ -1270,7 +1275,7 @@ class NewShapeViewModel(
         if (_bookingActionBusy.value) return
         val data = currentData
         val sessionMap = data?.sessions?.associateBy { it.id }.orEmpty()
-        val visibleSessions = data?.sessions?.filter { !it.ptPrivatePersonal }.orEmpty()
+        val visibleSessions = data?.sessions?.filter { !it.isPtOnlyPersonalSession() }.orEmpty()
         val visibleSessionIds = visibleSessions.map { it.id }.toSet()
         val visibleSessionDayById = visibleSessions.associate { it.id to it.dayOfWeek }
         val existing = data?.bookings?.filter {
@@ -1324,9 +1329,13 @@ class NewShapeViewModel(
         if (_bookingActionBusy.value) return
         val data = currentData
         val sessionMap = data?.sessions?.associateBy { it.id }.orEmpty()
-        val visibleSessions = data?.sessions?.filter { !it.ptPrivatePersonal }.orEmpty()
+        val visibleSessions = data?.sessions?.filter { !it.isPtOnlyPersonalSession() }.orEmpty()
         val visibleSessionIds = visibleSessions.map { it.id }.toSet()
         val visibleSessionDayById = visibleSessions.associate { it.id to it.dayOfWeek }
+        if (toSessionId !in visibleSessionIds) {
+            _statusBanner.value = "Este horário é exclusivo de treino personalizado e não pode ser escolhido."
+            return
+        }
         val existing = data?.bookings?.filter {
             it.weekKey == weekKey &&
                 it.clientId == clientId &&
@@ -1756,9 +1765,14 @@ class NewShapeViewModel(
     // --- Waitlist (Lista de Espera) ---
     fun joinWaitlist(sessionId: String, weekKey: String, clientId: String) {
         val data = currentData
-        val visibleSessions = data?.sessions?.filter { !it.ptPrivatePersonal }.orEmpty()
+        val visibleSessions = data?.sessions?.filter { !it.isPtOnlyPersonalSession() }.orEmpty()
         val sessionMap = visibleSessions.associateBy { it.id }
-        val targetDay = sessionMap[sessionId]?.dayOfWeek
+        val targetSession = sessionMap[sessionId]
+        if (targetSession == null) {
+            _statusBanner.value = "Este horário não está disponível para marcação."
+            return
+        }
+        val targetDay = targetSession.dayOfWeek
         if (targetDay != null) {
             val alreadyBookedSameDay = data?.bookings?.any { b ->
                 b.weekKey == weekKey &&

@@ -48,6 +48,7 @@ import {
   WorkoutLoadLogRecord,
   WorkoutPlanItemRecord,
   WorkoutPlanRecord,
+  isPtOnlyPersonalSession,
 } from '../types/studio';
 import {
   buildRecentMonthOptions,
@@ -299,12 +300,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   };
 
   const visibleSessions = useMemo(
-    () => sessions.filter((s) => !s.ptPrivatePersonal),
+    () => sessions.filter((s) => !isPtOnlyPersonalSession(s)),
     [sessions]
   );
   const visibleSessionIds = useMemo(
     () => new Set(visibleSessions.map((s) => s.id)),
     [visibleSessions]
+  );
+  const visibleBookings = useMemo(
+    () => bookings.filter((b) => visibleSessionIds.has(b.sessionId)),
+    [bookings, visibleSessionIds]
   );
 
   useEffect(() => {
@@ -1183,8 +1188,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                       const ok = openStudentEvolutionPdfReport({
                         client,
                         assessments,
-                        bookings,
-                        sessions,
+                        bookings: visibleBookings,
+                        sessions: visibleSessions,
                         workoutPlans,
                         workoutPlanItems,
                         workoutLoadLogs,
@@ -1205,14 +1210,14 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               </div>
               <StudentConsistencyCard
                 clientId={client.id}
-                bookings={bookings}
-                sessions={sessions}
+                bookings={visibleBookings}
+                sessions={visibleSessions}
               />
 
               <StudentAchievementsCard
                 client={client}
-                bookings={bookings}
-                sessions={sessions}
+                bookings={visibleBookings}
+                sessions={visibleSessions}
                 workoutLoadLogs={workoutLoadLogs}
                 assessments={assessments}
                 feedbackItems={workoutFeedback}

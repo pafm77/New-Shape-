@@ -17,6 +17,7 @@ import com.example.R
 import com.example.data.model.BookingRecord
 import com.example.data.model.BookingStatus
 import com.example.data.model.TrainingSessionRecord
+import com.example.data.model.isPtOnlyPersonalSession
 
 object WorkoutNotificationHelper {
     const val CHANNEL_REMINDERS = "newshape_training_reminders"
@@ -197,7 +198,7 @@ object WorkoutNotificationHelper {
             .filter { it.clientId == clientId && it.status == BookingStatus.CONFIRMED.name }
             .forEach { booking ->
                 val session = sessionMap[booking.sessionId] ?: return@forEach
-                if (session.ptPrivatePersonal) return@forEach
+                if (session.isPtOnlyPersonalSession()) return@forEach
                 if (session.startMillis <= nowMs) return@forEach
 
                 val triggerAt = (session.startMillis - leadMs).coerceAtLeast(nowMs + 5_000L)

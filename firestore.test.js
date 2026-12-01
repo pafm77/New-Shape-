@@ -1310,14 +1310,14 @@ test("Booking makeup flag and makeup_credits validation, permissions & 30-day ex
     })
   );
 
-  // PT can create MANUAL and REMOVED makeup credits with 30-day expiry
-  await assertSucceeds(
+  // makeup_credits collection was removed — all access is default-denied
+  await assertFails(
     aliceDb.collection(`users/${ALICE_UID}/makeup_credits`).doc("mc_1").set({
       userId: ALICE_UID,
       clientId: "c1",
       reason: "MANUAL",
       weekKey: "2026-W48",
-      sourceLabel: "Compensação manual atribuída pelo PT",
+      sourceLabel: "Compensação manual",
       occurredAtMillis: nowMillis,
       expiresAtMillis: nowMillis + thirtyDaysMillis,
       dismissed: false,
@@ -1325,92 +1325,199 @@ test("Booking makeup flag and makeup_credits validation, permissions & 30-day ex
       updatedAt: created,
     })
   );
+  await assertFails(studentDb.collection(`users/${ALICE_UID}/makeup_credits`).get());
+  await assertFails(outsiderDb.collection(`users/${ALICE_UID}/makeup_credits`).get());
+});
 
-  // Student can read makeup_credits and create REMOVED credit (when cancelling own confirmed booking)
-  await assertSucceeds(studentDb.collection(`users/${ALICE_UID}/makeup_credits`).get());
+test("Personalized PT-only sessions are hidden and unbookable for students", async () => {
+  const STUDENT_UID = "student_personal_guard_123";
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
+  const studentDb = testEnv.authenticatedContext(STUDENT_UID, { email: "stu_guard@example.com" }).firestore();
+  const created = new Date(Date.now() - 10000);
+  const updated = new Date(Date.now() - 1000);
+  const nowMillis = Date.now();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection(`users/${ALICE_UID}/portal_members`).doc(STUDENT_UID).set({
+      userId: ALICE_UID,
+      memberUid: STUDENT_UID,
+      inviteCode: "NS202600",
+      clientId: "c1",
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  // PT creates: (1) explicit ptPrivatePersonal session, (2) legacy 1-spot session without flag,
+  // (3) session with "Personalizado" note, and (4) normal group session
   await assertSucceeds(
-    studentDb.collection(`users/${ALICE_UID}/makeup_credits`).doc("mc_student_removed").set({
+    aliceDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_pt_private").set({
       userId: ALICE_UID,
-      clientId: "c1",
-      reason: "REMOVED",
-      weekKey: "2026-W48",
-      sourceLabel: "Treino desmarcado: Terça 18:00",
-      occurredAtMillis: nowMillis,
-      expiresAtMillis: nowMillis + thirtyDaysMillis,
-      dismissed: false,
+      weekKey: "2026-W49",
+      dayOfWeek: 1,
+      dateLabel: "07/12",
+      timeLabel: "09:00",
+      durationMinutes: 45,
+      capacity: 1,
+      note: "Horário Fixo · Personalizado",
+      startMillis: nowMillis + 86400000,
+      ptPrivatePersonal: true,
+      bookedCount: 0,
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Student CANNOT forge a MANUAL credit or >31 day expiry
-  await assertFails(
-    studentDb.collection(`users/${ALICE_UID}/makeup_credits`).doc("mc_student_manual").set({
-      userId: ALICE_UID,
-      clientId: "c1",
-      reason: "MANUAL",
-      weekKey: "2026-W48",
-      sourceLabel: "Auto-atribuído",
-      occurredAtMillis: nowMillis,
-      expiresAtMillis: nowMillis + thirtyDaysMillis,
-      dismissed: false,
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-  await assertFails(
-    aliceDb.collection(`users/${ALICE_UID}/makeup_credits`).doc("mc_too_long").set({
-      userId: ALICE_UID,
-      clientId: "c1",
-      reason: "MANUAL",
-      weekKey: "2026-W48",
-      sourceLabel: "Validade excessiva",
-      occurredAtMillis: nowMillis,
-      expiresAtMillis: nowMillis + 60 * 24 * 60 * 60 * 1000,
-      dismissed: false,
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-
-  // PT can dismiss a credit; student cannot update or delete credits
   await assertSucceeds(
-    aliceDb.collection(`users/${ALICE_UID}/makeup_credits`).doc("mc_1").update({
-      dismissed: true,
+    aliceDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_legacy_1on1").set({
+      userId: ALICE_UID,
+      weekKey: "2026-W49",
+      dayOfWeek: 2,
+      dateLabel: "08/12",
+      timeLabel: "10:00",
+      durationMinutes: 45,
+      capacity: 1,
+      note: "Horário Fixo",
+      startMillis: nowMillis + 172800000,
+      bookedCount: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_note_personal").set({
+      userId: ALICE_UID,
+      weekKey: "2026-W49",
+      dayOfWeek: 3,
+      dateLabel: "09/12",
+      timeLabel: "11:00",
+      durationMinutes: 45,
+      capacity: 2,
+      note: "Treino Personalizado dupla",
+      startMillis: nowMillis + 259200000,
+      bookedCount: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_group_public").set({
+      userId: ALICE_UID,
+      weekKey: "2026-W49",
+      dayOfWeek: 4,
+      dateLabel: "10/12",
+      timeLabel: "18:00",
+      durationMinutes: 45,
+      capacity: 6,
+      note: "Grupo funcional\nSala principal",
+      startMillis: nowMillis + 345600000,
+      bookedCount: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Student CANNOT get any personalized session
+  await assertFails(studentDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_pt_private").get());
+  await assertFails(studentDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_legacy_1on1").get());
+  await assertFails(studentDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_note_personal").get());
+
+  // Student CANNOT update bookedCount on personalized sessions
+  await assertFails(
+    studentDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_pt_private").update({
+      bookedCount: 1,
       updatedAt: updated,
     })
   );
   await assertFails(
-    studentDb.collection(`users/${ALICE_UID}/makeup_credits`).doc("mc_1").update({
-      dismissed: false,
+    studentDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_legacy_1on1").update({
+      bookedCount: 1,
+      updatedAt: updated,
+    })
+  );
+
+  // Student CANNOT create bookings or join waitlist on personalized sessions
+  for (const sid of ["ses_pt_private", "ses_legacy_1on1", "ses_note_personal"]) {
+    await assertFails(
+      studentDb.collection(`users/${ALICE_UID}/bookings`).doc(`b_deny_${sid}`).set({
+        userId: ALICE_UID,
+        sessionId: sid,
+        weekKey: "2026-W49",
+        clientId: "c1",
+        status: "PENDING",
+        requestedAtMillis: nowMillis,
+        createdAt: created,
+        updatedAt: created,
+      })
+    );
+    await assertFails(
+      studentDb.collection(`users/${ALICE_UID}/waitlist_entries`).doc(`w_deny_${sid}`).set({
+        userId: ALICE_UID,
+        sessionId: sid,
+        weekKey: "2026-W49",
+        clientId: "c1",
+        createdAtMillis: nowMillis,
+        createdAt: created,
+        updatedAt: created,
+      })
+    );
+  }
+
+  // Student CAN still get, book, update bookedCount, and waitlist on normal group session (even legacy without ptPrivatePersonal)
+  await assertSucceeds(studentDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_group_public").get());
+  await assertSucceeds(
+    studentDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_group_public").update({
+      bookedCount: 1,
+      updatedAt: updated,
+    })
+  );
+  await assertSucceeds(
+    studentDb.collection(`users/${ALICE_UID}/bookings`).doc("b_allow_group").set({
+      userId: ALICE_UID,
+      sessionId: "ses_group_public",
+      weekKey: "2026-W49",
+      clientId: "c1",
+      status: "PENDING",
+      requestedAtMillis: nowMillis,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    studentDb.collection(`users/${ALICE_UID}/waitlist_entries`).doc("w_allow_group").set({
+      userId: ALICE_UID,
+      sessionId: "ses_group_public",
+      weekKey: "2026-W49",
+      clientId: "c1",
+      createdAtMillis: nowMillis,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Student CANNOT swap an existing group booking into a personalized session
+  await assertFails(
+    studentDb.collection(`users/${ALICE_UID}/bookings`).doc("b_allow_group").update({
+      sessionId: "ses_pt_private",
+      status: "ALTERED",
       updatedAt: new Date(Date.now() - 500),
     })
   );
-  await assertFails(
-    studentDb.collection(`users/${ALICE_UID}/makeup_credits`).doc("mc_1").delete()
-  );
 
-  // Outsider cannot read or write makeup_credits
-  await assertFails(outsiderDb.collection(`users/${ALICE_UID}/makeup_credits`).get());
-  await assertFails(
-    outsiderDb.collection(`users/${ALICE_UID}/makeup_credits`).doc("mc_outsider").set({
+  // PT CAN still read and confirm bookings on personalized sessions
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/sessions`).doc("ses_pt_private").get());
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/bookings`).doc("b_pt_personal").set({
       userId: ALICE_UID,
+      sessionId: "ses_pt_private",
+      weekKey: "2026-W49",
       clientId: "c1",
-      reason: "REMOVED",
-      weekKey: "2026-W48",
-      sourceLabel: "Intruso",
-      occurredAtMillis: nowMillis,
-      expiresAtMillis: nowMillis + thirtyDaysMillis,
-      dismissed: false,
+      status: "CONFIRMED",
+      requestedAtMillis: nowMillis,
       createdAt: created,
       updatedAt: created,
     })
   );
 });
-
-
-
-
-
-
-

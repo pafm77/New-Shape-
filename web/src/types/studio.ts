@@ -104,6 +104,29 @@ export interface TrainingSessionRecord {
   bookedCount?: number;
 }
 
+export function shouldBePtPrivatePersonal(
+  ptPrivatePersonal?: boolean,
+  capacity?: number,
+  note?: string
+): boolean {
+  if (ptPrivatePersonal) return true;
+  if (typeof capacity === 'number' && Number.isFinite(capacity) && capacity <= 1) return true;
+  const normalizedNote = (note ?? '').trim().toLowerCase();
+  return (
+    normalizedNote.includes('personalizado') ||
+    normalizedNote.includes('personal training') ||
+    normalizedNote.includes('só pt') ||
+    normalizedNote.includes('so pt')
+  );
+}
+
+export function isPtOnlyPersonalSession(
+  session: Pick<TrainingSessionRecord, 'ptPrivatePersonal' | 'capacity' | 'note'> | null | undefined
+): boolean {
+  if (!session) return false;
+  return shouldBePtPrivatePersonal(session.ptPrivatePersonal, session.capacity, session.note);
+}
+
 export function getSessionConfirmedCount(
   session: TrainingSessionRecord,
   bookings: BookingRecord[]

@@ -46,7 +46,9 @@ import {
   WorkoutLoadLogRecord,
   WorkoutPlanItemRecord,
   WorkoutPlanRecord,
+  isPtOnlyPersonalSession,
   isSuperAdminEmail,
+  shouldBePtPrivatePersonal,
 } from '../types/studio';
 import {
   buildConsecutiveMonths,
@@ -1613,7 +1615,7 @@ export async function applyFixedSchedulesForWeek(
   existingSessions
     .filter((s) => s.weekKey === targetWeek.weekKey)
     .forEach((s) => {
-      const key = `${s.dayOfWeek}|${s.timeLabel}`;
+      const key = `${s.dayOfWeek}|${s.timeLabel}|${isPtOnlyPersonalSession(s)}`;
       if (!sessionMap.has(key)) {
         sessionMap.set(key, { id: s.id, startMillis: s.startMillis });
       }
@@ -1632,13 +1634,15 @@ export async function applyFixedSchedulesForWeek(
   const affectedClientIds = new Set<string>();
 
   for (const client of targetClients) {
+    const isPersonalClient = client.trainingType === 'PERSONALIZADO';
     const slots = normalizeFixedSlots(client.fixedSlots);
     let clientHadNewBooking = false;
 
     for (const rawSlot of slots) {
       const parsed = parseFixedSlot(rawSlot);
       if (!parsed) continue;
-      let sessionEntry = sessionMap.get(parsed.key);
+      const slotLookupKey = `${parsed.key}|${isPersonalClient}`;
+      let sessionEntry = sessionMap.get(slotLookupKey);
       if (sessionEntry) {
         if (sessionEntry.startMillis > 0 && sessionEntry.startMillis <= now) continue;
       } else {
@@ -1650,8 +1654,8 @@ export async function applyFixedSchedulesForWeek(
           parsed.hour,
           parsed.minute,
           60,
-          client.trainingType === 'PERSONALIZADO' ? 1 : 6,
-          'Horário Fixo'
+          isPersonalClient ? 1 : 6,
+          isPersonalClient ? 'Horário Fixo · Personalizado' : 'Horário Fixo'
         );
         if (sessionData.startMillis > 0 && sessionData.startMillis <= now) continue;
         const sessionRef = doc(subcol(uid, 'sessions'));
@@ -1659,13 +1663,14 @@ export async function applyFixedSchedulesForWeek(
           sessionRef,
           {
             ...sessionData,
+            ptPrivatePersonal: isPersonalClient,
             bookedCount: 0,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           },
         ]);
         sessionEntry = { id: sessionRef.id, startMillis: sessionData.startMillis };
-        sessionMap.set(parsed.key, sessionEntry);
+        sessionMap.set(slotLookupKey, sessionEntry);
         createdSessions += 1;
       }
 
@@ -1868,6 +1873,8 @@ export async function createSessions(
   note: string,
   ptPrivatePersonal = false
 ): Promise<void> {
+  const cleanNote = note.trim().slice(0, 200);
+  const effectivePrivate = shouldBePtPrivatePersonal(ptPrivatePersonal, capacity, cleanNote);
   const writes: Array<[DocumentReference, Record<string, unknown>]> = days
     .slice()
     .sort((a, b) => a - b)
@@ -1881,14 +1888,14 @@ export async function createSessions(
         minute,
         durationMinutes,
         capacity,
-        note.trim().slice(0, 200)
+        cleanNote
       );
       return [
         doc(subcol(uid, 'sessions')),
         {
           ...s,
           bookedCount: 0,
-          ptPrivatePersonal: Boolean(ptPrivatePersonal),
+          ptPrivatePersonal: effectivePrivate,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },
@@ -1898,13 +1905,16 @@ export async function createSessions(
 }
 
 export async function updateSession(uid: string, session: TrainingSessionRecord): Promise<void> {
+  const safeCapacity = Math.max(1, Math.min(100, Math.round(session.capacity)));
+  const safeNote = session.note.trim().slice(0, 200);
+  const effectivePrivate = shouldBePtPrivatePersonal(session.ptPrivatePersonal, safeCapacity, safeNote);
   await updateDoc(doc(subcol(uid, 'sessions'), session.id), {
     timeLabel: session.timeLabel.slice(0, 20),
     durationMinutes: Math.max(10, Math.min(300, Math.round(session.durationMinutes))),
-    capacity: Math.max(1, Math.min(100, Math.round(session.capacity))),
-    note: session.note.trim().slice(0, 200),
+    capacity: safeCapacity,
+    note: safeNote,
     startMillis: Math.round(session.startMillis),
-    ptPrivatePersonal: Boolean(session.ptPrivatePersonal),
+    ptPrivatePersonal: effectivePrivate,
     updatedAt: serverTimestamp(),
   });
 }
@@ -1946,7 +1956,7 @@ export async function duplicatePreviousWeek(
 
   const targetSessionByKey = new Map<string, TrainingSessionRecord>();
   existingTargetSessions.forEach((s) => {
-    const k = `${s.dayOfWeek}|${s.timeLabel}|${Boolean(s.ptPrivatePersonal)}`;
+    const k = `${s.dayOfWeek}|${s.timeLabel}|${isPtOnlyPersonalSession(s)}`;
     if (!targetSessionByKey.has(k)) targetSessionByKey.set(k, s);
   });
 
@@ -1963,7 +1973,7 @@ export async function duplicatePreviousWeek(
     const [hStr, mStr] = prev.timeLabel.split(':');
     const h = Number(hStr) || 18;
     const m = Number(mStr) || 0;
-    const isPrivate = Boolean(prev.ptPrivatePersonal);
+    const isPrivate = isPtOnlyPersonalSession(prev);
     const slotKey = `${prev.dayOfWeek}|${prev.timeLabel}|${isPrivate}`;
     let targetSession = targetSessionByKey.get(slotKey);
 
@@ -2334,6 +2344,14 @@ export async function submitStudentBookings(
   inFlightStudentBookingKeys.add(lockKey);
 
   try {
+    // Block students from ever booking PT-only personalized sessions
+    for (const sid of selectedSessionIds) {
+      const targetSession = sessionsById?.get(sid);
+      if (targetSession && isPtOnlyPersonalSession(targetSession)) {
+        throw new Error('Este horário é exclusivo de treino personalizado (gerido pelo PT).');
+      }
+    }
+
     // Enforce at most 1 training per day across selected sessions
     if (visibleSessionDayById && visibleSessionDayById.size > 0) {
       const seenDays = new Set<number>();
