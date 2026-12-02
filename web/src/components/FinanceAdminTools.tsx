@@ -7,7 +7,12 @@ import {
   FileSpreadsheet,
   MessageCircle,
 } from 'lucide-react';
-import { ClientRecord, FidelizacaoRecord, PaymentRecord } from '../types/studio';
+import {
+  ClientRecord,
+  FidelizacaoRecord,
+  PaymentRecord,
+  isOtherNonPayingClient,
+} from '../types/studio';
 import {
   PAYMENT_METHODS,
   buildRecentMonthOptions,
@@ -65,7 +70,10 @@ export const FinanceAdminTools: React.FC<FinanceAdminToolsProps> = ({
   const currentMonthLabel = recentMonths[0]?.monthLabel || '';
 
   const clientMap = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
-  const activeClients = useMemo(() => clients.filter((c) => c.active), [clients]);
+  const activeClients = useMemo(
+    () => clients.filter((c) => c.active && !isOtherNonPayingClient(c)),
+    [clients]
+  );
 
   // Ponto 2A: Active clients without a paid monthly fee for current month (excludes Seguro/Jóia)
   const overdueClients = useMemo(() => {
@@ -103,7 +111,9 @@ export const FinanceAdminTools: React.FC<FinanceAdminToolsProps> = ({
 
   // Ponto 7: Filtered payments for CSV accounting export
   const exportPayments = useMemo(() => {
-    const paid = payments.filter((p) => p.paid);
+    const paid = payments.filter(
+      (p) => p.paid && !isOtherNonPayingClient(clientMap.get(p.clientId))
+    );
     if (exportPeriod === 'current_month') {
       return paid.filter((p) => p.monthYear === currentMonthYear);
     }
@@ -115,7 +125,7 @@ export const FinanceAdminTools: React.FC<FinanceAdminToolsProps> = ({
       return paid.filter((p) => p.monthYear <= currentMonthYear);
     }
     return paid;
-  }, [payments, exportPeriod, currentMonthYear]);
+  }, [payments, clientMap, exportPeriod, currentMonthYear]);
 
   if (!isSuperAdmin) return null;
 

@@ -32,6 +32,7 @@ import {
   ClientRecord,
   FidelizacaoRecord,
   PaymentRecord,
+  isOtherNonPayingClient,
   isSuperAdminEmail,
 } from '../types/studio';
 import {
@@ -303,6 +304,7 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
     const currentMonthYear = months[months.length - 1]?.monthYear ?? '';
     const prevMonthYear = months[months.length - 2]?.monthYear ?? '';
     const clientMap = new Map(clients.map((c) => [c.id, c]));
+    const payingClients = clients.filter((c) => !isOtherNonPayingClient(c));
 
     // 1) Revenue Evolution (Mensalidades recebidas)
     const revMap = new Map<string, MonthlyRevenueDatum & { payerIds: Set<string> }>();
@@ -324,6 +326,7 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
     let futurePrepaidEur = 0;
     payments.forEach((p) => {
       if (!p.paid || !p.monthYear) return;
+      if (isOtherNonPayingClient(clientMap.get(p.clientId))) return;
       if (currentMonthYear && p.monthYear > currentMonthYear) {
         futurePrepaidEur += p.amountEur;
         return;
@@ -385,7 +388,7 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
 
     const earliestPaymentMonthByClient = new Map<string, string>();
     payments.forEach((p) => {
-      if (p.paid && p.monthYear) {
+      if (p.paid && p.monthYear && !isOtherNonPayingClient(clientMap.get(p.clientId))) {
         const cur = earliestPaymentMonthByClient.get(p.clientId);
         if (!cur || p.monthYear < cur) {
           earliestPaymentMonthByClient.set(p.clientId, p.monthYear);
@@ -416,7 +419,7 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
       });
     });
 
-    clients.forEach((c) => {
+    payingClients.forEach((c) => {
       const joinYm = resolveClientJoinMonthYear(
         c,
         earliestFidStartByClient,
@@ -442,8 +445,8 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
     const newStudentsDiff = currentMonthNewStudents - prevMonthNewStudents;
 
     // 3) Loyalty / Fidelização Rate
-    const activeClients = clients.filter((c) => c.active);
-    const totalClientsCount = clients.length;
+    const activeClients = payingClients.filter((c) => c.active);
+    const totalClientsCount = payingClients.length;
     const activeClientsCount = activeClients.length;
     const activeRetentionPct =
       totalClientsCount > 0 ? Math.round((activeClientsCount / totalClientsCount) * 100) : 0;
@@ -478,6 +481,7 @@ export const BusinessSummaryCard: React.FC<BusinessSummaryCardProps> = ({
 
     const now = Date.now();
     const expiringSoonCount = fidelizacoes.filter((f) => {
+      if (isOtherNonPayingClient(clientMap.get(f.clientId))) return false;
       const daysLeft = Math.floor((f.endDateMillis - now) / 86_400_000);
       return daysLeft >= 0 && daysLeft <= 30;
     }).length;

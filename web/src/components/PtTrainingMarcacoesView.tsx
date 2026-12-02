@@ -25,6 +25,8 @@ import {
   TrainingSessionRecord,
   TrainingWeekRecord,
   isPtOnlyPersonalSession,
+  normalizeTrainingType,
+  trainingTypeShortLabel,
 } from '../types/studio';
 import {
   buildMessageFromTemplate,
@@ -535,8 +537,16 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
             </p>
           </div>
           {effectiveClient && (
-            <StatusPill tone={effectiveClient.trainingType === 'PERSONALIZADO' ? 'gold' : 'green'}>
-              {effectiveClient.trainingType === 'PERSONALIZADO' ? 'Personalizado' : 'Grupo'}
+            <StatusPill
+              tone={
+                normalizeTrainingType(effectiveClient.trainingType) === 'PERSONALIZADO'
+                  ? 'gold'
+                  : normalizeTrainingType(effectiveClient.trainingType) === 'OUTROS'
+                  ? 'neutral'
+                  : 'green'
+              }
+            >
+              {trainingTypeShortLabel(effectiveClient.trainingType)}
             </StatusPill>
           )}
         </div>

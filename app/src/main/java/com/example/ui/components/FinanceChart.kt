@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ClientRecord
 import com.example.data.model.PaymentRecord
+import com.example.data.model.isOtherNonPayingClient
 import com.example.ui.theme.*
 import java.util.Calendar
 import java.util.Locale
@@ -77,7 +78,7 @@ fun FinanceChart(
             Triple(key, PT_MONTH_SHORT[monthIdx], "${PT_MONTH_FULL[monthIdx]} $year")
         }
 
-        val paidByMonth = payments.filter { it.paid && it.monthYear.isNotBlank() }
+        val paidByMonth = payments.filter { it.paid && it.monthYear.isNotBlank() && clientMap[it.clientId]?.isOtherNonPayingClient() != true }
             .groupBy { it.monthYear }
 
         monthKeys.map { (key, shortLbl, fullLbl) ->

@@ -1114,10 +1114,23 @@ private fun SessionDetailDialog(
                                                     style = MaterialTheme.typography.titleSmall,
                                                     color = TextPrimaryDark
                                                 )
+                                                val normType = com.example.data.model.normalizeTrainingType(c.trainingType)
                                                 StatusPill(
-                                                    text = if (isPersonal) "Pers." else "Grupo",
-                                                    textColor = if (isPersonal) NewShapeGoldBright else InfoBlue,
-                                                    containerColor = if (isPersonal) NewShapeGoldMuted else InfoBlueContainer
+                                                    text = when (normType) {
+                                                        "PERSONALIZADO" -> "Pers."
+                                                        "OUTROS" -> "Outros"
+                                                        else -> "Grupo"
+                                                    },
+                                                    textColor = when (normType) {
+                                                        "PERSONALIZADO" -> NewShapeGoldBright
+                                                        "OUTROS" -> TextSecondaryDark
+                                                        else -> InfoBlue
+                                                    },
+                                                    containerColor = when (normType) {
+                                                        "PERSONALIZADO" -> NewShapeGoldMuted
+                                                        "OUTROS" -> ElevatedCharcoal
+                                                        else -> InfoBlueContainer
+                                                    }
                                                 )
                                             }
                                             Text(c.phone, style = MaterialTheme.typography.bodySmall, color = TextSecondaryDark)

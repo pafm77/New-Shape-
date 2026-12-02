@@ -546,6 +546,12 @@ test("Student portal link access: requires valid studentPortalCode and enforces 
       updatedAt: updated,
     })
   );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/clients`).doc("c_student").update({
+      trainingType: "OUTROS",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
   await assertFails(
     aliceDb.collection(`users/${ALICE_UID}/clients`).doc("c_student").update({
       trainingType: "INVALIDO",

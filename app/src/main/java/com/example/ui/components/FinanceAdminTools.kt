@@ -25,6 +25,8 @@ import com.example.data.SeedCatalog
 import com.example.data.model.ClientRecord
 import com.example.data.model.FidelizacaoRecord
 import com.example.data.model.PaymentRecord
+import com.example.data.model.isOtherNonPayingClient
+import com.example.data.model.trainingTypeShortLabel
 import com.example.ui.theme.*
 import java.util.Calendar
 import java.util.Locale
@@ -49,7 +51,8 @@ fun FinanceAdminTools(
     if (!isSuperAdmin) return
 
     val context = LocalContext.current
-    val activeClients = remember(clients) { clients.filter { it.active } }
+    val clientMap = remember(clients) { clients.associateBy { it.id } }
+    val activeClients = remember(clients) { clients.filter { it.active && !it.isOtherNonPayingClient() } }
 
     // Ponto 2A: Active clients without paid monthly fee for currentMonthYear (excludes Seguro/Jóia)
     val overdueClients = remember(activeClients, payments, currentMonthYear) {
@@ -89,7 +92,7 @@ fun FinanceAdminTools(
 
     // Ponto 7: Accounting CSV export period selector
     var selectedPeriod by remember { mutableStateOf(AccountingExportPeriod.CURRENT_MONTH) }
-    val periodPreview = remember(payments, selectedPeriod, currentMonthYear) {
+    val periodPreview = remember(payments, clientMap, selectedPeriod, currentMonthYear) {
         val allowed = when (selectedPeriod) {
             AccountingExportPeriod.CURRENT_MONTH -> setOf(currentMonthYear)
             AccountingExportPeriod.LAST_6_MONTHS -> {
@@ -101,7 +104,7 @@ fun FinanceAdminTools(
             AccountingExportPeriod.ALL, AccountingExportPeriod.ALL_WITH_FUTURE -> null
         }
         val list = payments.filter {
-            if (!it.paid) return@filter false
+            if (!it.paid || clientMap[it.clientId]?.isOtherNonPayingClient() == true) return@filter false
             when (selectedPeriod) {
                 AccountingExportPeriod.CURRENT_MONTH -> it.monthYear == currentMonthYear
                 AccountingExportPeriod.LAST_6_MONTHS -> allowed != null && it.monthYear in allowed
@@ -201,7 +204,7 @@ fun FinanceAdminTools(
                                         } else {
                                             "Sem valor definido"
                                         }
-                                        val mod = if (client.trainingType == "PERSONALIZADO") "Personalizado" else "Grupo"
+                                        val mod = trainingTypeShortLabel(client.trainingType)
                                         Text(
                                             text = "$mod · $feeLabel",
                                             style = MaterialTheme.typography.labelSmall,

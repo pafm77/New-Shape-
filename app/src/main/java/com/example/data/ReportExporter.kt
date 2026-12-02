@@ -17,6 +17,7 @@ import com.example.data.model.PhysicalCalculations
 import com.example.data.model.WorkoutLoadLogRecord
 import com.example.data.model.WorkoutPlanItemRecord
 import com.example.data.model.WorkoutPlanRecord
+import com.example.data.model.isOtherNonPayingClient
 import com.example.ui.components.parseNumericLoadKg
 import java.io.File
 import java.io.FileOutputStream
@@ -274,7 +275,7 @@ object ReportExporter {
         y = 118f
 
         // Student Info Card
-        val modalityLabel = if (client.trainingType == "PERSONALIZADO") "Treino Personalizado" else "Treino em Grupo"
+        val modalityLabel = com.example.data.model.trainingTypeLongLabel(client.trainingType)
         val limitLabel = if (client.weeklySessionLimit > 0) "${client.weeklySessionLimit}x / semana" else "Sem limite semanal"
         bgPaint.color = cardBg
         canvas.drawRoundRect(margin, y, pageWidth - margin, y + 54f, 8f, 8f, bgPaint)
@@ -486,7 +487,7 @@ object ReportExporter {
 
         val filtered = payments
             .filter {
-                if (!it.paid) return@filter false
+                if (!it.paid || clientMap[it.clientId]?.isOtherNonPayingClient() == true) return@filter false
                 when (period) {
                     AccountingExportPeriod.CURRENT_MONTH -> it.monthYear == currentMonthYear
                     AccountingExportPeriod.LAST_6_MONTHS -> allowedMonths != null && it.monthYear in allowedMonths

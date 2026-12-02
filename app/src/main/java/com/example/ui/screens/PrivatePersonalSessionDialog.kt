@@ -164,7 +164,7 @@ internal fun PrivatePersonalSessionDialog(
                 ) {
                     OutlinedTextField(
                         value = selectedClient?.let {
-                            "${it.name} · ${if (it.trainingType == "PERSONALIZADO") "Personalizado" else "Grupo"}"
+                            "${it.name} · ${com.example.data.model.trainingTypeShortLabel(it.trainingType)}"
                         } ?: "Sem alunos ativos",
                         onValueChange = {},
                         readOnly = true,
@@ -190,10 +190,23 @@ internal fun PrivatePersonalSessionDialog(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(c.name, color = TextPrimaryDark, fontWeight = FontWeight.SemiBold)
+                                        val normType = com.example.data.model.normalizeTrainingType(c.trainingType)
                                         StatusPill(
-                                            text = if (c.trainingType == "PERSONALIZADO") "Pers." else "Grupo",
-                                            textColor = if (c.trainingType == "PERSONALIZADO") NewShapeGoldBright else InfoBlue,
-                                            containerColor = if (c.trainingType == "PERSONALIZADO") NewShapeGoldMuted else InfoBlueContainer
+                                            text = when (normType) {
+                                                "PERSONALIZADO" -> "Pers."
+                                                "OUTROS" -> "Outros"
+                                                else -> "Grupo"
+                                            },
+                                            textColor = when (normType) {
+                                                "PERSONALIZADO" -> NewShapeGoldBright
+                                                "OUTROS" -> TextSecondaryDark
+                                                else -> InfoBlue
+                                            },
+                                            containerColor = when (normType) {
+                                                "PERSONALIZADO" -> NewShapeGoldMuted
+                                                "OUTROS" -> ElevatedCharcoal
+                                                else -> InfoBlueContainer
+                                            }
                                         )
                                     }
                                 },

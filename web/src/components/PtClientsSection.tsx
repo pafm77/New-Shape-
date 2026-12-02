@@ -28,6 +28,9 @@ import {
   WorkoutLoadLogRecord,
   WorkoutPlanItemRecord,
   WorkoutPlanRecord,
+  isOtherNonPayingClient,
+  normalizeTrainingType,
+  trainingTypeShortLabel,
 } from '../types/studio';
 import { openStudentEvolutionPdfReport } from '../services/evolutionReportGenerator';
 import {
@@ -181,8 +184,15 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
 
   const activeClientsList = clients.filter((c) => c.active);
   const baseVisibleClients = showInactive ? clients : activeClientsList;
-  const persCount = baseVisibleClients.filter((c) => c.trainingType === 'PERSONALIZADO').length;
-  const grupoCount = baseVisibleClients.filter((c) => c.trainingType !== 'PERSONALIZADO').length;
+  const persCount = baseVisibleClients.filter(
+    (c) => normalizeTrainingType(c.trainingType) === 'PERSONALIZADO'
+  ).length;
+  const grupoCount = baseVisibleClients.filter(
+    (c) => normalizeTrainingType(c.trainingType) === 'GRUPO'
+  ).length;
+  const outrosCount = baseVisibleClients.filter(
+    (c) => normalizeTrainingType(c.trainingType) === 'OUTROS'
+  ).length;
   const fixedClientsCount = baseVisibleClients.filter((c) => (c.fixedSlots?.length ?? 0) > 0).length;
 
   const fid6Count = baseVisibleClients.filter((c) => clientFidMonthsMap.get(c.id) === 6).length;
@@ -191,8 +201,10 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
   const noFidCount = baseVisibleClients.length - fidAnyCount;
 
   const filtered = baseVisibleClients.filter((c) => {
-    if (typeFilter === 'PERSONALIZADO' && c.trainingType !== 'PERSONALIZADO') return false;
-    if (typeFilter === 'GRUPO' && c.trainingType === 'PERSONALIZADO') return false;
+    const normType = normalizeTrainingType(c.trainingType);
+    if (typeFilter === 'PERSONALIZADO' && normType !== 'PERSONALIZADO') return false;
+    if (typeFilter === 'GRUPO' && normType !== 'GRUPO') return false;
+    if (typeFilter === 'OUTROS' && normType !== 'OUTROS') return false;
     if (fixedOnlyFilter && (c.fixedSlots?.length ?? 0) === 0) return false;
     const effFid = clientFidMonthsMap.get(c.id) || 0;
     if (fidelizacaoFilter === 'ANY_FID' && effFid !== 6 && effFid !== 12) return false;
@@ -210,8 +222,8 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
         <div>
           <h2 className="text-xl font-bold text-[#F4F4F5]">Alunos</h2>
           <p className="text-xs text-[#A1A1AA]">
-            {activeClientsList.length} ativos ({persCount} Personalizado · {grupoCount} Grupo) ·{' '}
-            {clients.length} total
+            {activeClientsList.length} ativos ({persCount} Personalizado · {grupoCount} Grupo
+            {outrosCount > 0 ? ` · ${outrosCount} Outros` : ''}) · {clients.length} total
           </p>
         </div>
         <div className="flex gap-2">
@@ -254,6 +266,7 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
               { id: 'ALL' as const, label: `Todos (${baseVisibleClients.length})` },
               { id: 'PERSONALIZADO' as const, label: `Treino Personalizado (${persCount})` },
               { id: 'GRUPO' as const, label: `Treino em Grupo (${grupoCount})` },
+              { id: 'OUTROS' as const, label: `Outros (${outrosCount})` },
             ] as const
           ).map((opt) => (
             <button
@@ -331,6 +344,8 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
             const upcomingInfo = clientUpcomingBookingsMap.get(c.id);
             const hasBookedTrainings = (upcomingInfo?.confirmed ?? 0) > 0;
             const hasPendingTrainings = (upcomingInfo?.pending ?? 0) > 0;
+            const normType = normalizeTrainingType(c.trainingType);
+            const isExempt = isOtherNonPayingClient(c);
             return (
               <div
                 key={c.id}
@@ -341,8 +356,16 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <h3 className="text-base font-bold text-[#F4F4F5]">{c.name}</h3>
-                      <StatusPill tone={c.trainingType === 'PERSONALIZADO' ? 'gold' : 'blue'}>
-                        {c.trainingType === 'PERSONALIZADO' ? 'Personalizado' : 'Grupo'}
+                      <StatusPill
+                        tone={
+                          normType === 'PERSONALIZADO'
+                            ? 'gold'
+                            : normType === 'OUTROS'
+                            ? 'neutral'
+                            : 'blue'
+                        }
+                      >
+                        {trainingTypeShortLabel(normType)}
                       </StatusPill>
                       {(c.weeklySessionLimit ?? 0) > 0 && (
                         <StatusPill tone="neutral">{c.weeklySessionLimit}x/sem</StatusPill>
@@ -376,10 +399,12 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
                         Fixo: {formatFixedSlotsSummary(c.fixedSlots)}
                       </p>
                     )}
-                    {((isSuperAdmin && c.monthlyFeeEur > 0) || effectiveFid > 0) && (
+                    {((isSuperAdmin && !isExempt && c.monthlyFeeEur > 0) || effectiveFid > 0) && (
                       <p className="mt-1 text-xs font-semibold text-[#EAB308]">
                         {[
-                          isSuperAdmin && c.monthlyFeeEur > 0 ? `€${c.monthlyFeeEur.toFixed(0)}/mês` : '',
+                          isSuperAdmin && !isExempt && c.monthlyFeeEur > 0
+                            ? `€${c.monthlyFeeEur.toFixed(0)}/mês`
+                            : '',
                           effectiveFid > 0 ? `Fidelização ${effectiveFid}m` : '',
                         ]
                           .filter(Boolean)
@@ -388,8 +413,12 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
                     )}
                   </div>
                   {isSuperAdmin && (
-                    <StatusPill tone={monthPay ? 'green' : 'amber'}>
-                      {monthPay ? `Pago €${monthPay.amountEur.toFixed(0)}` : 'Por pagar'}
+                    <StatusPill tone={isExempt ? 'neutral' : monthPay ? 'green' : 'amber'}>
+                      {isExempt
+                        ? 'Isento'
+                        : monthPay
+                        ? `Pago €${monthPay.amountEur.toFixed(0)}`
+                        : 'Por pagar'}
                     </StatusPill>
                   )}
                 </div>
@@ -398,7 +427,7 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
                   className="mt-3 flex items-center justify-between border-t border-[#323238] pt-2.5"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {isSuperAdmin ? (
+                  {isSuperAdmin && !isExempt ? (
                     <button
                       type="button"
                       onClick={() => setPayTarget(c)}
@@ -408,7 +437,9 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
                       {monthPay ? 'Registar outro pagamento' : 'Apontar pagamento'}
                     </button>
                   ) : (
-                    <span className="text-[11px] text-[#71717A]">Perfil & Assiduidade</span>
+                    <span className="text-[11px] text-[#71717A]">
+                      {isExempt ? 'Isento · fora das contas' : 'Perfil & Assiduidade'}
+                    </span>
                   )}
                   <div className="flex items-center gap-3">
                     {isSuperAdmin && (
@@ -568,7 +599,7 @@ const ClientProfileView: React.FC<{
   const [phone, setPhone] = useState(client.phone);
   const [notes, setNotes] = useState(client.notes);
   const [trainingType, setTrainingType] = useState<TrainingType>(
-    client.trainingType === 'PERSONALIZADO' ? 'PERSONALIZADO' : 'GRUPO'
+    normalizeTrainingType(client.trainingType)
   );
   const [weeklySessionLimit, setWeeklySessionLimit] = useState<number>(
     client.weeklySessionLimit ?? 0
@@ -652,8 +683,16 @@ const ClientProfileView: React.FC<{
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-bold text-[#F4F4F5]">{client.name}</h2>
-              <StatusPill tone={client.trainingType === 'PERSONALIZADO' ? 'gold' : 'blue'}>
-                {client.trainingType === 'PERSONALIZADO' ? 'Personalizado' : 'Grupo'}
+              <StatusPill
+                tone={
+                  normalizeTrainingType(client.trainingType) === 'PERSONALIZADO'
+                    ? 'gold'
+                    : normalizeTrainingType(client.trainingType) === 'OUTROS'
+                    ? 'neutral'
+                    : 'blue'
+                }
+              >
+                {trainingTypeShortLabel(client.trainingType)}
               </StatusPill>
               {client.notes.toLowerCase().includes('rgpd aceite') && (
                 <StatusPill tone="green">RGPD ✓</StatusPill>
@@ -1070,18 +1109,22 @@ const ClientProfileView: React.FC<{
             <Input value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div>
-            <FieldLabel>Tipo de Treino</FieldLabel>
-            <div className="grid grid-cols-2 gap-2">
+            <FieldLabel>Tipo de Treino / Categoria</FieldLabel>
+            <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  { id: 'PERSONALIZADO' as const, label: 'Treino Personalizado' },
-                  { id: 'GRUPO' as const, label: 'Treino em Grupo' },
+                  { id: 'PERSONALIZADO' as const, label: 'Personalizado' },
+                  { id: 'GRUPO' as const, label: 'Grupo' },
+                  { id: 'OUTROS' as const, label: 'Outros' },
                 ] as const
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setTrainingType(opt.id)}
+                  onClick={() => {
+                    setTrainingType(opt.id);
+                    if (opt.id === 'OUTROS') setMonthlyFee('');
+                  }}
                   className={`rounded-xl border py-2 text-xs font-bold transition ${
                     trainingType === opt.id
                       ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
@@ -1092,6 +1135,11 @@ const ClientProfileView: React.FC<{
                 </button>
               ))}
             </div>
+            {trainingType === 'OUTROS' && (
+              <p className="mt-1.5 text-[11px] text-[#A1A1AA]">
+                Isento de mensalidade — não entra nas contas, gráficos nem alertas do estúdio.
+              </p>
+            )}
           </div>
           <div>
             <FieldLabel>Limite Semanal de Treinos (Pacote)</FieldLabel>
@@ -1146,7 +1194,11 @@ const ClientProfileView: React.FC<{
               </div>
             </div>
           </div>
-          <div className={`grid grid-cols-1 ${isSuperAdmin ? 'sm:grid-cols-2' : ''} gap-3`}>
+          <div
+            className={`grid grid-cols-1 ${
+              isSuperAdmin && trainingType !== 'OUTROS' ? 'sm:grid-cols-2' : ''
+            } gap-3`}
+          >
             <div>
               <FieldLabel>Telemóvel WhatsApp (opcional)</FieldLabel>
               <Input
@@ -1155,7 +1207,7 @@ const ClientProfileView: React.FC<{
                 placeholder="Sem telemóvel"
               />
             </div>
-            {isSuperAdmin && (
+            {isSuperAdmin && trainingType !== 'OUTROS' && (
               <div>
                 <FieldLabel>Valor Mensalidade (€)</FieldLabel>
                 <Input
@@ -1213,7 +1265,7 @@ const ClientProfileView: React.FC<{
                 name,
                 phone,
                 notes,
-                monthlyFeeEur: Math.max(0, Number(monthlyFee) || 0),
+                monthlyFeeEur: trainingType === 'OUTROS' ? 0 : Math.max(0, Number(monthlyFee) || 0),
                 fidelizacaoMonths: fidMonths,
                 fidelizacaoStartMillis: fidMonths > 0 ? fidStart : 0,
                 trainingType,
@@ -1229,32 +1281,46 @@ const ClientProfileView: React.FC<{
         </div>
       </BrandCard>
 
-      {isSuperAdmin && (
-      <BrandCard highlight={!monthPayment}>
+      {isSuperAdmin && (() => {
+        const isExemptClient = isOtherNonPayingClient(client);
+        return (
+      <BrandCard highlight={!isExemptClient && !monthPayment}>
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-[#F4F4F5]">
               Mensalidade ({currentMonthLabel})
             </h3>
-            <p className={`text-xs ${monthPayment ? 'text-[#22C55E]' : 'text-[#F59E0B]'}`}>
-              {monthPayment
+            <p
+              className={`text-xs ${
+                isExemptClient
+                  ? 'text-[#A1A1AA]'
+                  : monthPayment
+                  ? 'text-[#22C55E]'
+                  : 'text-[#F59E0B]'
+              }`}
+            >
+              {isExemptClient
+                ? 'Categoria Outros — isento de pagamento e excluído das contas do estúdio.'
+                : monthPayment
                 ? `Pago €${monthPayment.amountEur.toFixed(2)} em ${formatShortDate(
                     monthPayment.paidAtMillis
                   )}`
                 : 'Sem registo de pagamento este mês'}
             </p>
           </div>
-          <StatusPill tone={monthPayment ? 'green' : 'amber'}>
-            {monthPayment ? 'Pago ✓' : 'Pendente'}
+          <StatusPill tone={isExemptClient ? 'neutral' : monthPayment ? 'green' : 'amber'}>
+            {isExemptClient ? 'Isento' : monthPayment ? 'Pago ✓' : 'Pendente'}
           </StatusPill>
         </div>
 
-        <div className="mt-3">
-          <GoldButton fullWidth onClick={() => setShowPay(true)}>
-            <CreditCard className="h-4 w-4" />
-            Registar Pagamento de Mensalidade
-          </GoldButton>
-        </div>
+        {!isExemptClient && (
+          <div className="mt-3">
+            <GoldButton fullWidth onClick={() => setShowPay(true)}>
+              <CreditCard className="h-4 w-4" />
+              Registar Pagamento de Mensalidade
+            </GoldButton>
+          </div>
+        )}
 
         {payments.length > 0 && (
           <div className="mt-4 space-y-2 border-t border-[#323238] pt-3">
@@ -1307,7 +1373,8 @@ const ClientProfileView: React.FC<{
           </div>
         )}
       </BrandCard>
-      )}
+        );
+      })()}
 
       {fidelizacoes.length > 0 && (
         <BrandCard>
@@ -1525,12 +1592,13 @@ const NewClientModal: React.FC<{
           </p>
         </div>
         <div>
-          <FieldLabel>Tipo de Treino</FieldLabel>
-          <div className="grid grid-cols-2 gap-2">
+          <FieldLabel>Tipo de Treino / Categoria</FieldLabel>
+          <div className="grid grid-cols-3 gap-2">
             {(
               [
-                { id: 'PERSONALIZADO' as const, label: 'Treino Personalizado' },
-                { id: 'GRUPO' as const, label: 'Treino em Grupo' },
+                { id: 'PERSONALIZADO' as const, label: 'Personalizado' },
+                { id: 'GRUPO' as const, label: 'Grupo' },
+                { id: 'OUTROS' as const, label: 'Outros' },
               ] as const
             ).map((opt) => (
               <button
@@ -1547,6 +1615,11 @@ const NewClientModal: React.FC<{
               </button>
             ))}
           </div>
+          {trainingType === 'OUTROS' && (
+            <p className="mt-1 text-[11px] text-[#A1A1AA]">
+              Não paga mensalidade e não conta para as contas do estúdio.
+            </p>
+          )}
         </div>
         <div>
           <FieldLabel>Limite Semanal de Treinos (Pacote)</FieldLabel>

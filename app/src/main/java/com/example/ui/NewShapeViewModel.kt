@@ -150,21 +150,27 @@ data class StudioUiState(
             return "${months[cal.get(Calendar.MONTH)]} ${cal.get(Calendar.YEAR)}"
         }
 
+    private val payingPayments: List<PaymentRecord>
+        get() {
+            val otherIds = clients.filter { it.isOtherNonPayingClient() }.map { it.id }.toSet()
+            return if (otherIds.isEmpty()) payments else payments.filter { it.clientId !in otherIds }
+        }
+
     val currentMonthRevenueEur: Double
-        get() = payments.filter { it.paid && it.monthYear == currentMonthYear }.sumOf { it.amountEur }
+        get() = payingPayments.filter { it.paid && it.monthYear == currentMonthYear }.sumOf { it.amountEur }
 
     val currentMonthPaymentsCount: Int
-        get() = payments.count { it.paid && it.monthYear == currentMonthYear }
+        get() = payingPayments.count { it.paid && it.monthYear == currentMonthYear }
 
     val totalRevenueEur: Double
-        get() = payments.filter { it.paid }.sumOf { it.amountEur }
+        get() = payingPayments.filter { it.paid }.sumOf { it.amountEur }
 
     val paidPaymentsCount: Int
-        get() = payments.count { it.paid }
+        get() = payingPayments.count { it.paid }
 
     val monthlyAverageRevenueEur: Double
         get() {
-            val paid = payments.filter { it.paid }
+            val paid = payingPayments.filter { it.paid }
             if (paid.isEmpty()) return 0.0
             val distinctMonths = paid.map { it.monthYear }.distinct().size.coerceAtLeast(1)
             return totalRevenueEur / distinctMonths
@@ -172,14 +178,14 @@ data class StudioUiState(
 
     val avgMonthlyPerStudentEur: Double
         get() {
-            val paid = payments.filter { it.paid }
+            val paid = payingPayments.filter { it.paid }
             if (paid.isEmpty()) return 0.0
             val studentMonthPairs = paid.map { "${it.clientId}__${it.monthYear}" }.distinct().size.coerceAtLeast(1)
             return totalRevenueEur / studentMonthPairs
         }
 
     val currentMonthUniqueStudentsCount: Int
-        get() = payments.filter { it.paid && it.monthYear == currentMonthYear }
+        get() = payingPayments.filter { it.paid && it.monthYear == currentMonthYear }
             .map { it.clientId }
             .distinct()
             .size

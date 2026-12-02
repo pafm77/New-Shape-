@@ -31,6 +31,9 @@ import com.example.data.model.FidelizacaoRecord
 import com.example.data.model.PaymentRecord
 import com.example.data.model.PtAccountRecord
 import com.example.data.model.SUPER_ADMIN_EMAIL
+import com.example.data.model.isOtherNonPayingClient
+import com.example.data.model.normalizeTrainingType
+import com.example.data.model.trainingTypeShortLabel
 import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
 import com.example.ui.components.*
@@ -156,7 +159,9 @@ private fun FinancesSection(
     var periodScope by remember { mutableStateOf("REALIZED") }
 
     val nextMonthOption = remember { getNextMonthOption() }
-    val allPaidPayments = remember(state.payments) { state.payments.filter { it.paid } }
+    val allPaidPayments = remember(state.payments, clientMap) {
+        state.payments.filter { it.paid && clientMap[it.clientId]?.isOtherNonPayingClient() != true }
+    }
     val futurePrepaidPayments = remember(allPaidPayments, state.currentMonthYear) {
         allPaidPayments.filter { it.monthYear > state.currentMonthYear }
     }
@@ -710,7 +715,7 @@ private fun FinancesSection(
     }
 
     if (showAddPaymentChooser) {
-        val activeClients = state.clients.filter { it.active }
+        val activeClients = state.clients.filter { it.active && !it.isOtherNonPayingClient() }
         var selected by remember { mutableStateOf(activeClients.firstOrNull()) }
         var expanded by remember { mutableStateOf(false) }
 
@@ -809,7 +814,7 @@ private fun PaymentRowCard(
     onSplit: (() -> Unit)? = null,
     onDelete: () -> Unit
 ) {
-    val isPersonal = trainingType == "PERSONALIZADO"
+    val normType = normalizeTrainingType(trainingType)
     Surface(
         color = CharcoalSurface,
         shape = MaterialTheme.shapes.medium,
@@ -829,9 +834,17 @@ private fun PaymentRowCard(
                     ) {
                         Text(clientName, style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
                         StatusPill(
-                            text = if (isPersonal) "Personalizado" else "Grupo",
-                            textColor = if (isPersonal) NewShapeGoldBright else InfoBlue,
-                            containerColor = if (isPersonal) NewShapeGoldMuted else InfoBlueContainer
+                            text = trainingTypeShortLabel(normType),
+                            textColor = when (normType) {
+                                "PERSONALIZADO" -> NewShapeGoldBright
+                                "OUTROS" -> TextSecondaryDark
+                                else -> InfoBlue
+                            },
+                            containerColor = when (normType) {
+                                "PERSONALIZADO" -> NewShapeGoldMuted
+                                "OUTROS" -> ElevatedCharcoal
+                                else -> InfoBlueContainer
+                            }
                         )
                         if (category == "SEGURO") {
                             StatusPill("Seguro", InfoBlue, InfoBlueContainer)
@@ -942,24 +955,27 @@ private fun FidelizacoesSection(
         }
     }
 
-    val expiringSoon = remember(state.fidelizacoes, now) {
-        state.fidelizacoes
+    val payingFidelizacoes = remember(state.fidelizacoes, clientMap) {
+        state.fidelizacoes.filter { clientMap[it.clientId]?.isOtherNonPayingClient() != true }
+    }
+    val expiringSoon = remember(payingFidelizacoes, now) {
+        payingFidelizacoes
             .filter {
                 val d = ((it.endDateMillis - now) / 86_400_000L).toInt()
                 d in 0..30
             }
             .sortedBy { it.endDateMillis }
     }
-    val expiredList = remember(state.fidelizacoes, now) {
-        state.fidelizacoes
+    val expiredList = remember(payingFidelizacoes, now) {
+        payingFidelizacoes
             .filter { ((it.endDateMillis - now) / 86_400_000L).toInt() < 0 }
             .sortedByDescending { it.endDateMillis }
     }
     val urgentAlerts = remember(expiringSoon, expiredList) { expiringSoon + expiredList }
 
-    val filteredFidelizacoes = remember(state.fidelizacoes, clientMap, searchQuery, statusFilter, now) {
+    val filteredFidelizacoes = remember(payingFidelizacoes, clientMap, searchQuery, statusFilter, now) {
         val q = searchQuery.trim().lowercase()
-        state.fidelizacoes
+        payingFidelizacoes
             .filter { fid ->
                 val daysLeft = ((fid.endDateMillis - now) / 86_400_000L).toInt()
                 when (statusFilter) {
@@ -1230,7 +1246,7 @@ private fun FidelizacoesSection(
     }
 
     if (showCreateChooser) {
-        val activeClients = state.clients.filter { it.active }
+        val activeClients = state.clients.filter { it.active && !it.isOtherNonPayingClient() }
         var selected by remember { mutableStateOf(activeClients.firstOrNull()) }
         var expanded by remember { mutableStateOf(false) }
 

@@ -1,6 +1,33 @@
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'ALTERED' | 'CANCELLED';
 
-export type TrainingType = 'PERSONALIZADO' | 'GRUPO';
+export type TrainingType = 'PERSONALIZADO' | 'GRUPO' | 'OUTROS';
+
+export function normalizeTrainingType(raw?: unknown): TrainingType {
+  const s = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  if (s === 'PERSONALIZADO') return 'PERSONALIZADO';
+  if (s === 'OUTROS') return 'OUTROS';
+  return 'GRUPO';
+}
+
+export function isOtherNonPayingClient(
+  client?: Pick<ClientRecord, 'trainingType'> | null
+): boolean {
+  return normalizeTrainingType(client?.trainingType) === 'OUTROS';
+}
+
+export function trainingTypeShortLabel(raw?: string | null): string {
+  const t = normalizeTrainingType(raw);
+  if (t === 'PERSONALIZADO') return 'Personalizado';
+  if (t === 'OUTROS') return 'Outros';
+  return 'Grupo';
+}
+
+export function trainingTypeLongLabel(raw?: string | null): string {
+  const t = normalizeTrainingType(raw);
+  if (t === 'PERSONALIZADO') return 'Treino Personalizado';
+  if (t === 'OUTROS') return 'Outros (Isento)';
+  return 'Treino em Grupo';
+}
 
 export type AttendanceStatus = '' | 'PENDING' | 'PRESENT' | 'ABSENT';
 

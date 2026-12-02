@@ -113,7 +113,8 @@ private fun studentRelativeDayTag(startMillis: Long): String? {
 internal fun StudentAgendaSection(
     student: ClientRecord,
     state: StudioUiState,
-    viewModel: NewShapeViewModel
+    viewModel: NewShapeViewModel,
+    onOpenBilling: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val bookingActionBusy by viewModel.bookingActionBusy.collectAsStateWithLifecycle()
@@ -350,11 +351,46 @@ internal fun StudentAgendaSection(
         }
 
         item(key = "weekly_goal_streak_card") {
-            WeeklyGoalStreakCard(
-                client = student,
-                bookings = state.bookings,
-                sessions = visibleSessions
-            )
+            if (student.isOtherNonPayingClient()) {
+                WeeklyGoalStreakCard(
+                    client = student,
+                    bookings = state.bookings,
+                    sessions = visibleSessions,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val isCompact = maxWidth < 520.dp
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
+                    ) {
+                        WeeklyGoalStreakCard(
+                            client = student,
+                            bookings = state.bookings,
+                            sessions = visibleSessions,
+                            compact = isCompact,
+                            modifier = Modifier
+                                .weight(if (isCompact) 1.35f else 1.6f)
+                                .fillMaxHeight()
+                        )
+                        StudentMonthlyFeeCard(
+                            client = student,
+                            payments = state.payments,
+                            currentMonthYear = state.currentMonthYear,
+                            currentMonthLabel = state.currentMonthLabel,
+                            paymentsLoaded = state.paymentsLoaded,
+                            onOpenBilling = onOpenBilling,
+                            compact = isCompact,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+                }
+            }
         }
 
         if (nextWorkoutItem != null) {

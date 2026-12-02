@@ -13,6 +13,7 @@ import { BarChart3, ShieldCheck } from 'lucide-react';
 import {
   ClientRecord,
   PaymentRecord,
+  isOtherNonPayingClient,
   isSuperAdminEmail,
 } from '../types/studio';
 import { BrandCard, StatusPill } from './UiPrimitives';
@@ -175,9 +176,10 @@ export const FinanceChart: React.FC<FinanceChartProps> = ({
 
     payments.forEach((p) => {
       if (!p.paid || !p.monthYear) return;
+      const client = clientMap.get(p.clientId);
+      if (isOtherNonPayingClient(client)) return;
       const bucket = bucketMap.get(p.monthYear);
       if (!bucket) return;
-      const client = clientMap.get(p.clientId);
       const isPersonalizado = client?.trainingType === 'PERSONALIZADO';
       if (isPersonalizado) {
         bucket.personalizado = Number((bucket.personalizado + p.amountEur).toFixed(2));

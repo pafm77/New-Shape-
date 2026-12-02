@@ -34,6 +34,7 @@ import com.example.data.model.BookingRecord
 import com.example.data.model.ClientRecord
 import com.example.data.model.FidelizacaoRecord
 import com.example.data.model.PaymentRecord
+import com.example.data.model.isOtherNonPayingClient
 import com.example.ui.theme.*
 import java.util.Calendar
 import java.util.Locale
@@ -140,6 +141,7 @@ fun BusinessSummaryCard(
         val currentMonthYear = monthDefs.lastOrNull()?.first.orEmpty()
         val prevMonthYear = monthDefs.getOrNull(monthDefs.lastIndex - 1)?.first.orEmpty()
         val clientMap = clients.associateBy { it.id }
+        val payingClients = clients.filter { !it.isOtherNonPayingClient() }
 
         val mensalMap = mutableMapOf<String, Double>()
         val extraMap = mutableMapOf<String, Double>()
@@ -148,7 +150,7 @@ fun BusinessSummaryCard(
         val payersMap = mutableMapOf<String, MutableSet<String>>()
 
         var futurePrepaid = 0.0
-        payments.filter { it.paid && it.monthYear.isNotBlank() }.forEach { p ->
+        payments.filter { it.paid && it.monthYear.isNotBlank() && clientMap[it.clientId]?.isOtherNonPayingClient() != true }.forEach { p ->
             if (currentMonthYear.isNotBlank() && p.monthYear > currentMonthYear) {
                 futurePrepaid += p.amountEur
             } else {
@@ -179,7 +181,7 @@ fun BusinessSummaryCard(
         }
         val earliestPayByClient = mutableMapOf<String, String>()
         payments.forEach { p ->
-            if (p.paid && p.monthYear.isNotBlank()) {
+            if (p.paid && p.monthYear.isNotBlank() && clientMap[p.clientId]?.isOtherNonPayingClient() != true) {
                 val cur = earliestPayByClient[p.clientId]
                 if (cur == null || p.monthYear < cur) earliestPayByClient[p.clientId] = p.monthYear
             }
@@ -196,7 +198,7 @@ fun BusinessSummaryCard(
         val newPersMap = mutableMapOf<String, Int>()
         val newNamesMap = mutableMapOf<String, MutableList<String>>()
 
-        clients.forEach { c ->
+        payingClients.forEach { c ->
             val createdMs = c.createdAt?.toDate()?.time ?: 0L
             val joinYm = when {
                 createdMs > 0L -> millisToMonthYear(createdMs)
@@ -244,9 +246,9 @@ fun BusinessSummaryCard(
             kotlin.math.round(((curMensal - prevMensal) / prevMensal) * 100.0).toInt()
         } else null
 
-        val activeClients = clients.filter { it.active }
+        val activeClients = payingClients.filter { it.active }
         val activeCount = activeClients.size
-        val totalCount = clients.size
+        val totalCount = payingClients.size
         val activeRetPct = if (totalCount > 0) ((activeCount * 100.0) / totalCount).toInt() else 0
 
         var c12 = 0
@@ -278,6 +280,7 @@ fun BusinessSummaryCard(
 
         val now = System.currentTimeMillis()
         val expiringSoon = fidelizacoes.count { f ->
+            if (clientMap[f.clientId]?.isOtherNonPayingClient() == true) return@count false
             val d = ((f.endDateMillis - now) / 86_400_000L).toInt()
             d in 0..30
         }

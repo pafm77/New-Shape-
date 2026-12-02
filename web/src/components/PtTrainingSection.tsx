@@ -14,6 +14,8 @@ import {
   WorkoutLoadLogRecord,
   WorkoutPlanItemRecord,
   WorkoutPlanRecord,
+  normalizeTrainingType,
+  trainingTypeShortLabel,
 } from '../types/studio';
 import * as repo from '../services/firestoreRepository';
 import { DEFAULT_MUSCLE_GROUPS } from '../data/seedCatalog';
@@ -1141,8 +1143,16 @@ const NewPlanModal: React.FC<{
                         />
                         <span className="font-semibold text-[#F4F4F5]">{c.name}</span>
                       </span>
-                      <StatusPill tone={c.trainingType === 'PERSONALIZADO' ? 'gold' : 'blue'}>
-                        {c.trainingType === 'PERSONALIZADO' ? 'Personalizado' : 'Grupo'}
+                      <StatusPill
+                        tone={
+                          normalizeTrainingType(c.trainingType) === 'PERSONALIZADO'
+                            ? 'gold'
+                            : normalizeTrainingType(c.trainingType) === 'OUTROS'
+                            ? 'neutral'
+                            : 'blue'
+                        }
+                      >
+                        {trainingTypeShortLabel(c.trainingType)}
                       </StatusPill>
                     </label>
                   );
@@ -1249,8 +1259,16 @@ const AssignPlanToClientsModal: React.FC<{
                       />
                       <span className="font-semibold text-[#F4F4F5]">{c.name}</span>
                     </span>
-                    <StatusPill tone={c.trainingType === 'PERSONALIZADO' ? 'gold' : 'blue'}>
-                      {c.trainingType === 'PERSONALIZADO' ? 'Personalizado' : 'Grupo'}
+                    <StatusPill
+                      tone={
+                        normalizeTrainingType(c.trainingType) === 'PERSONALIZADO'
+                          ? 'gold'
+                          : normalizeTrainingType(c.trainingType) === 'OUTROS'
+                          ? 'neutral'
+                          : 'blue'
+                      }
+                    >
+                      {trainingTypeShortLabel(c.trainingType)}
                     </StatusPill>
                   </label>
                 ))}

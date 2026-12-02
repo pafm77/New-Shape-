@@ -34,6 +34,27 @@ data class ClientRecord(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+fun normalizeTrainingType(raw: String?): String = when (raw?.trim()?.uppercase()) {
+    "PERSONALIZADO" -> "PERSONALIZADO"
+    "OUTROS" -> "OUTROS"
+    else -> "GRUPO"
+}
+
+fun ClientRecord.isOtherNonPayingClient(): Boolean =
+    normalizeTrainingType(trainingType) == "OUTROS"
+
+fun trainingTypeShortLabel(raw: String?): String = when (normalizeTrainingType(raw)) {
+    "PERSONALIZADO" -> "Personalizado"
+    "OUTROS" -> "Outros"
+    else -> "Grupo"
+}
+
+fun trainingTypeLongLabel(raw: String?): String = when (normalizeTrainingType(raw)) {
+    "PERSONALIZADO" -> "Treino Personalizado"
+    "OUTROS" -> "Outros (Isento)"
+    else -> "Treino em Grupo"
+}
+
 @Keep
 @IgnoreExtraProperties
 data class TrainingWeekRecord(

@@ -48,6 +48,7 @@ import {
   WorkoutPlanRecord,
   isPtOnlyPersonalSession,
   isSuperAdminEmail,
+  normalizeTrainingType,
   shouldBePtPrivatePersonal,
 } from '../types/studio';
 import {
@@ -158,7 +159,7 @@ function mapClientRecord(uid: string, id: string, d: Record<string, unknown>): C
     monthlyFeeEur: Number(d.monthlyFeeEur ?? 0),
     fidelizacaoMonths: Number(d.fidelizacaoMonths ?? 0),
     fidelizacaoStartMillis: Number(d.fidelizacaoStartMillis ?? 0),
-    trainingType: d.trainingType === 'PERSONALIZADO' ? 'PERSONALIZADO' : 'GRUPO',
+    trainingType: normalizeTrainingType(d.trainingType),
     weeklySessionLimit: Number(d.weeklySessionLimit ?? 0),
     fixedSlots: Array.isArray(d.fixedSlots)
       ? normalizeFixedSlots(d.fixedSlots.map(String))
@@ -1443,9 +1444,15 @@ export async function addClient(
   if (payload.fidelizacaoStartMillis !== undefined) {
     docData.fidelizacaoStartMillis = Math.max(0, Math.round(payload.fidelizacaoStartMillis));
   }
+  const resolvedTrainingType: TrainingType =
+    payload.trainingType !== undefined
+      ? normalizeTrainingType(payload.trainingType)
+      : 'GRUPO';
   if (payload.trainingType !== undefined) {
-    docData.trainingType =
-      payload.trainingType === 'PERSONALIZADO' ? 'PERSONALIZADO' : 'GRUPO';
+    docData.trainingType = resolvedTrainingType;
+  }
+  if (resolvedTrainingType === 'OUTROS') {
+    docData.monthlyFeeEur = 0;
   }
   if (payload.weeklySessionLimit !== undefined) {
     docData.weeklySessionLimit = Math.max(
@@ -1470,7 +1477,9 @@ export async function addClient(
 
 export async function updateClient(uid: string, client: ClientRecord): Promise<void> {
   const fidMonths = client.fidelizacaoMonths === 6 || client.fidelizacaoMonths === 12 ? client.fidelizacaoMonths : 0;
-  const trainingType: TrainingType = client.trainingType === 'PERSONALIZADO' ? 'PERSONALIZADO' : 'GRUPO';
+  const trainingType: TrainingType = normalizeTrainingType(client.trainingType);
+  const monthlyFeeEur =
+    trainingType === 'OUTROS' ? 0 : Math.max(0, Math.min(100000, client.monthlyFeeEur));
   const weeklySessionLimit = Math.max(0, Math.min(21, Math.round(client.weeklySessionLimit ?? 0)));
   const weeklyGoalSessions = Math.max(0, Math.min(14, Math.round(client.weeklyGoalSessions ?? 0)));
   const rawBirth = (client.birthDate || '').trim();
@@ -1481,7 +1490,7 @@ export async function updateClient(uid: string, client: ClientRecord): Promise<v
     notes: client.notes.trim().slice(0, 500),
     active: client.active,
     newClient: false,
-    monthlyFeeEur: Math.max(0, Math.min(100000, client.monthlyFeeEur)),
+    monthlyFeeEur,
     fidelizacaoMonths: fidMonths,
     fidelizacaoStartMillis: Math.max(0, Math.round(client.fidelizacaoStartMillis)),
     trainingType,

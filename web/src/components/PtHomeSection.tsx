@@ -43,6 +43,8 @@ import {
   WeekResponseRecord,
   getWeekDayWorkoutType,
   isPtOnlyPersonalSession,
+  normalizeTrainingType,
+  trainingTypeShortLabel,
   shouldBePtPrivatePersonal,
 } from '../types/studio';
 import { DayWorkoutTypesModal } from './DayWorkoutTypesModal';
@@ -2077,9 +2079,15 @@ const SessionDetailModal: React.FC<{
                             {c.name}
                           </p>
                           <StatusPill
-                            tone={c.trainingType === 'PERSONALIZADO' ? 'gold' : 'blue'}
+                            tone={
+                              normalizeTrainingType(c.trainingType) === 'PERSONALIZADO'
+                                ? 'gold'
+                                : normalizeTrainingType(c.trainingType) === 'OUTROS'
+                                ? 'neutral'
+                                : 'blue'
+                            }
                           >
-                            {c.trainingType === 'PERSONALIZADO' ? 'Personalizado' : 'Grupo'}
+                            {trainingTypeShortLabel(c.trainingType)}
                           </StatusPill>
                         </div>
                         <p className="text-xs text-[#A1A1AA]">{formatPhoneDisplay(c.phone)}</p>

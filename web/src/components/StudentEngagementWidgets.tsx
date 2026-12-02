@@ -5,6 +5,7 @@ import {
   Cake,
   CalendarDays,
   CheckCircle2,
+  CreditCard,
   Dumbbell,
   Flame,
   Footprints,
@@ -24,6 +25,7 @@ import {
   AnnouncementReadRecord,
   BookingRecord,
   ClientRecord,
+  PaymentRecord,
   PhysicalAssessmentRecord,
   StudioAnnouncementRecord,
   TrainingSessionRecord,
@@ -31,7 +33,7 @@ import {
   WorkoutFeedbackRecord,
   WorkoutLoadLogRecord,
 } from '../types/studio';
-import { buildWhatsAppUrl, formatShortDate } from '../data/seedCatalog';
+import { buildWhatsAppUrl, formatShortDate, isExtraFeePayment } from '../data/seedCatalog';
 import { BrandCard, FieldLabel, GoldButton, Input, Modal, SecondaryButton, StatusPill, Textarea } from './UiPrimitives';
 
 // --- Date & Birthday Utilities ---
@@ -391,97 +393,215 @@ export const WeeklyGoalStreakCard: React.FC<{
   const goalMet = currentWeekCount >= goal;
 
   return (
-    <BrandCard highlight={goalMet} className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#3D3314] text-[#EAB308]">
-            <Target className="h-4.5 w-4.5" />
+    <BrandCard
+      highlight={goalMet}
+      className="h-full flex flex-col justify-between gap-2.5 sm:gap-3 !p-3 sm:!p-4"
+    >
+      <div className="space-y-2.5 sm:space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl bg-[#3D3314] text-[#EAB308]">
+              <Target className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-xs sm:text-sm font-extrabold leading-tight text-[#F4F4F5]">
+                Meta Semanal & Sequência
+              </h3>
+              <p className="truncate text-[11px] sm:text-xs text-[#A1A1AA]">
+                {currentWeekCount}/{goal} treino{goal === 1 ? '' : 's'} esta semana
+              </p>
+            </div>
           </div>
-          <div>
-            <h3 className="text-sm font-extrabold text-[#F4F4F5]">Meta Semanal & Sequência</h3>
-            <p className="text-xs text-[#A1A1AA]">
-              {currentWeekCount} de {goal} treino{goal === 1 ? '' : 's'} confirmado
-              {currentWeekCount === 1 ? '' : 's'} esta semana
-            </p>
+          <div className="flex flex-wrap items-center gap-1">
+            {goalMet ? (
+              <StatusPill tone="green">
+                <Sparkles className="h-3 w-3" />
+                Meta cumprida!
+              </StatusPill>
+            ) : (
+              <StatusPill tone="gold">
+                Falta{goal - currentWeekCount === 1 ? '' : 'm'} {goal - currentWeekCount}
+              </StatusPill>
+            )}
+            {streakWeeks > 0 && (
+              <StatusPill tone="amber">
+                <Flame className="h-3 w-3" />
+                {streakWeeks}s
+              </StatusPill>
+            )}
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          {goalMet ? (
-            <StatusPill tone="green">
-              <Sparkles className="h-3.5 w-3.5" />
-              Meta cumprida!
-            </StatusPill>
-          ) : (
-            <StatusPill tone="gold">
-              Falta{goal - currentWeekCount === 1 ? '' : 'm'} {goal - currentWeekCount}
-            </StatusPill>
-          )}
-          {streakWeeks > 0 && (
-            <StatusPill tone="amber">
-              <Flame className="h-3.5 w-3.5" />
-              {streakWeeks} sem. seguida{streakWeeks === 1 ? '' : 's'}
-            </StatusPill>
-          )}
-        </div>
-      </div>
 
-      <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#242429]">
-        <div
-          className={`h-full rounded-full transition-all duration-500 ${
-            goalMet ? 'bg-[#22C55E]' : 'bg-[#EAB308]'
-          }`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-
-      {/* 6-week streak visual strip */}
-      <div className="grid grid-cols-6 gap-1.5">
-        {recentWeeks.map((slot) => (
+        <div className="h-2 w-full overflow-hidden rounded-full bg-[#242429]">
           <div
-            key={slot.wkStart}
-            className={`rounded-xl border px-1 py-1.5 text-center transition ${
-              slot.met
-                ? 'border-[#22C55E]/60 bg-[#143521]/60'
-                : slot.isCurrent
-                  ? 'border-[#EAB308]/60 bg-[#3D3314]/45'
-                  : 'border-[#323238] bg-[#242429]'
+            className={`h-full rounded-full transition-all duration-500 ${
+              goalMet ? 'bg-[#22C55E]' : 'bg-[#EAB308]'
             }`}
-          >
-            <p
-              className={`text-[11px] font-extrabold ${
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+
+        {/* Visual streak strip: last 4 weeks on narrow mobile side-by-side, 6 weeks on sm+ */}
+        <div className="grid grid-cols-4 sm:grid-cols-6 gap-1 sm:gap-1.5">
+          {recentWeeks.map((slot, idx) => (
+            <div
+              key={slot.wkStart}
+              className={`${idx < 2 ? 'hidden sm:block' : ''} rounded-lg sm:rounded-xl border px-1 py-1 sm:py-1.5 text-center transition ${
                 slot.met
-                  ? 'text-[#22C55E]'
+                  ? 'border-[#22C55E]/60 bg-[#143521]/60'
                   : slot.isCurrent
-                    ? 'text-[#FACC15]'
-                    : 'text-[#A1A1AA]'
+                    ? 'border-[#EAB308]/60 bg-[#3D3314]/45'
+                    : 'border-[#323238] bg-[#242429]'
               }`}
             >
-              {slot.met ? '✓' : `${slot.count}/${goal}`}
-            </p>
-            <p
-              className={`mt-0.5 truncate text-[10px] ${
-                slot.isCurrent ? 'font-bold text-[#F4F4F5]' : 'text-[#A1A1AA]'
-              }`}
-            >
-              {slot.label}
-            </p>
-          </div>
-        ))}
+              <p
+                className={`text-[10px] sm:text-[11px] font-extrabold ${
+                  slot.met
+                    ? 'text-[#22C55E]'
+                    : slot.isCurrent
+                      ? 'text-[#FACC15]'
+                      : 'text-[#A1A1AA]'
+                }`}
+              >
+                {slot.met ? '✓' : `${slot.count}/${goal}`}
+              </p>
+              <p
+                className={`mt-0.5 truncate text-[9px] sm:text-[10px] ${
+                  slot.isCurrent ? 'font-bold text-[#F4F4F5]' : 'text-[#A1A1AA]'
+                }`}
+              >
+                {slot.label}
+              </p>
+            </div>
+          ))}
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#A1A1AA]">
-        <span>
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-[#A1A1AA]">
+        <span className="truncate">
           {streakWeeks > 0
-            ? `🔥 Estás numa sequência de ${streakWeeks} semana${streakWeeks === 1 ? '' : 's'} a cumprir o objetivo!`
+            ? `🔥 ${streakWeeks} semana${streakWeeks === 1 ? '' : 's'} seguida${streakWeeks === 1 ? '' : 's'}!`
             : goalMet
-              ? 'Excelente trabalho! Continua assim na próxima semana para construir a tua sequência.'
-              : 'Confirma os teus treinos da semana para manter o ritmo e ativar a tua sequência.'}
+              ? 'Objetivo concluído! Mantém o ritmo.'
+              : 'Confirma os teus treinos da semana.'}
         </span>
         {bestStreak > 1 && (
-          <span className="font-semibold text-[#FACC15]">Recorde: {bestStreak} sem.</span>
+          <span className="shrink-0 font-semibold text-[#FACC15]">Recorde: {bestStreak}s</span>
         )}
       </div>
     </BrandCard>
+  );
+};
+
+// --- 3A. Student Portal: Current-Month Monthly Fee Status Card ---
+export const StudentMonthlyFeeCard: React.FC<{
+  client: ClientRecord;
+  payments: PaymentRecord[];
+  currentMonthYear: string;
+  currentMonthLabel: string;
+  paymentsLoaded?: boolean;
+  onOpenBilling: () => void;
+}> = ({
+  client,
+  payments,
+  currentMonthYear,
+  currentMonthLabel,
+  paymentsLoaded = true,
+  onOpenBilling,
+}) => {
+  const currentPayment = useMemo(
+    () =>
+      payments.find(
+        (p) =>
+          p.clientId === client.id &&
+          p.monthYear === currentMonthYear &&
+          p.paid &&
+          !isExtraFeePayment(p.note)
+      ),
+    [payments, client.id, currentMonthYear]
+  );
+
+  const isPaid = Boolean(currentPayment);
+  const borderClass = !paymentsLoaded
+    ? 'border-[#323238]'
+    : isPaid
+      ? 'border-[#22C55E]/70 hover:border-[#22C55E]'
+      : 'border-[#F59E0B]/75 hover:border-[#FACC15]';
+
+  const formatEur = (val: number) =>
+    Number.isInteger(val) ? `€${val}` : `€${val.toFixed(2)}`;
+
+  const detailText = !paymentsLoaded
+    ? 'A carregar estado...'
+    : currentPayment
+      ? currentPayment.paidAtMillis > 0
+        ? `${formatEur(currentPayment.amountEur)} · ${formatShortDate(currentPayment.paidAtMillis)}`
+        : `Liquidada (${formatEur(currentPayment.amountEur)})`
+      : client.monthlyFeeEur > 0
+        ? `${formatEur(client.monthlyFeeEur)}/mês pendente`
+        : 'Pagamento pendente';
+
+  return (
+    <button
+      type="button"
+      onClick={onOpenBilling}
+      data-testid="student_monthly_fee_summary_card"
+      className={`h-full w-full rounded-2xl border bg-[#1B1B1E] p-3 sm:p-4 text-left shadow-sm transition flex flex-col justify-between gap-2.5 ${borderClass}`}
+    >
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <div
+            className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl ${
+              !paymentsLoaded
+                ? 'bg-[#242429] text-[#A1A1AA]'
+                : isPaid
+                  ? 'bg-[#143521] text-[#22C55E]'
+                  : 'bg-[#3D2E10] text-[#F59E0B]'
+            }`}
+          >
+            {isPaid ? (
+              <CheckCircle2 className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+            ) : (
+              <CreditCard className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+            )}
+          </div>
+          <div className="min-w-0">
+            <h3 className="truncate text-xs sm:text-sm font-extrabold leading-tight text-[#F4F4F5]">
+              Mensalidade
+            </h3>
+            <p className="truncate text-[10px] sm:text-xs text-[#A1A1AA]">
+              {currentMonthLabel}
+            </p>
+          </div>
+        </div>
+
+        <div>
+          {!paymentsLoaded ? (
+            <StatusPill tone="neutral">A verificar...</StatusPill>
+          ) : isPaid ? (
+            <StatusPill tone="green">Paga ✓</StatusPill>
+          ) : (
+            <StatusPill tone="amber">Por pagar</StatusPill>
+          )}
+        </div>
+
+        <p
+          className={`text-[11px] sm:text-xs font-semibold leading-snug ${
+            !paymentsLoaded
+              ? 'text-[#A1A1AA]'
+              : isPaid
+                ? 'text-[#4ADE80]'
+                : 'text-[#F4F4F5]'
+          }`}
+        >
+          {detailText}
+        </p>
+      </div>
+
+      <span className="text-[10px] sm:text-[11px] font-bold text-[#FACC15]">
+        Ver histórico →
+      </span>
+    </button>
   );
 };
 

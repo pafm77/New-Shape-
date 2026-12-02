@@ -21,6 +21,8 @@ import {
   TrainingWeekRecord,
   getWeekDayWorkoutType,
   isPtOnlyPersonalSession,
+  normalizeTrainingType,
+  trainingTypeShortLabel,
 } from '../types/studio';
 import {
   DAYS_PT,
@@ -576,12 +578,14 @@ export const PtTrainingAgendaView: React.FC<PtTrainingAgendaViewProps> = ({
                                 </span>
                                 <StatusPill
                                   tone={
-                                    client.trainingType === 'PERSONALIZADO' ? 'gold' : 'blue'
+                                    normalizeTrainingType(client.trainingType) === 'PERSONALIZADO'
+                                      ? 'gold'
+                                      : normalizeTrainingType(client.trainingType) === 'OUTROS'
+                                      ? 'neutral'
+                                      : 'blue'
                                   }
                                 >
-                                  {client.trainingType === 'PERSONALIZADO'
-                                    ? 'Personalizado'
-                                    : 'Grupo'}
+                                  {trainingTypeShortLabel(client.trainingType)}
                                 </StatusPill>
                               </div>
                               <p className="text-[11px] text-[#A1A1AA]">

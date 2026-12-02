@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { EyeOff, Plus, Search } from 'lucide-react';
-import { ClientRecord } from '../types/studio';
+import { ClientRecord, trainingTypeShortLabel } from '../types/studio';
 import { FieldLabel, GoldButton, Input, Modal, SecondaryButton } from './UiPrimitives';
 
 interface PrivatePersonalSessionModalProps {
@@ -161,8 +161,7 @@ export const PrivatePersonalSessionModal: React.FC<PrivatePersonalSessionModalPr
             ) : (
               filteredClients.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.trainingType === 'PERSONALIZADO' ? ' · Personalizado' : ' · Grupo'}
+                  {c.name} · {trainingTypeShortLabel(c.trainingType)}
                 </option>
               ))
             )}

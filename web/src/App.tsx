@@ -784,7 +784,9 @@ export function App() {
     }
     if (
       (role === 'PT' && isSuperAdmin && (ptTab === 'management' || ptTab === 'clients')) ||
-      (role === 'STUDENT' && studentTab === 'mensalidade' && (Boolean(externalScopedClientId) || isSuperAdmin))
+      (role === 'STUDENT' &&
+        studentTab === 'agenda' &&
+        (Boolean(externalScopedClientId) || isSuperAdmin))
     ) {
       void loadSecondaryBundle('payments');
     }
@@ -1427,6 +1429,7 @@ export function App() {
           onSignOut={handleSignOut}
           onBanner={showBanner}
           onTabChange={setStudentTab}
+          paymentsLoaded={loadedBundles.payments || (!externalScopedClientId && !isSuperAdmin)}
           onRefreshTab={(currentTab) => {
             if (currentTab === 'treino') {
               void loadSecondaryBundle('training', true);
@@ -1435,9 +1438,6 @@ export function App() {
               void loadSecondaryBundle('assessments', true);
               void loadSecondaryBundle('training', true);
               showBanner('Avaliações atualizadas.');
-            } else if (currentTab === 'mensalidade') {
-              void loadSecondaryBundle('payments', true);
-              showBanner('Mensalidade atualizada.');
             }
           }}
         />

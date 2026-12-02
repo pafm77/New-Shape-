@@ -1338,7 +1338,7 @@ private fun NewWorkoutPlanDialog(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(c.name, style = MaterialTheme.typography.bodySmall, color = TextPrimaryDark)
                                         Text(
-                                            if (c.trainingType == "PERSONALIZADO") "Personalizado" else "Grupo",
+                                            com.example.data.model.trainingTypeShortLabel(c.trainingType),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (c.trainingType == "PERSONALIZADO") NewShapeGold else TextSecondaryDark
                                         )
@@ -1466,7 +1466,7 @@ private fun AssignWorkoutPlanDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(c.name, style = MaterialTheme.typography.bodySmall, color = TextPrimaryDark)
                                     Text(
-                                        if (c.trainingType == "PERSONALIZADO") "Personalizado" else "Grupo",
+                                        com.example.data.model.trainingTypeShortLabel(c.trainingType),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (c.trainingType == "PERSONALIZADO") NewShapeGold else TextSecondaryDark
                                     )

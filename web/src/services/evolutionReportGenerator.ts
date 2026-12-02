@@ -6,6 +6,7 @@ import {
   WorkoutLoadLogRecord,
   WorkoutPlanItemRecord,
   WorkoutPlanRecord,
+  trainingTypeLongLabel,
 } from '../types/studio';
 import { formatPhoneDisplay, formatShortDate } from '../data/seedCatalog';
 import { computeClientExercisePrs } from '../components/ExerciseProgressModal';
@@ -74,8 +75,7 @@ export function openStudentEvolutionPdfReport(input: StudentEvolutionReportInput
   const prList = Array.from(prMap.values()).sort((a, b) => b.prKg - a.prKg);
 
   const generatedDate = formatShortDate(Date.now());
-  const trainingLabel =
-    client.trainingType === 'PERSONALIZADO' ? 'Treino Personalizado' : 'Treino em Grupo';
+  const trainingLabel = trainingTypeLongLabel(client.trainingType);
   const weeklyLimitLabel =
     client.weeklySessionLimit && client.weeklySessionLimit > 0
       ? `${client.weeklySessionLimit}x / semana`

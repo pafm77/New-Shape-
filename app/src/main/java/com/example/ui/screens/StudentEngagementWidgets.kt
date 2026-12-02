@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,7 +22,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.SeedCatalog
 import com.example.data.model.*
 import com.example.ui.components.BrandCard
 import com.example.ui.components.StatusPill
@@ -355,7 +359,9 @@ fun BirthDateReminderBanner(
 fun WeeklyGoalStreakCard(
     client: ClientRecord,
     bookings: List<BookingRecord>,
-    sessions: List<TrainingSessionRecord>
+    sessions: List<TrainingSessionRecord>,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val goal = remember(client.weeklyGoalSessions, client.weeklySessionLimit) {
         when {
@@ -430,136 +436,344 @@ fun WeeklyGoalStreakCard(
     val bestStreak = streakData.bestStreak
     val progress = (currentCount.toFloat() / goal.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     val goalMet = currentCount >= goal
+    val visibleSlots = if (compact) streakData.recentSlots.takeLast(4) else streakData.recentSlots
 
-    BrandCard(highlightBorder = goalMet) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = NewShapeGoldMuted,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.Flag,
-                            contentDescription = "Meta semanal",
-                            tint = NewShapeGold,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Column {
-                    Text(
-                        "Meta Semanal & Sequência",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = TextPrimaryDark
-                    )
-                    Text(
-                        "$currentCount de $goal treino${if (goal == 1) "" else "s"} esta semana",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryDark
-                    )
-                }
-            }
-            StatusPill(
-                text = if (goalMet) "Meta cumprida!" else "Falta ${goal - currentCount}",
-                textColor = if (goalMet) ConfirmedGreen else NewShapeGoldBright,
-                containerColor = if (goalMet) ConfirmedGreenContainer else NewShapeGoldMuted
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-        LinearProgressIndicator(
-            progress = { progress },
+    Surface(
+        color = CharcoalSurface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(
+            width = if (goalMet) 1.5.dp else 1.dp,
+            color = if (goalMet) NewShapeGold else HairlineBorder
+        ),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp)),
-            color = if (goalMet) ConfirmedGreen else NewShapeGold,
-            trackColor = ElevatedCharcoal
-        )
-
-        Spacer(Modifier.height(10.dp))
-        // 6-Week Visual Streak Strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .fillMaxSize()
+                .padding(if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            streakData.recentSlots.forEach { slot ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = when {
-                        slot.met -> ConfirmedGreenContainer.copy(alpha = 0.7f)
-                        slot.isCurrent -> NewShapeGoldMuted.copy(alpha = 0.45f)
-                        else -> ElevatedCharcoal
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            slot.met -> ConfirmedGreen.copy(alpha = 0.65f)
-                            slot.isCurrent -> NewShapeGold.copy(alpha = 0.65f)
-                            else -> HairlineBorder
-                        }
-                    ),
-                    modifier = Modifier.weight(1f)
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = if (slot.met) "✓" else "${slot.count}/$goal",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = when {
-                                slot.met -> ConfirmedGreen
-                                slot.isCurrent -> NewShapeGoldBright
-                                else -> TextSecondaryDark
+                        Surface(
+                            shape = RoundedCornerShape(if (compact) 10.dp else 12.dp),
+                            color = NewShapeGoldMuted,
+                            modifier = Modifier.size(if (compact) 30.dp else 38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Flag,
+                                    contentDescription = "Meta semanal",
+                                    tint = NewShapeGold,
+                                    modifier = Modifier.size(if (compact) 16.dp else 20.dp)
+                                )
                             }
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = slot.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (slot.isCurrent) TextPrimaryDark else TextSecondaryDark,
-                            maxLines = 1
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Meta Semanal & Sequência",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontSize = if (compact) 12.sp else 14.sp,
+                                lineHeight = if (compact) 15.sp else 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = TextPrimaryDark,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "$currentCount/$goal treino${if (goal == 1) "" else "s"} esta semana",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = if (compact) 11.sp else 12.sp,
+                                color = TextSecondaryDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (!compact) {
+                        Spacer(Modifier.width(8.dp))
+                        StatusPill(
+                            text = if (goalMet) "Meta cumprida!" else "Falta ${goal - currentCount}",
+                            textColor = if (goalMet) ConfirmedGreen else NewShapeGoldBright,
+                            containerColor = if (goalMet) ConfirmedGreenContainer else NewShapeGoldMuted
                         )
                     }
                 }
+
+                if (compact) {
+                    Spacer(Modifier.height(6.dp))
+                    StatusPill(
+                        text = if (goalMet) "Meta cumprida!" else "Falta ${goal - currentCount}",
+                        textColor = if (goalMet) ConfirmedGreen else NewShapeGoldBright,
+                        containerColor = if (goalMet) ConfirmedGreenContainer else NewShapeGoldMuted
+                    )
+                }
+
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = if (goalMet) ConfirmedGreen else NewShapeGold,
+                    trackColor = ElevatedCharcoal
+                )
+
+                Spacer(Modifier.height(if (compact) 8.dp else 10.dp))
+                // Visual Streak Strip (4 weeks on compact side-by-side, 6 weeks on wider screens)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
+                ) {
+                    visibleSlots.forEach { slot ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = when {
+                                slot.met -> ConfirmedGreenContainer.copy(alpha = 0.7f)
+                                slot.isCurrent -> NewShapeGoldMuted.copy(alpha = 0.45f)
+                                else -> ElevatedCharcoal
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    slot.met -> ConfirmedGreen.copy(alpha = 0.65f)
+                                    slot.isCurrent -> NewShapeGold.copy(alpha = 0.65f)
+                                    else -> HairlineBorder
+                                }
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 5.dp, horizontal = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = if (slot.met) "✓" else "${slot.count}/$goal",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = if (compact) 10.sp else 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = when {
+                                        slot.met -> ConfirmedGreen
+                                        slot.isCurrent -> NewShapeGoldBright
+                                        else -> TextSecondaryDark
+                                    },
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = slot.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = if (compact) 9.sp else 10.sp,
+                                    color = if (slot.isCurrent) TextPrimaryDark else TextSecondaryDark,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (streakWeeks > 0) {
+                        "🔥 $streakWeeks sem. seguida${if (streakWeeks == 1) "" else "s"}!"
+                    } else if (goalMet) {
+                        "Objetivo concluído!"
+                    } else {
+                        "Confirma os teus treinos."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    color = if (streakWeeks > 0) PendingAmber else TextSecondaryDark,
+                    fontWeight = if (streakWeeks > 0) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (bestStreak > 1) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "Rec: ${bestStreak}s",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = if (compact) 10.sp else 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = NewShapeGoldBright
+                    )
+                }
             }
         }
+    }
+}
 
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+// --- 3A. Student Portal: Current-Month Monthly Fee Status Card (side-by-side with Weekly Goal) ---
+@Composable
+fun StudentMonthlyFeeCard(
+    client: ClientRecord,
+    payments: List<PaymentRecord>,
+    currentMonthYear: String,
+    currentMonthLabel: String,
+    paymentsLoaded: Boolean,
+    onOpenBilling: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    val currentPayment = remember(payments, client.id, currentMonthYear) {
+        payments.firstOrNull {
+            it.clientId == client.id &&
+                it.monthYear == currentMonthYear &&
+                it.paid &&
+                !SeedCatalog.isExtraFeePayment(it.note)
+        }
+    }
+    val isPaid = currentPayment != null
+    val borderColor = when {
+        !paymentsLoaded -> HairlineBorder
+        isPaid -> ConfirmedGreen.copy(alpha = 0.72f)
+        else -> PendingAmber.copy(alpha = 0.78f)
+    }
+
+    Surface(
+        color = CharcoalSurface,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(width = if (paymentsLoaded) 1.5.dp else 1.dp, color = borderColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onOpenBilling)
+            .testTag("student_monthly_fee_summary_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (compact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = if (streakWeeks > 0) {
-                    "🔥 $streakWeeks semana${if (streakWeeks == 1) "" else "s"} seguida${if (streakWeeks == 1) "" else "s"}!"
-                } else if (goalMet) {
-                    "Objetivo concluído! Mantém o ritmo na próxima semana."
+            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(if (compact) 9.dp else 11.dp),
+                        color = when {
+                            !paymentsLoaded -> ElevatedCharcoal
+                            isPaid -> ConfirmedGreenContainer
+                            else -> PendingAmberContainer
+                        },
+                        modifier = Modifier.size(if (compact) 28.dp else 36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isPaid) Icons.Default.CheckCircle else Icons.Default.Payments,
+                                contentDescription = "Estado da mensalidade",
+                                tint = when {
+                                    !paymentsLoaded -> TextSecondaryDark
+                                    isPaid -> ConfirmedGreen
+                                    else -> PendingAmber
+                                },
+                                modifier = Modifier.size(if (compact) 16.dp else 20.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Mensalidade",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontSize = if (compact) 12.sp else 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimaryDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = currentMonthLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = if (compact) 10.sp else 12.sp,
+                            color = TextSecondaryDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (!paymentsLoaded) {
+                    StatusPill(
+                        text = "A verificar...",
+                        textColor = TextSecondaryDark,
+                        containerColor = ElevatedCharcoal
+                    )
                 } else {
-                    "Confirma os teus treinos para ativar a sequência."
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (streakWeeks > 0) PendingAmber else TextSecondaryDark,
-                fontWeight = if (streakWeeks > 0) FontWeight.Bold else FontWeight.Normal
-            )
-            if (bestStreak > 1) {
+                    StatusPill(
+                        text = if (isPaid) "Paga ✓" else "Por pagar",
+                        textColor = if (isPaid) ConfirmedGreen else PendingAmber,
+                        containerColor = if (isPaid) ConfirmedGreenContainer else PendingAmberContainer
+                    )
+                }
+
                 Text(
-                    "Recorde: ${bestStreak}s",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = NewShapeGoldBright
+                    text = when {
+                        !paymentsLoaded -> "A carregar estado..."
+                        currentPayment != null -> {
+                            val amt = if (currentPayment.amountEur % 1.0 == 0.0) {
+                                "€${currentPayment.amountEur.toInt()}"
+                            } else {
+                                "€${String.format("%.2f", currentPayment.amountEur)}"
+                            }
+                            if (currentPayment.paidAtMillis > 0L) {
+                                "$amt · ${formatShortDate(currentPayment.paidAtMillis)}"
+                            } else {
+                                "Liquidada ($amt)"
+                            }
+                        }
+                        client.monthlyFeeEur > 0.0 -> {
+                            val fee = if (client.monthlyFeeEur % 1.0 == 0.0) {
+                                "€${client.monthlyFeeEur.toInt()}"
+                            } else {
+                                "€${String.format("%.2f", client.monthlyFeeEur)}"
+                            }
+                            "$fee/mês pendente"
+                        }
+                        else -> "Pagamento pendente"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = if (compact) 11.sp else 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = when {
+                        !paymentsLoaded -> TextSecondaryDark
+                        isPaid -> ConfirmedGreen
+                        else -> TextPrimaryDark
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Ver histórico →",
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = if (compact) 10.sp else 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = NewShapeGoldBright,
+                maxLines = 1
+            )
         }
     }
 }

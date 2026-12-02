@@ -24,6 +24,9 @@ import {
   StudioSettingsRecord,
   TrainingSessionRecord,
   TrainingType,
+  isOtherNonPayingClient,
+  normalizeTrainingType,
+  trainingTypeShortLabel,
 } from '../types/studio';
 import {
   MONTHS_PT,
@@ -440,7 +443,10 @@ const FinanceSubTab: React.FC<{
   whatsappWebMode: boolean;
   onBanner: (msg: string) => void;
 }> = ({ uid, isSuperAdmin, clients, payments, fidelizacoes, whatsappWebMode, onBanner }) => {
-  const activeClients = useMemo(() => clients.filter((c) => c.active), [clients]);
+  const activeClients = useMemo(
+    () => clients.filter((c) => c.active && !isOtherNonPayingClient(c)),
+    [clients]
+  );
   const [pickClientModal, setPickClientModal] = useState(false);
   const [payClient, setPayClient] = useState<ClientRecord | null>(null);
   const [splitTargetPayment, setSplitTargetPayment] = useState<PaymentRecord | null>(null);
@@ -451,7 +457,10 @@ const FinanceSubTab: React.FC<{
   >('realized');
 
   const clientMap = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
-  const allPaidPayments = useMemo(() => payments.filter((p) => p.paid), [payments]);
+  const allPaidPayments = useMemo(
+    () => payments.filter((p) => p.paid && !isOtherNonPayingClient(clientMap.get(p.clientId))),
+    [payments, clientMap]
+  );
 
   const recentMonths = useMemo(() => buildRecentMonthOptions(), []);
   const nextMonth = useMemo(() => getNextMonthOption(), []);
@@ -490,7 +499,7 @@ const FinanceSubTab: React.FC<{
   }, [allPaidPayments, periodScope, currentMonthYear, nextMonth.monthYear]);
 
   const getPaymentType = (p: PaymentRecord): TrainingType =>
-    clientMap.get(p.clientId)?.trainingType === 'PERSONALIZADO' ? 'PERSONALIZADO' : 'GRUPO';
+    normalizeTrainingType(clientMap.get(p.clientId)?.trainingType);
 
   const paidPayments = useMemo(
     () =>
@@ -973,12 +982,14 @@ const FinanceSubTab: React.FC<{
                               </p>
                               <StatusPill
                                 tone={
-                                  client?.trainingType === 'PERSONALIZADO' ? 'gold' : 'blue'
+                                  normalizeTrainingType(client?.trainingType) === 'PERSONALIZADO'
+                                    ? 'gold'
+                                    : normalizeTrainingType(client?.trainingType) === 'OUTROS'
+                                    ? 'neutral'
+                                    : 'blue'
                                 }
                               >
-                                {client?.trainingType === 'PERSONALIZADO'
-                                  ? 'Personalizado'
-                                  : 'Grupo'}
+                                {trainingTypeShortLabel(client?.trainingType)}
                               </StatusPill>
                               {category === 'SEGURO' && <StatusPill tone="blue">Seguro</StatusPill>}
                               {category === 'JOIA' && <StatusPill tone="amber">Jóia</StatusPill>}
@@ -1054,12 +1065,14 @@ const FinanceSubTab: React.FC<{
                           </p>
                           <StatusPill
                             tone={
-                              client?.trainingType === 'PERSONALIZADO' ? 'gold' : 'blue'
+                              normalizeTrainingType(client?.trainingType) === 'PERSONALIZADO'
+                                ? 'gold'
+                                : normalizeTrainingType(client?.trainingType) === 'OUTROS'
+                                ? 'neutral'
+                                : 'blue'
                             }
                           >
-                            {client?.trainingType === 'PERSONALIZADO'
-                              ? 'Personalizado'
-                              : 'Grupo'}
+                            {trainingTypeShortLabel(client?.trainingType)}
                           </StatusPill>
                           {category === 'SEGURO' && <StatusPill tone="blue">Seguro</StatusPill>}
                           {category === 'JOIA' && <StatusPill tone="amber">Jóia</StatusPill>}
@@ -1191,8 +1204,15 @@ const FidelizacaoSubTab: React.FC<{
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
 }> = ({ uid, isSuperAdmin, clients, fidelizacoes, onOpenWhatsApp, onBanner }) => {
-  const activeClients = useMemo(() => clients.filter((c) => c.active), [clients]);
+  const activeClients = useMemo(
+    () => clients.filter((c) => c.active && !isOtherNonPayingClient(c)),
+    [clients]
+  );
   const clientMap = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
+  const payingFidelizacoes = useMemo(
+    () => fidelizacoes.filter((f) => !isOtherNonPayingClient(clientMap.get(f.clientId))),
+    [fidelizacoes, clientMap]
+  );
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<FidelizacaoRecord | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1213,7 +1233,7 @@ const FidelizacaoSubTab: React.FC<{
   const { expiringSoon, expiredList } = useMemo(() => {
     const expiring: FidelizacaoRecord[] = [];
     const expired: FidelizacaoRecord[] = [];
-    fidelizacoes.forEach((f) => {
+    payingFidelizacoes.forEach((f) => {
       const daysLeft = Math.floor((f.endDateMillis - now) / 86_400_000);
       if (daysLeft < 0) expired.push(f);
       else if (daysLeft <= 30) expiring.push(f);
@@ -1221,7 +1241,7 @@ const FidelizacaoSubTab: React.FC<{
     expiring.sort((a, b) => a.endDateMillis - b.endDateMillis);
     expired.sort((a, b) => b.endDateMillis - a.endDateMillis);
     return { expiringSoon: expiring, expiredList: expired };
-  }, [fidelizacoes, now]);
+  }, [payingFidelizacoes, now]);
 
   const urgentAlerts = useMemo(
     () => [...expiringSoon, ...expiredList],
@@ -1234,7 +1254,7 @@ const FidelizacaoSubTab: React.FC<{
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
-    return fidelizacoes
+    return payingFidelizacoes
       .filter((f) => {
         const daysLeft = Math.floor((f.endDateMillis - now) / 86_400_000);
         if (statusFilter === 'expiring' && (daysLeft < 0 || daysLeft > 30)) return false;
@@ -1248,7 +1268,7 @@ const FidelizacaoSubTab: React.FC<{
         return haystack.includes(q);
       })
       .sort((a, b) => a.endDateMillis - b.endDateMillis);
-  }, [fidelizacoes, clientMap, searchQuery, statusFilter, now]);
+  }, [payingFidelizacoes, clientMap, searchQuery, statusFilter, now]);
 
   return (
     <div className="space-y-4">

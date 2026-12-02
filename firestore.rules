@@ -67,7 +67,7 @@ service cloud.firestore {
              (!('monthlyFeeEur' in data) || (data.monthlyFeeEur is number && data.monthlyFeeEur >= 0 && data.monthlyFeeEur <= 100000)) &&
              (!('fidelizacaoMonths' in data) || (data.fidelizacaoMonths in [0, 6, 12])) &&
              (!('fidelizacaoStartMillis' in data) || (data.fidelizacaoStartMillis is int && data.fidelizacaoStartMillis >= 0)) &&
-             (!('trainingType' in data) || (data.trainingType in ['PERSONALIZADO', 'GRUPO'])) &&
+             (!('trainingType' in data) || (data.trainingType in ['PERSONALIZADO', 'GRUPO', 'OUTROS'])) &&
              (!('weeklySessionLimit' in data) || (data.weeklySessionLimit is int && data.weeklySessionLimit >= 0 && data.weeklySessionLimit <= 21)) &&
              (!('fixedSlots' in data) || (data.fixedSlots is list && data.fixedSlots.size() <= 21)) &&
              (!('loginPinHash' in data) || (data.loginPinHash is string && data.loginPinHash.size() <= 160)) &&

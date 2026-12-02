@@ -318,11 +318,19 @@ internal fun PtTrainingMarcacoesSection(
                         )
                     }
                     if (selectedClient != null) {
-                        val isPersonal = selectedClient.trainingType == "PERSONALIZADO"
+                        val normType = com.example.data.model.normalizeTrainingType(selectedClient.trainingType)
                         StatusPill(
-                            text = if (isPersonal) "Personalizado" else "Grupo",
-                            textColor = if (isPersonal) TextOnGold else ConfirmedGreen,
-                            containerColor = if (isPersonal) NewShapeGold else ConfirmedGreenContainer
+                            text = com.example.data.model.trainingTypeShortLabel(normType),
+                            textColor = when (normType) {
+                                "PERSONALIZADO" -> TextOnGold
+                                "OUTROS" -> TextSecondaryDark
+                                else -> ConfirmedGreen
+                            },
+                            containerColor = when (normType) {
+                                "PERSONALIZADO" -> NewShapeGold
+                                "OUTROS" -> ElevatedCharcoal
+                                else -> ConfirmedGreenContainer
+                            }
                         )
                     }
                 }

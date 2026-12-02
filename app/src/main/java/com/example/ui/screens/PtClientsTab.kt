@@ -33,6 +33,9 @@ import com.example.data.model.BookingStatus
 import com.example.data.model.ClientRecord
 import com.example.data.model.FidelizacaoRecord
 import com.example.data.model.PaymentRecord
+import com.example.data.model.isOtherNonPayingClient
+import com.example.data.model.normalizeTrainingType
+import com.example.data.model.trainingTypeShortLabel
 import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
 import com.example.ui.components.*
@@ -109,10 +112,13 @@ fun PtClientsTab(
         }
     }
     val personalizadoCount = remember(baseVisibleClients) {
-        baseVisibleClients.count { it.trainingType == "PERSONALIZADO" }
+        baseVisibleClients.count { normalizeTrainingType(it.trainingType) == "PERSONALIZADO" }
     }
     val grupoCount = remember(baseVisibleClients) {
-        baseVisibleClients.count { it.trainingType != "PERSONALIZADO" }
+        baseVisibleClients.count { normalizeTrainingType(it.trainingType) == "GRUPO" }
+    }
+    val outrosCount = remember(baseVisibleClients) {
+        baseVisibleClients.count { normalizeTrainingType(it.trainingType) == "OUTROS" }
     }
     val fid6Count = remember(baseVisibleClients, clientFidMonthsMap) {
         baseVisibleClients.count { clientFidMonthsMap[it.id] == 6 }
@@ -128,10 +134,11 @@ fun PtClientsTab(
 
     val filteredClients = remember(baseVisibleClients, searchQuery, typeFilter, fidelizacaoFilter, fixedOnlyFilter, clientFidMonthsMap) {
         baseVisibleClients.filter { client ->
-            val isPersonal = client.trainingType == "PERSONALIZADO"
+            val normType = normalizeTrainingType(client.trainingType)
             val matchesType = when (typeFilter) {
-                "PERSONALIZADO" -> isPersonal
-                "GRUPO" -> !isPersonal
+                "PERSONALIZADO" -> normType == "PERSONALIZADO"
+                "GRUPO" -> normType == "GRUPO"
+                "OUTROS" -> normType == "OUTROS"
                 else -> true
             }
             val matchesFixed = !fixedOnlyFilter || client.fixedSlots.isNotEmpty()
@@ -207,7 +214,8 @@ fun PtClientsTab(
                     listOf(
                         "ALL" to "Todos (${baseVisibleClients.size})",
                         "PERSONALIZADO" to "Personalizado ($personalizadoCount)",
-                        "GRUPO" to "Grupo ($grupoCount)"
+                        "GRUPO" to "Grupo ($grupoCount)",
+                        "OUTROS" to "Outros ($outrosCount)"
                     ).forEach { (key, label) ->
                         FilterChip(
                             selected = typeFilter == key,
@@ -330,11 +338,19 @@ fun PtClientsTab(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(client.name, style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
-                                    val isPersonal = client.trainingType == "PERSONALIZADO"
+                                    val normType = normalizeTrainingType(client.trainingType)
                                     StatusPill(
-                                        text = if (isPersonal) "Personalizado" else "Grupo",
-                                        textColor = if (isPersonal) NewShapeGoldBright else InfoBlue,
-                                        containerColor = if (isPersonal) NewShapeGoldMuted else InfoBlueContainer
+                                        text = trainingTypeShortLabel(normType),
+                                        textColor = when (normType) {
+                                            "PERSONALIZADO" -> NewShapeGoldBright
+                                            "OUTROS" -> TextSecondaryDark
+                                            else -> InfoBlue
+                                        },
+                                        containerColor = when (normType) {
+                                            "PERSONALIZADO" -> NewShapeGoldMuted
+                                            "OUTROS" -> ElevatedCharcoal
+                                            else -> InfoBlueContainer
+                                        }
                                     )
                                     if (client.newClient) {
                                         StatusPill("Novo", InfoBlue, InfoBlueContainer)
@@ -399,9 +415,10 @@ fun PtClientsTab(
                                 val effectiveFid = clientFidMonthsMap[client.id] ?: 0
                                 val parsedBirth = parseBirthDate(client.birthDate)
                                 val birthAge = getCurrentAge(client.birthDate)
-                                if ((state.isSuperAdmin && client.monthlyFeeEur > 0.0) || effectiveFid > 0 || client.weeklySessionLimit > 0 || parsedBirth != null) {
+                                val isExempt = client.isOtherNonPayingClient()
+                                if ((state.isSuperAdmin && !isExempt && client.monthlyFeeEur > 0.0) || effectiveFid > 0 || client.weeklySessionLimit > 0 || parsedBirth != null) {
                                     Spacer(Modifier.height(4.dp))
-                                    val feeStr = if (state.isSuperAdmin && client.monthlyFeeEur > 0.0) "€${String.format("%.0f", client.monthlyFeeEur)}/mês" else ""
+                                    val feeStr = if (state.isSuperAdmin && !isExempt && client.monthlyFeeEur > 0.0) "€${String.format("%.0f", client.monthlyFeeEur)}/mês" else ""
                                     val fidStr = if (effectiveFid > 0) "Fidelização ${effectiveFid}m" else ""
                                     val limitStr = if (client.weeklySessionLimit > 0) "${client.weeklySessionLimit}x/sem" else ""
                                     val bdayStr = if (parsedBirth != null) {
@@ -413,29 +430,40 @@ fun PtClientsTab(
                                 }
                             }
                             if (state.isSuperAdmin) {
-                                if (isPaidThisMonth) {
-                                    StatusPill(
-                                        text = "Pago €${String.format("%.0f", monthPayment.amountEur)}",
-                                        textColor = ConfirmedGreen,
-                                        containerColor = ConfirmedGreenContainer
-                                    )
-                                } else {
-                                    StatusPill(
-                                        text = "Por pagar",
-                                        textColor = PendingAmber,
-                                        containerColor = PendingAmberContainer
-                                    )
+                                when {
+                                    client.isOtherNonPayingClient() -> {
+                                        StatusPill(
+                                            text = "Isento",
+                                            textColor = TextSecondaryDark,
+                                            containerColor = ElevatedCharcoal
+                                        )
+                                    }
+                                    isPaidThisMonth -> {
+                                        StatusPill(
+                                            text = "Pago €${String.format("%.0f", monthPayment.amountEur)}",
+                                            textColor = ConfirmedGreen,
+                                            containerColor = ConfirmedGreenContainer
+                                        )
+                                    }
+                                    else -> {
+                                        StatusPill(
+                                            text = "Por pagar",
+                                            textColor = PendingAmber,
+                                            containerColor = PendingAmberContainer
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         Spacer(Modifier.height(10.dp))
+                        val showQuickPay = state.isSuperAdmin && !client.isOtherNonPayingClient()
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (state.isSuperAdmin) Arrangement.SpaceBetween else Arrangement.End,
+                            horizontalArrangement = if (showQuickPay) Arrangement.SpaceBetween else Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (state.isSuperAdmin) {
+                            if (showQuickPay) {
                                 TextButton(
                                     onClick = { paymentTargetClient = client },
                                     modifier = Modifier.testTag("quick_pay_${client.id}")
@@ -552,7 +580,7 @@ fun PtClientProfileScreen(
     var phone by remember(client.id) { mutableStateOf(client.phone) }
     var notes by remember(client.id) { mutableStateOf(client.notes) }
     var trainingType by remember(client.id, client.trainingType) {
-        mutableStateOf(if (client.trainingType == "PERSONALIZADO") "PERSONALIZADO" else "GRUPO")
+        mutableStateOf(normalizeTrainingType(client.trainingType))
     }
     var weeklySessionLimit by remember(client.id, client.weeklySessionLimit) {
         mutableIntStateOf(client.weeklySessionLimit.coerceIn(0, 21))
@@ -652,11 +680,19 @@ fun PtClientProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(client.name, style = MaterialTheme.typography.titleLarge, color = TextPrimaryDark)
-                            val isPersonal = client.trainingType == "PERSONALIZADO"
+                            val normType = normalizeTrainingType(client.trainingType)
                             StatusPill(
-                                text = if (isPersonal) "Personalizado" else "Grupo",
-                                textColor = if (isPersonal) NewShapeGoldBright else InfoBlue,
-                                containerColor = if (isPersonal) NewShapeGoldMuted else InfoBlueContainer
+                                text = trainingTypeShortLabel(normType),
+                                textColor = when (normType) {
+                                    "PERSONALIZADO" -> NewShapeGoldBright
+                                    "OUTROS" -> TextSecondaryDark
+                                    else -> InfoBlue
+                                },
+                                containerColor = when (normType) {
+                                    "PERSONALIZADO" -> NewShapeGoldMuted
+                                    "OUTROS" -> ElevatedCharcoal
+                                    else -> InfoBlueContainer
+                                }
                             )
                             if (client.notes.contains("rgpd aceite", ignoreCase = true)) {
                                 StatusPill("RGPD ✓", ConfirmedGreen, ConfirmedGreenContainer)
@@ -1045,11 +1081,14 @@ fun PtClientProfileScreen(
                         Text("Modalidade / Tipo de Treino", style = MaterialTheme.typography.labelMedium, color = TextSecondaryDark)
                         Spacer(Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            listOf("PERSONALIZADO" to "Personalizado", "GRUPO" to "Grupo").forEach { (key, label) ->
+                            listOf("PERSONALIZADO" to "Personalizado", "GRUPO" to "Grupo", "OUTROS" to "Outros").forEach { (key, label) ->
                                 FilterChip(
                                     selected = trainingType == key,
-                                    onClick = { trainingType = key },
-                                    label = { Text(label) },
+                                    onClick = {
+                                        trainingType = key
+                                        if (key == "OUTROS") monthlyFeeText = ""
+                                    },
+                                    label = { Text(label, maxLines = 1) },
                                     modifier = Modifier.weight(1f).testTag("profile_training_type_$key"),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = NewShapeGold,
@@ -1057,6 +1096,14 @@ fun PtClientProfileScreen(
                                     )
                                 )
                             }
+                        }
+                        if (trainingType == "OUTROS") {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Isento de mensalidade — não entra nas contas, gráficos nem alertas do estúdio.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondaryDark
+                            )
                         }
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1069,7 +1116,7 @@ fun PtClientProfileScreen(
                                 modifier = Modifier.weight(1f),
                                 colors = darkFieldColors()
                             )
-                            if (state.isSuperAdmin) {
+                            if (state.isSuperAdmin && trainingType != "OUTROS") {
                                 OutlinedTextField(
                                     value = monthlyFeeText,
                                     onValueChange = { monthlyFeeText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
@@ -1227,10 +1274,10 @@ fun PtClientProfileScreen(
                         GoldPrimaryButton(
                             text = "Guardar alterações",
                             onClick = {
-                                val parsedFee = if (state.isSuperAdmin) {
-                                    monthlyFeeText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
-                                } else {
-                                    client.monthlyFeeEur
+                                val parsedFee = when {
+                                    trainingType == "OUTROS" -> 0.0
+                                    state.isSuperAdmin -> monthlyFeeText.replace(',', '.').toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+                                    else -> client.monthlyFeeEur
                                 }
                                 val formattedBirth = if (birthDay.isBlank() && birthMonth.isBlank() && birthYear.isBlank()) {
                                     ""
@@ -1265,15 +1312,22 @@ fun PtClientProfileScreen(
                 // Mensalidade Card (Admin Only)
                 if (state.isSuperAdmin) {
                     item {
-                        BrandCard(highlightBorder = currentMonthPayment == null) {
+                        val isExemptClient = client.isOtherNonPayingClient()
+                        BrandCard(highlightBorder = !isExemptClient && currentMonthPayment == null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text("Mensalidade (${state.currentMonthLabel})", style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
-                                    if (currentMonthPayment != null) {
+                                    if (isExemptClient) {
+                                        Text(
+                                            text = "Categoria Outros — isento de pagamento e excluído das contas do estúdio.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondaryDark
+                                        )
+                                    } else if (currentMonthPayment != null) {
                                         Text(
                                             text = "Pago €${String.format("%.2f", currentMonthPayment.amountEur)} em ${formatShortDate(currentMonthPayment.paidAtMillis)}",
                                             style = MaterialTheme.typography.bodySmall,
@@ -1284,19 +1338,33 @@ fun PtClientProfileScreen(
                                     }
                                 }
                                 StatusPill(
-                                    text = if (currentMonthPayment != null) "Pago ✓" else "Pendente",
-                                    textColor = if (currentMonthPayment != null) ConfirmedGreen else PendingAmber,
-                                    containerColor = if (currentMonthPayment != null) ConfirmedGreenContainer else PendingAmberContainer
+                                    text = when {
+                                        isExemptClient -> "Isento"
+                                        currentMonthPayment != null -> "Pago ✓"
+                                        else -> "Pendente"
+                                    },
+                                    textColor = when {
+                                        isExemptClient -> TextSecondaryDark
+                                        currentMonthPayment != null -> ConfirmedGreen
+                                        else -> PendingAmber
+                                    },
+                                    containerColor = when {
+                                        isExemptClient -> ElevatedCharcoal
+                                        currentMonthPayment != null -> ConfirmedGreenContainer
+                                        else -> PendingAmberContainer
+                                    }
                                 )
                             }
-                            Spacer(Modifier.height(12.dp))
-                            GoldPrimaryButton(
-                                text = "Registar Pagamento de Mensalidade",
-                                icon = Icons.Default.Payments,
-                                onClick = { showPayDialog = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                testTag = "profile_register_payment_btn"
-                            )
+                            if (!isExemptClient) {
+                                Spacer(Modifier.height(12.dp))
+                                GoldPrimaryButton(
+                                    text = "Registar Pagamento de Mensalidade",
+                                    icon = Icons.Default.Payments,
+                                    onClick = { showPayDialog = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    testTag = "profile_register_payment_btn"
+                                )
+                            }
                             if (clientPayments.isNotEmpty()) {
                                 Spacer(Modifier.height(14.dp))
                                 HorizontalDivider(color = HairlineBorder)
@@ -1819,11 +1887,11 @@ private fun NewClientDialog(
                 )
                 Text("Tipo de Treino", style = MaterialTheme.typography.labelMedium, color = TextSecondaryDark)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("PERSONALIZADO" to "Personalizado", "GRUPO" to "Grupo").forEach { (key, label) ->
+                    listOf("PERSONALIZADO" to "Personalizado", "GRUPO" to "Grupo", "OUTROS" to "Outros").forEach { (key, label) ->
                         FilterChip(
                             selected = trainingType == key,
                             onClick = { trainingType = key },
-                            label = { Text(label) },
+                            label = { Text(label, maxLines = 1) },
                             modifier = Modifier.weight(1f).testTag("new_client_type_$key"),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NewShapeGold,
@@ -1831,6 +1899,13 @@ private fun NewClientDialog(
                             )
                         )
                     }
+                }
+                if (trainingType == "OUTROS") {
+                    Text(
+                        text = "Não paga mensalidade e não conta para as contas do estúdio.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondaryDark
+                    )
                 }
                 Text("Limite semanal do pacote", style = MaterialTheme.typography.labelMedium, color = TextSecondaryDark)
                 Row(

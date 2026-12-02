@@ -974,7 +974,8 @@ class FirestoreStudioRepository(
             val cleanName = name.trim().take(100)
             require(cleanName.isNotEmpty()) { "O nome do aluno é obrigatório." }
             val cleanPhone = normalizePortuguesePhone(phone)
-            val safeTrainingType = if (trainingType == "PERSONALIZADO") "PERSONALIZADO" else "GRUPO"
+            val safeTrainingType = normalizeTrainingType(trainingType)
+            val safeMonthlyFee = if (safeTrainingType == "OUTROS") 0.0 else monthlyFeeEur.coerceIn(0.0, 100000.0)
             val docRef = userDoc(uid).collection("clients").document()
             path = docRef.path
             val payload = mutableMapOf<String, Any>(
@@ -985,7 +986,7 @@ class FirestoreStudioRepository(
                 "active" to true,
                 "newClient" to newClient,
                 "trainingType" to safeTrainingType,
-                "monthlyFeeEur" to monthlyFeeEur.coerceIn(0.0, 100000.0),
+                "monthlyFeeEur" to safeMonthlyFee,
                 "fidelizacaoMonths" to (if (fidelizacaoMonths in listOf(6, 12)) fidelizacaoMonths else 0),
                 "fidelizacaoStartMillis" to fidelizacaoStartMillis.coerceAtLeast(0L),
                 "weeklySessionLimit" to weeklySessionLimit.coerceIn(0, 21),
@@ -1066,7 +1067,8 @@ class FirestoreStudioRepository(
             require(client.id.isNotBlank())
             val docRef = userDoc(uid).collection("clients").document(client.id)
             path = docRef.path
-            val safeTrainingType = if (client.trainingType == "PERSONALIZADO") "PERSONALIZADO" else "GRUPO"
+            val safeTrainingType = normalizeTrainingType(client.trainingType)
+            val safeMonthlyFee = if (safeTrainingType == "OUTROS") 0.0 else client.monthlyFeeEur.coerceIn(0.0, 100000.0)
             val cleanBirth = client.birthDate.trim().takeIf { Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(it) }.orEmpty()
             docRef.update(
                 mapOf(
@@ -1076,7 +1078,7 @@ class FirestoreStudioRepository(
                     "active" to client.active,
                     "newClient" to false,
                     "trainingType" to safeTrainingType,
-                    "monthlyFeeEur" to client.monthlyFeeEur.coerceIn(0.0, 100000.0),
+                    "monthlyFeeEur" to safeMonthlyFee,
                     "fidelizacaoMonths" to (if (client.fidelizacaoMonths in listOf(6, 12)) client.fidelizacaoMonths else 0),
                     "fidelizacaoStartMillis" to client.fidelizacaoStartMillis.coerceAtLeast(0L),
                     "weeklySessionLimit" to client.weeklySessionLimit.coerceIn(0, 21),

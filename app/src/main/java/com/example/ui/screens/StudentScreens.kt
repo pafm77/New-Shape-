@@ -77,6 +77,7 @@ fun StudentMainScaffold(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showBillingDialog by remember { mutableStateOf(false) }
     val firstName = student.name.trim().split(" ").firstOrNull().orEmpty()
 
     // One-time lazy loading of secondary collections per student tab
@@ -84,6 +85,7 @@ fun StudentMainScaffold(
         when (selectedTab) {
             0 -> { // Agenda
                 viewModel.ensureAnnouncementsLoaded()
+                viewModel.ensurePaymentsLoaded()
             }
             1 -> { // Treino
                 viewModel.ensureTrainingLoaded()
@@ -93,17 +95,13 @@ fun StudentMainScaffold(
                 viewModel.ensureAssessmentsLoaded()
                 viewModel.ensureTrainingLoaded()
             }
-            3 -> { // Mensalidade
-                viewModel.ensurePaymentsLoaded()
-            }
         }
     }
 
     val navItems = listOf(
         Triple("Agenda", Icons.Default.CalendarMonth, "student_nav_agenda"),
         Triple("Treino", Icons.Default.FitnessCenter, "student_nav_workout"),
-        Triple("Avaliação", Icons.Default.MonitorWeight, "student_nav_assessment"),
-        Triple("Mensalidade", Icons.Default.Payments, "student_nav_billing")
+        Triple("Avaliação", Icons.Default.MonitorWeight, "student_nav_assessment")
     )
 
     BoxWithConstraints(
@@ -140,7 +138,6 @@ fun StudentMainScaffold(
                                                     viewModel.ensureAssessmentsLoaded(force = true)
                                                     viewModel.ensureTrainingLoaded(force = true)
                                                 }
-                                                3 -> viewModel.ensurePaymentsLoaded(force = true)
                                             }
                                         },
                                         modifier = Modifier.testTag("student_refresh_tab_btn")
@@ -225,7 +222,7 @@ fun StudentMainScaffold(
                             contentAlignment = Alignment.Center
                         ) {
                             NavigationBar(
-                                modifier = Modifier.widthIn(max = 520.dp),
+                                modifier = Modifier.widthIn(max = 400.dp),
                                 containerColor = Color.Transparent,
                                 tonalElevation = 0.dp,
                                 windowInsets = WindowInsets(0, 0, 0, 0)
@@ -239,7 +236,7 @@ fun StudentMainScaffold(
                                         label = {
                                             Text(
                                                 text = label,
-                                                fontSize = 10.sp,
+                                                fontSize = 11.sp,
                                                 maxLines = 1,
                                                 softWrap = false,
                                                 overflow = TextOverflow.Ellipsis,
@@ -268,7 +265,7 @@ fun StudentMainScaffold(
             ) {
                 if (isWide) {
                     NavigationRail(containerColor = CharcoalSurface) {
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.weight(1f))
                         navItems.forEachIndexed { idx, (label, icon, tag) ->
                             NavigationRailItem(
                                 selected = selectedTab == idx,
@@ -285,6 +282,7 @@ fun StudentMainScaffold(
                                 )
                             )
                         }
+                        Spacer(Modifier.weight(1f))
                     }
                 }
 
@@ -294,10 +292,14 @@ fun StudentMainScaffold(
                 ) {
                     Box(modifier = Modifier.fillMaxSize().widthIn(max = 840.dp)) {
                         when (selectedTab) {
-                            0 -> StudentBookingScreen(student = student, state = state, viewModel = viewModel)
+                            0 -> StudentBookingScreen(
+                                student = student,
+                                state = state,
+                                viewModel = viewModel,
+                                onOpenBilling = { showBillingDialog = true }
+                            )
                             1 -> StudentWorkoutScreen(student = student, state = state, viewModel = viewModel)
-                            2 -> StudentAssessmentScreen(student = student, state = state, viewModel = viewModel)
-                            3 -> StudentBillingScreen(student = student, state = state)
+                            else -> StudentAssessmentScreen(student = student, state = state, viewModel = viewModel)
                         }
                     }
                 }
@@ -311,6 +313,15 @@ fun StudentMainScaffold(
             state = state,
             viewModel = viewModel,
             onDismiss = { showSettingsDialog = false }
+        )
+    }
+
+    if (showBillingDialog) {
+        StudentBillingDialog(
+            student = student,
+            state = state,
+            onRefresh = { viewModel.ensurePaymentsLoaded(force = true) },
+            onDismiss = { showBillingDialog = false }
         )
     }
 }
@@ -924,14 +935,16 @@ private fun StudentSettingsDialog(
 private fun StudentBookingScreen(
     student: ClientRecord,
     state: StudioUiState,
-    viewModel: NewShapeViewModel
+    viewModel: NewShapeViewModel,
+    onOpenBilling: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
     StudentAgendaSection(
         student = student,
         state = state,
-        viewModel = viewModel
+        viewModel = viewModel,
+        onOpenBilling = onOpenBilling
     )
 
     // Mandatory WhatsApp Handoff Modal when Student Cancels or Modifies Schedule
@@ -1975,9 +1988,11 @@ private fun StudentAssessmentScreen(
 }
 
 @Composable
-private fun StudentBillingScreen(
+private fun StudentBillingDialog(
     student: ClientRecord,
-    state: StudioUiState
+    state: StudioUiState,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val payments = remember(state.payments, student.id) {
         state.payments.filter { it.clientId == student.id }
@@ -1985,145 +2000,173 @@ private fun StudentBillingScreen(
     val fids = remember(state.fidelizacoes, student.id) {
         state.fidelizacoes.filter { it.clientId == student.id }
     }
-    val currentPayment = payments.find { it.monthYear == state.currentMonthYear && it.paid }
+    val currentPayment = payments.find {
+        it.monthYear == state.currentMonthYear && it.paid && !SeedCatalog.isExtraFeePayment(it.note)
+    }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text("Mensalidade & Fidelização", style = MaterialTheme.typography.headlineMedium, color = TextPrimaryDark)
-        }
-
-        if (student.monthlyFeeEur > 0.0 || student.fidelizacaoMonths > 0) {
-            item {
-                BrandCard {
-                    Text("Plano Contratado", style = MaterialTheme.typography.titleSmall, color = NewShapeGoldBright)
-                    Spacer(Modifier.height(4.dp))
-                    if (student.monthlyFeeEur > 0.0) {
-                        Text(
-                            text = "Valor da mensalidade: €${String.format("%.2f", student.monthlyFeeEur)} / mês",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextPrimaryDark
-                        )
-                    }
-                    if (student.fidelizacaoMonths > 0 && student.fidelizacaoStartMillis > 0L) {
-                        val endCal = Calendar.getInstance().apply {
-                            timeInMillis = student.fidelizacaoStartMillis
-                            add(Calendar.MONTH, student.fidelizacaoMonths)
-                        }
-                        Text(
-                            text = "Fidelização ${student.fidelizacaoMonths} meses: ${formatShortDate(student.fidelizacaoStartMillis)} → ${formatShortDate(endCal.timeInMillis)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondaryDark
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            BrandCard(highlightBorder = currentPayment != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CharcoalSurface,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Mensalidade & Fidelização",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = NewShapeGoldBright,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.testTag("student_billing_dialog_refresh_btn")
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Estado (${state.currentMonthLabel})", style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
-                        Text(
-                            text = if (currentPayment != null) {
-                                "Mensalidade paga (€${String.format("%.2f", currentPayment.amountEur)}) em ${formatShortDate(currentPayment.paidAtMillis)}"
-                            } else {
-                                "Pagamento ainda não registado este mês"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (currentPayment != null) ConfirmedGreen else PendingAmber
-                        )
-                    }
-                    StatusPill(
-                        text = if (currentPayment != null) "Pago ✓" else "Pendente",
-                        textColor = if (currentPayment != null) ConfirmedGreen else PendingAmber,
-                        containerColor = if (currentPayment != null) ConfirmedGreenContainer else PendingAmberContainer
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Atualizar mensalidade",
+                        tint = TextSecondaryDark
                     )
                 }
             }
-        }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (student.monthlyFeeEur > 0.0 || student.fidelizacaoMonths > 0) {
+                    BrandCard {
+                        Text("Plano Contratado", style = MaterialTheme.typography.titleSmall, color = NewShapeGoldBright)
+                        Spacer(Modifier.height(4.dp))
+                        if (student.monthlyFeeEur > 0.0) {
+                            Text(
+                                text = "Valor da mensalidade: €${String.format("%.2f", student.monthlyFeeEur)} / mês",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextPrimaryDark
+                            )
+                        }
+                        if (student.fidelizacaoMonths > 0 && student.fidelizacaoStartMillis > 0L) {
+                            val endCal = Calendar.getInstance().apply {
+                                timeInMillis = student.fidelizacaoStartMillis
+                                add(Calendar.MONTH, student.fidelizacaoMonths)
+                            }
+                            Text(
+                                text = "Fidelização ${student.fidelizacaoMonths} meses: ${formatShortDate(student.fidelizacaoStartMillis)} → ${formatShortDate(endCal.timeInMillis)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondaryDark
+                            )
+                        }
+                    }
+                }
 
-        if (fids.isNotEmpty()) {
-            item {
-                Text("Fidelização Ativa", style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
-            }
-            items(fids, key = { it.id }) { fid ->
-                val daysLeft = ((fid.endDateMillis - System.currentTimeMillis()) / 86_400_000L).toInt()
-                BrandCard {
+                BrandCard(highlightBorder = currentPayment != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Plano ${fid.durationMonths} Meses", style = MaterialTheme.typography.titleSmall, color = NewShapeGoldBright)
-                        StatusPill(
-                            text = if (daysLeft < 0) "Expirada" else "$daysLeft dias rest.",
-                            textColor = if (daysLeft < 0) DangerRed else ConfirmedGreen,
-                            containerColor = if (daysLeft < 0) DangerRedContainer else ConfirmedGreenContainer
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Início: ${formatShortDate(fid.startDateMillis)}  ·  Fim: ${formatShortDate(fid.endDateMillis)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextPrimaryDark
-                    )
-                    if (fid.notes.isNotBlank()) {
-                        Text(fid.notes, style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
-                    }
-                }
-            }
-        }
-
-        item {
-            Text("Histórico de Mensalidades", style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
-        }
-
-        if (payments.isEmpty()) {
-            item {
-                EmptyStateBox(
-                    icon = Icons.AutoMirrored.Filled.ReceiptLong,
-                    title = "Sem recibos ainda",
-                    subtitle = "Quando o PT registar os teus pagamentos, ficam listados aqui."
-                )
-            }
-        } else {
-            items(payments, key = { it.id }) { p ->
-                Surface(
-                    color = CharcoalSurface,
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, HairlineBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(p.monthLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Estado (${state.currentMonthLabel})", style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
                             Text(
-                                text = "${formatShortDate(p.paidAtMillis)}${if (p.note.isNotBlank()) " · ${p.note}" else ""}",
+                                text = if (currentPayment != null) {
+                                    "Mensalidade paga (€${String.format("%.2f", currentPayment.amountEur)}) em ${formatShortDate(currentPayment.paidAtMillis)}"
+                                } else {
+                                    "Pagamento ainda não registado este mês"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondaryDark
+                                color = if (currentPayment != null) ConfirmedGreen else PendingAmber
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         StatusPill(
-                            text = "Pago €${String.format("%.2f", p.amountEur)}",
-                            textColor = ConfirmedGreen,
-                            containerColor = ConfirmedGreenContainer
+                            text = if (currentPayment != null) "Pago ✓" else "Pendente",
+                            textColor = if (currentPayment != null) ConfirmedGreen else PendingAmber,
+                            containerColor = if (currentPayment != null) ConfirmedGreenContainer else PendingAmberContainer
                         )
                     }
                 }
+
+                if (fids.isNotEmpty()) {
+                    Text("Fidelização Ativa", style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
+                    fids.forEach { fid ->
+                        val daysLeft = ((fid.endDateMillis - System.currentTimeMillis()) / 86_400_000L).toInt()
+                        BrandCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Plano ${fid.durationMonths} Meses", style = MaterialTheme.typography.titleSmall, color = NewShapeGoldBright)
+                                StatusPill(
+                                    text = if (daysLeft < 0) "Expirada" else "$daysLeft dias rest.",
+                                    textColor = if (daysLeft < 0) DangerRed else ConfirmedGreen,
+                                    containerColor = if (daysLeft < 0) DangerRedContainer else ConfirmedGreenContainer
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Início: ${formatShortDate(fid.startDateMillis)}  ·  Fim: ${formatShortDate(fid.endDateMillis)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimaryDark
+                            )
+                            if (fid.notes.isNotBlank()) {
+                                Text(fid.notes, style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+                            }
+                        }
+                    }
+                }
+
+                Text("Histórico de Pagamentos", style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
+                if (payments.isEmpty()) {
+                    EmptyStateBox(
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
+                        title = "Sem recibos ainda",
+                        subtitle = "Quando o PT registar os teus pagamentos, ficam listados aqui."
+                    )
+                } else {
+                    payments.forEach { p ->
+                        Surface(
+                            color = ElevatedCharcoal,
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, HairlineBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(p.monthLabel, style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
+                                    Text(
+                                        text = "${formatShortDate(p.paidAtMillis)}${if (p.note.isNotBlank()) " · ${p.note}" else ""}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondaryDark
+                                    )
+                                }
+                                StatusPill(
+                                    text = "Pago €${String.format("%.2f", p.amountEur)}",
+                                    textColor = ConfirmedGreen,
+                                    containerColor = ConfirmedGreenContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("student_billing_dialog_close_btn")
+            ) {
+                Text("Fechar", color = NewShapeGoldBright, fontWeight = FontWeight.Bold)
             }
         }
-    }
+    )
 }

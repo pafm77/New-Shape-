@@ -8,7 +8,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  CreditCard,
   Dumbbell,
   FileText,
   History,
@@ -36,6 +35,7 @@ import {
   FidelizacaoRecord,
   formatBlockItemLabel,
   groupWorkoutPlanItems,
+  isOtherNonPayingClient,
   PaymentRecord,
   PhysicalAssessmentRecord,
   StudioAnnouncementRecord,
@@ -57,6 +57,7 @@ import {
   formatPhoneDisplay,
   formatShortDate,
   getEffectiveReminderLeadMinutes,
+  isExtraFeePayment,
   pickDefaultWeekForDate,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
@@ -100,6 +101,7 @@ import {
   BirthDateReminderBanner,
   PostWorkoutFeedbackModal,
   StudentAchievementsCard,
+  StudentMonthlyFeeCard,
   StudioAnnouncementsBanner,
   WeeklyGoalStreakCard,
   formatBirthDatePt,
@@ -141,9 +143,10 @@ interface StudentPortalProps {
   onBanner: (msg: string) => void;
   onTabChange?: (tab: StudentTab) => void;
   onRefreshTab?: (tab: StudentTab) => void;
+  paymentsLoaded?: boolean;
 }
 
-export type StudentTab = 'agenda' | 'treino' | 'avaliacao' | 'mensalidade';
+export type StudentTab = 'agenda' | 'treino' | 'avaliacao';
 
 export const StudentPortal: React.FC<StudentPortalProps> = ({
   uid,
@@ -172,6 +175,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   onBanner,
   onTabChange,
   onRefreshTab,
+  paymentsLoaded = true,
 }) => {
   const [tab, setTab] = useState<StudentTab>('agenda');
   useEffect(() => {
@@ -179,6 +183,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   }, [tab, onTabChange]);
   const [showNewAssessmentModal, setShowNewAssessmentModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showBillingModal, setShowBillingModal] = useState(false);
   const [pinFormMode, setPinFormMode] = useState<'idle' | 'create' | 'change' | 'remove'>('idle');
   const [pinCurrent, setPinCurrent] = useState('');
   const [pinNew, setPinNew] = useState('');
@@ -594,17 +599,11 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       mobileLabel: 'Avaliação',
       icon: <Scale className="h-4 w-4" />,
     },
-    {
-      id: 'mensalidade',
-      label: 'Mensalidade',
-      mobileLabel: 'Mensalidade',
-      icon: <CreditCard className="h-4 w-4" />,
-    },
   ];
 
   const currentMonth = useMemo(() => buildRecentMonthOptions()[0], []);
   const monthPaid = clientPayments.find(
-    (p) => p.monthYear === currentMonth.monthYear && p.paid
+    (p) => p.monthYear === currentMonth.monthYear && p.paid && !isExtraFeePayment(p.note)
   );
 
   return (
@@ -619,7 +618,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           <p className="truncate text-[11px] text-[#A1A1AA]">{client.name}</p>
         </div>
 
-        <nav className="flex-1 space-y-1">
+        <nav className="flex-1 flex flex-col justify-center space-y-1.5">
           {navItems.map((item) => (
             <button
               key={item.id}
@@ -786,11 +785,29 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           />
           {tab === 'agenda' && (
             <div className="space-y-4">
-              <WeeklyGoalStreakCard
-                client={client}
-                bookings={bookings}
-                sessions={visibleSessions}
-              />
+              {isOtherNonPayingClient(client) ? (
+                <WeeklyGoalStreakCard
+                  client={client}
+                  bookings={bookings}
+                  sessions={visibleSessions}
+                />
+              ) : (
+                <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] sm:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] gap-2.5 sm:gap-3 items-stretch">
+                  <WeeklyGoalStreakCard
+                    client={client}
+                    bookings={bookings}
+                    sessions={visibleSessions}
+                  />
+                  <StudentMonthlyFeeCard
+                    client={client}
+                    payments={clientPayments}
+                    currentMonthYear={currentMonth.monthYear}
+                    currentMonthLabel={currentMonth.monthLabel}
+                    paymentsLoaded={paymentsLoaded}
+                    onOpenBilling={() => setShowBillingModal(true)}
+                  />
+                </div>
+              )}
               <StudentAgendaSection
                 uid={uid}
                 client={client}
@@ -1274,98 +1291,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             </div>
           )}
 
-          {tab === 'mensalidade' && (
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-xl font-bold text-[#F4F4F5]">Mensalidade & Fidelização</h2>
-                <p className="text-xs text-[#A1A1AA]">
-                  Estado da mensalidade atual, contrato e histórico
-                </p>
-              </div>
-
-              <BrandCard highlight={!monthPaid}>
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs text-[#A1A1AA]">Estado em {currentMonth.monthLabel}</p>
-                    <p className="mt-0.5 text-xl font-extrabold text-[#F4F4F5]">
-                      {client.monthlyFeeEur > 0 ? `€${client.monthlyFeeEur}/mês` : 'Plano ativo'}
-                    </p>
-                  </div>
-                  <StatusPill tone={monthPaid ? 'green' : 'amber'}>
-                    {monthPaid ? `Pago €${monthPaid.amountEur.toFixed(0)} ✓` : 'Pendente'}
-                  </StatusPill>
-                </div>
-              </BrandCard>
-
-              {clientFidelizacoes.length > 0 && (
-                <BrandCard>
-                  <h3 className="text-base font-bold text-[#F4F4F5]">Fidelização</h3>
-                  <div className="mt-2.5 space-y-2">
-                    {clientFidelizacoes.map((f) => {
-                      const daysLeft = Math.floor((f.endDateMillis - Date.now()) / 86_400_000);
-                      return (
-                        <div
-                          key={f.id}
-                          className="flex items-center justify-between rounded-xl bg-[#242429] p-3 text-xs"
-                        >
-                          <div>
-                            <p className="font-bold text-[#FACC15]">
-                              Contrato {f.durationMonths} Meses
-                            </p>
-                            <p className="text-[#A1A1AA]">
-                              {formatShortDate(f.startDateMillis)} →{' '}
-                              {formatShortDate(f.endDateMillis)}
-                            </p>
-                          </div>
-                          <StatusPill
-                            tone={daysLeft < 0 ? 'red' : daysLeft < 30 ? 'amber' : 'green'}
-                          >
-                            {daysLeft < 0 ? 'Expirada' : `${daysLeft} dias rest.`}
-                          </StatusPill>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </BrandCard>
-              )}
-
-              <BrandCard>
-                <h3 className="text-base font-bold text-[#F4F4F5]">Histórico de Pagamentos</h3>
-                {clientPayments.length === 0 ? (
-                  <p className="mt-2 text-xs text-[#A1A1AA]">Sem pagamentos registados.</p>
-                ) : (
-                  <div className="mt-2.5 space-y-2">
-                    {clientPayments.map((p) => (
-                      <div
-                        key={p.id}
-                        className="flex items-center justify-between rounded-xl bg-[#242429] px-3 py-2 text-xs"
-                      >
-                        <div>
-                          <p className="font-bold text-[#F4F4F5]">
-                            {p.monthLabel} · €{p.amountEur.toFixed(2)}
-                          </p>
-                          <p className="text-[#A1A1AA]">
-                            {formatShortDate(p.paidAtMillis)}
-                            {p.note ? ` · ${p.note}` : ''}
-                          </p>
-                        </div>
-                        <StatusPill tone="green">Pago</StatusPill>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </BrandCard>
-            </div>
-          )}
         </main>
       </div>
 
-      {/* Mobile Bottom Nav — Idêntica ao Painel PT */}
+      {/* Mobile Bottom Nav — 3 abas centradas */}
       <nav
         aria-label="Navegação do aluno"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[#323238] bg-[#18181B]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <div className="mx-auto grid w-full max-w-md grid-cols-4 items-center px-2 py-1.5">
+        <div className="mx-auto grid w-full max-w-sm grid-cols-3 items-center px-3 py-1.5">
           {navItems.map((item) => {
             const isActive = tab === item.id;
             return (
@@ -1374,7 +1308,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 type="button"
                 onClick={() => setTab(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-center text-[10px] font-bold transition-colors ${
+                className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-center text-[11px] font-bold transition-colors ${
                   isActive ? 'text-[#FACC15]' : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
                 }`}
               >
@@ -1396,6 +1330,91 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           })}
         </div>
       </nav>
+
+      {/* Modal Mensalidade & Fidelização (aberto a partir do cartão na Agenda) */}
+      {showBillingModal && (
+        <Modal
+          open
+          title="Mensalidade & Fidelização"
+          subtitle="Estado da mensalidade atual, contrato e histórico"
+          onClose={() => setShowBillingModal(false)}
+        >
+          <div className="space-y-4">
+            <BrandCard highlight={!monthPaid}>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs text-[#A1A1AA]">Estado em {currentMonth.monthLabel}</p>
+                  <p className="mt-0.5 text-xl font-extrabold text-[#F4F4F5]">
+                    {client.monthlyFeeEur > 0 ? `€${client.monthlyFeeEur}/mês` : 'Plano ativo'}
+                  </p>
+                </div>
+                <StatusPill tone={monthPaid ? 'green' : 'amber'}>
+                  {monthPaid ? `Pago €${monthPaid.amountEur.toFixed(0)} ✓` : 'Pendente'}
+                </StatusPill>
+              </div>
+            </BrandCard>
+
+            {clientFidelizacoes.length > 0 && (
+              <BrandCard>
+                <h3 className="text-base font-bold text-[#F4F4F5]">Fidelização</h3>
+                <div className="mt-2.5 space-y-2">
+                  {clientFidelizacoes.map((f) => {
+                    const daysLeft = Math.floor((f.endDateMillis - Date.now()) / 86_400_000);
+                    return (
+                      <div
+                        key={f.id}
+                        className="flex items-center justify-between rounded-xl bg-[#242429] p-3 text-xs"
+                      >
+                        <div>
+                          <p className="font-bold text-[#FACC15]">
+                            Contrato {f.durationMonths} Meses
+                          </p>
+                          <p className="text-[#A1A1AA]">
+                            {formatShortDate(f.startDateMillis)} →{' '}
+                            {formatShortDate(f.endDateMillis)}
+                          </p>
+                        </div>
+                        <StatusPill
+                          tone={daysLeft < 0 ? 'red' : daysLeft < 30 ? 'amber' : 'green'}
+                        >
+                          {daysLeft < 0 ? 'Expirada' : `${daysLeft} dias rest.`}
+                        </StatusPill>
+                      </div>
+                    );
+                  })}
+                </div>
+              </BrandCard>
+            )}
+
+            <BrandCard>
+              <h3 className="text-base font-bold text-[#F4F4F5]">Histórico de Pagamentos</h3>
+              {clientPayments.length === 0 ? (
+                <p className="mt-2 text-xs text-[#A1A1AA]">Sem pagamentos registados.</p>
+              ) : (
+                <div className="mt-2.5 space-y-2">
+                  {clientPayments.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between rounded-xl bg-[#242429] px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-[#F4F4F5]">
+                          {p.monthLabel} · €{p.amountEur.toFixed(2)}
+                        </p>
+                        <p className="text-[#A1A1AA]">
+                          {formatShortDate(p.paidAtMillis)}
+                          {p.note ? ` · ${p.note}` : ''}
+                        </p>
+                      </div>
+                      <StatusPill tone="green">Pago</StatusPill>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </BrandCard>
+          </div>
+        </Modal>
+      )}
 
       {/* Student Definições Modal */}
       {showSettingsModal && (
