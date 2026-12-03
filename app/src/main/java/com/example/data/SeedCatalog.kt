@@ -263,19 +263,159 @@ object SeedCatalog {
         }
     }
 
+    data class ClientFidelizacaoStatus(
+        val hasActive: Boolean,
+        val hasExpired: Boolean,
+        val activeEndMillis: Long,
+        val latestExpiredEndMillis: Long,
+        val effectiveMonths: Int
+    )
+
+    fun isFidelizacaoPayment(note: String): Boolean {
+        val clean = java.text.Normalizer.normalize(note, java.text.Normalizer.Form.NFD)
+            .replace(Regex("[\\p{InCombiningDiacriticalMarks}]"), "")
+            .lowercase()
+        return clean.contains("fideliza")
+    }
+
+    fun getClientFidelizacaoStatus(
+        client: ClientRecord?,
+        fidelizacoes: List<FidelizacaoRecord>,
+        now: Long = System.currentTimeMillis()
+    ): ClientFidelizacaoStatus {
+        if (client == null) {
+            return ClientFidelizacaoStatus(
+                hasActive = false,
+                hasExpired = false,
+                activeEndMillis = 0L,
+                latestExpiredEndMillis = 0L,
+                effectiveMonths = 1
+            )
+        }
+
+        val clientContracts = fidelizacoes.filter { it.clientId == client.id && it.endDateMillis > 0L }
+        if (clientContracts.isNotEmpty()) {
+            val activeContract = clientContracts
+                .filter { it.endDateMillis >= now }
+                .maxByOrNull { it.endDateMillis }
+            if (activeContract != null) {
+                val dur = if (activeContract.durationMonths == 6 || activeContract.durationMonths == 12) {
+                    activeContract.durationMonths
+                } else {
+                    1
+                }
+                return ClientFidelizacaoStatus(
+                    hasActive = true,
+                    hasExpired = false,
+                    activeEndMillis = activeContract.endDateMillis,
+                    latestExpiredEndMillis = 0L,
+                    effectiveMonths = dur
+                )
+            }
+
+            val latestExpired = clientContracts.maxBy { it.endDateMillis }
+            return ClientFidelizacaoStatus(
+                hasActive = false,
+                hasExpired = true,
+                activeEndMillis = 0L,
+                latestExpiredEndMillis = latestExpired.endDateMillis,
+                effectiveMonths = 1
+            )
+        }
+
+        val hasProfileFid = client.fidelizacaoMonths == 6 || client.fidelizacaoMonths == 12
+        if (hasProfileFid) {
+            if (client.fidelizacaoStartMillis > 0L) {
+                val endCal = Calendar.getInstance().apply {
+                    timeInMillis = client.fidelizacaoStartMillis
+                    add(Calendar.MONTH, client.fidelizacaoMonths)
+                }
+                val profileEndMillis = endCal.timeInMillis
+                return if (profileEndMillis >= now) {
+                    ClientFidelizacaoStatus(
+                        hasActive = true,
+                        hasExpired = false,
+                        activeEndMillis = profileEndMillis,
+                        latestExpiredEndMillis = 0L,
+                        effectiveMonths = client.fidelizacaoMonths
+                    )
+                } else {
+                    ClientFidelizacaoStatus(
+                        hasActive = false,
+                        hasExpired = true,
+                        activeEndMillis = 0L,
+                        latestExpiredEndMillis = profileEndMillis,
+                        effectiveMonths = 1
+                    )
+                }
+            }
+            return ClientFidelizacaoStatus(
+                hasActive = true,
+                hasExpired = false,
+                activeEndMillis = 0L,
+                latestExpiredEndMillis = 0L,
+                effectiveMonths = client.fidelizacaoMonths
+            )
+        }
+
+        return ClientFidelizacaoStatus(
+            hasActive = false,
+            hasExpired = false,
+            activeEndMillis = 0L,
+            latestExpiredEndMillis = 0L,
+            effectiveMonths = 1
+        )
+    }
+
     fun getEffectiveClientFidelizacaoMonths(
         client: ClientRecord?,
         fidelizacoes: List<FidelizacaoRecord>
-    ): Int {
-        if (client == null) return 1
-        val now = System.currentTimeMillis()
-        val activeContract = fidelizacoes
-            .filter { it.clientId == client.id && it.endDateMillis >= now }
-            .maxByOrNull { it.endDateMillis }
-        val contractMonths = activeContract?.durationMonths
-        if (contractMonths == 6 || contractMonths == 12) return contractMonths
-        if (client.fidelizacaoMonths == 6 || client.fidelizacaoMonths == 12) return client.fidelizacaoMonths
-        return 1
+    ): Int = getClientFidelizacaoStatus(client, fidelizacoes).effectiveMonths
+
+    /**
+     * Returns the active paid monthly-fee payment for [monthYear] (excluding Seguro/Jóia).
+     * When a client's fidelização has expired (`endDateMillis < now`), any payment recorded on or
+     * before expiration no longer counts as paid for the current/future month — the client
+     * automatically appears as "Por pagar" until a new payment or renewal is recorded after expiration.
+     */
+    fun findActiveCurrentMonthPayment(
+        client: ClientRecord?,
+        payments: List<PaymentRecord>,
+        fidelizacoes: List<FidelizacaoRecord>,
+        monthYear: String,
+        now: Long = System.currentTimeMillis()
+    ): PaymentRecord? {
+        if (client == null || monthYear.isBlank()) return null
+
+        val matching = payments.filter {
+            it.clientId == client.id &&
+                it.monthYear == monthYear &&
+                it.paid &&
+                !isExtraFeePayment(it.note)
+        }
+        if (matching.isEmpty()) return null
+
+        val nowCal = Calendar.getInstance().apply { timeInMillis = now }
+        val currentCalendarMonthYear = String.format(
+            java.util.Locale.US,
+            "%04d-%02d",
+            nowCal.get(Calendar.YEAR),
+            nowCal.get(Calendar.MONTH) + 1
+        )
+
+        val fidStatus = getClientFidelizacaoStatus(client, fidelizacoes, now)
+        val enforceExpiredCheck =
+            fidStatus.hasExpired &&
+                fidStatus.latestExpiredEndMillis > 0L &&
+                monthYear >= currentCalendarMonthYear
+
+        val valid = if (enforceExpiredCheck) {
+            matching.filter { it.paidAtMillis > fidStatus.latestExpiredEndMillis }
+        } else {
+            matching
+        }
+
+        return valid.maxByOrNull { it.paidAtMillis }
     }
 
     data class FixedDayOption(val dayOfWeek: Int, val shortLabel: String, val fullLabel: String)

@@ -64,6 +64,11 @@ import { PtAnnouncementsSubTab } from './PtAnnouncementsSubTab';
 const FinanceChart = lazy(() =>
   import('./FinanceChart').then((m) => ({ default: m.FinanceChart }))
 );
+const AdminGoogleSheetsSyncPanel = lazy(() =>
+  import('./AdminGoogleSheetsSyncPanel').then((m) => ({
+    default: m.AdminGoogleSheetsSyncPanel,
+  }))
+);
 
 export type ManagementSubTab =
   | 'finance'
@@ -847,6 +852,25 @@ const FinanceSubTab: React.FC<{
           </p>
         </BrandCard>
       </div>
+
+      {isSuperAdmin && (
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center rounded-2xl border border-[#323238] bg-[#1B1B1E] p-6 text-xs text-[#A1A1AA]">
+              A carregar sincronização Google Sheets…
+            </div>
+          }
+        >
+          <AdminGoogleSheetsSyncPanel
+            uid={uid}
+            isSuperAdmin={isSuperAdmin}
+            clients={clients}
+            payments={payments}
+            fidelizacoes={fidelizacoes}
+            onBanner={onBanner}
+          />
+        </Suspense>
+      )}
 
       <Suspense
         fallback={

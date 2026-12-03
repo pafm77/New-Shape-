@@ -54,18 +54,17 @@ fun FinanceAdminTools(
     val clientMap = remember(clients) { clients.associateBy { it.id } }
     val activeClients = remember(clients) { clients.filter { it.active && !it.isOtherNonPayingClient() } }
 
-    // Ponto 2A: Active clients without paid monthly fee for currentMonthYear (excludes Seguro/Jóia)
-    val overdueClients = remember(activeClients, payments, currentMonthYear) {
-        val paidIds = payments
-            .filter {
-                it.monthYear == currentMonthYear &&
-                    it.paid &&
-                    !SeedCatalog.isExtraFeePayment(it.note)
-            }
-            .map { it.clientId }
-            .toSet()
+    // Ponto 2A: Active clients without an active paid monthly fee for currentMonthYear (excludes Seguro/Jóia & expired fidelizações)
+    val overdueClients = remember(activeClients, payments, fidelizacoes, currentMonthYear) {
         activeClients
-            .filter { it.id !in paidIds }
+            .filter {
+                SeedCatalog.findActiveCurrentMonthPayment(
+                    client = it,
+                    payments = payments,
+                    fidelizacoes = fidelizacoes,
+                    monthYear = currentMonthYear
+                ) == null
+            }
             .sortedBy { it.name.lowercase(Locale.ROOT) }
     }
 

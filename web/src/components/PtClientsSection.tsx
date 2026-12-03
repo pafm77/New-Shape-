@@ -41,14 +41,15 @@ import {
   buildConsecutiveMonths,
   buildPaymentMonthOptions,
   buildRecentMonthOptions,
+  findActiveCurrentMonthPayment,
   formatFixedSlot,
   formatFixedSlotsSummary,
   formatPhoneDisplay,
   formatRgpdConsentStamp,
   formatShortDate,
+  getClientFidelizacaoStatus,
   getEffectiveClientFidelizacaoMonths,
   getPaymentCategory,
-  isExtraFeePayment,
   normalizeFixedSlots,
   splitAmountAcrossMonths,
 } from '../data/seedCatalog';
@@ -333,12 +334,11 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {filtered.map((c) => {
-            const monthPay = payments.find(
-              (p) =>
-                p.clientId === c.id &&
-                p.monthYear === currentMonthYear &&
-                p.paid &&
-                !isExtraFeePayment(p.note)
+            const monthPay = findActiveCurrentMonthPayment(
+              c,
+              payments,
+              fidelizacoes,
+              currentMonthYear
             );
             const effectiveFid = clientFidMonthsMap.get(c.id) || 0;
             const upcomingInfo = clientUpcomingBookingsMap.get(c.id);
@@ -625,8 +625,13 @@ const ClientProfileView: React.FC<{
   const [splitTargetPayment, setSplitTargetPayment] = useState<PaymentRecord | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  const monthPayment = payments.find(
-    (p) => p.monthYear === currentMonthYear && p.paid && !isExtraFeePayment(p.note)
+  const fidStatus = useMemo(
+    () => getClientFidelizacaoStatus(client, fidelizacoes),
+    [client, fidelizacoes]
+  );
+  const monthPayment = useMemo(
+    () => findActiveCurrentMonthPayment(client, payments, fidelizacoes, currentMonthYear),
+    [client, payments, fidelizacoes, currentMonthYear]
   );
 
   const endMillis = useMemo(() => {
@@ -1305,11 +1310,15 @@ const ClientProfileView: React.FC<{
                 ? `Pago €${monthPayment.amountEur.toFixed(2)} em ${formatShortDate(
                     monthPayment.paidAtMillis
                   )}`
+                : fidStatus.hasExpired && fidStatus.latestExpiredEndMillis > 0
+                ? `Fidelização terminou em ${formatShortDate(
+                    fidStatus.latestExpiredEndMillis
+                  )} — mensalidade por pagar`
                 : 'Sem registo de pagamento este mês'}
             </p>
           </div>
           <StatusPill tone={isExemptClient ? 'neutral' : monthPayment ? 'green' : 'amber'}>
-            {isExemptClient ? 'Isento' : monthPayment ? 'Pago ✓' : 'Pendente'}
+            {isExemptClient ? 'Isento' : monthPayment ? 'Pago ✓' : 'Por pagar'}
           </StatusPill>
         </div>
 

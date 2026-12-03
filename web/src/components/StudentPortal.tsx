@@ -53,11 +53,12 @@ import {
 import {
   buildRecentMonthOptions,
   buildWhatsAppUrl,
+  findActiveCurrentMonthPayment,
   formatFixedSlotsSummary,
   formatPhoneDisplay,
   formatShortDate,
+  getClientFidelizacaoStatus,
   getEffectiveReminderLeadMinutes,
-  isExtraFeePayment,
   pickDefaultWeekForDate,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
@@ -615,8 +616,19 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   ];
 
   const currentMonth = useMemo(() => buildRecentMonthOptions()[0], []);
-  const monthPaid = clientPayments.find(
-    (p) => p.monthYear === currentMonth.monthYear && p.paid && !isExtraFeePayment(p.note)
+  const clientFidStatus = useMemo(
+    () => getClientFidelizacaoStatus(client, clientFidelizacoes),
+    [client, clientFidelizacoes]
+  );
+  const monthPaid = useMemo(
+    () =>
+      findActiveCurrentMonthPayment(
+        client,
+        clientPayments,
+        clientFidelizacoes,
+        currentMonth.monthYear
+      ),
+    [client, clientPayments, clientFidelizacoes, currentMonth.monthYear]
   );
 
   return (
@@ -814,6 +826,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   <StudentMonthlyFeeCard
                     client={client}
                     payments={clientPayments}
+                    fidelizacoes={clientFidelizacoes}
                     currentMonthYear={currentMonth.monthYear}
                     currentMonthLabel={currentMonth.monthLabel}
                     paymentsLoaded={paymentsLoaded}
@@ -1370,9 +1383,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   <p className="mt-0.5 text-xl font-extrabold text-[#F4F4F5]">
                     {client.monthlyFeeEur > 0 ? `€${client.monthlyFeeEur}/mês` : 'Plano ativo'}
                   </p>
+                  {!monthPaid &&
+                    clientFidStatus.hasExpired &&
+                    clientFidStatus.latestExpiredEndMillis > 0 && (
+                      <p className="mt-0.5 text-xs font-medium text-[#F59E0B]">
+                        Fidelização terminou em{' '}
+                        {formatShortDate(clientFidStatus.latestExpiredEndMillis)}
+                      </p>
+                    )}
                 </div>
                 <StatusPill tone={monthPaid ? 'green' : 'amber'}>
-                  {monthPaid ? `Pago €${monthPaid.amountEur.toFixed(0)} ✓` : 'Pendente'}
+                  {monthPaid ? `Pago €${monthPaid.amountEur.toFixed(0)} ✓` : 'Por pagar'}
                 </StatusPill>
               </div>
             </BrandCard>

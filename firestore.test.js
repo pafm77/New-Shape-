@@ -1527,3 +1527,108 @@ test("Personalized PT-only sessions are hidden and unbookable for students", asy
     })
   );
 });
+
+test("Google Sheets admin_integrations is strictly Super-Admin only and enforces Apps Script URL allowlist", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: BOB_EMAIL }).firestore();
+  const studentUid = "student_portal_sheets_01";
+  const studentDb = testEnv.authenticatedContext(studentUid, { email: "aluno@newshape.local" }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 5000);
+  const updated = new Date(Date.now() - 1000);
+
+  // Seed studio portal member for student
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection(`users/${ALICE_UID}/portal_members`).doc(studentUid).set({
+      userId: ALICE_UID,
+      memberUid: studentUid,
+      inviteCode: "ns_test_code_1234",
+      clientId: "c1",
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  const validPayload = {
+    userId: ALICE_UID,
+    provider: "GOOGLE_SHEETS",
+    connectionMode: "GOOGLE_OAUTH",
+    spreadsheetId: "1uOUM9KD4FTjncGzYSUQ8sTVhxdTgPefr9jYtXDWb1K4",
+    scriptUrl: "",
+    sheetName: "",
+    autoSyncOnOpen: true,
+    columnMapping: {
+      name: "Nome",
+      phone: "Telemóvel",
+      amount: "Valor Pago",
+      status: "Estado",
+      date: "Data",
+    },
+    importedFingerprints: ["row_2|c1|2026-12|55.00"],
+    lastSyncedAtMillis: Date.now() - 2000,
+    lastSyncSummary: "5 linhas lidas",
+    createdAt: created,
+    updatedAt: created,
+  };
+
+  // Non-admin PT, student, and unauthenticated users CANNOT create
+  await assertFails(bobDb.collection(`users/${BOB_UID}/admin_integrations`).doc("google_sheets").set({ ...validPayload, userId: BOB_UID }));
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").set(validPayload));
+  await assertFails(studentDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").set(validPayload));
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").set(validPayload));
+
+  // Super-Admin CANNOT store arbitrary/non-Apps-Script URLs or invalid spreadsheetId (anti-SSRF / injection)
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").set({
+      ...validPayload,
+      scriptUrl: "https://evil.example.com/steal",
+    })
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").set({
+      ...validPayload,
+      scriptUrl: "http://127.0.0.1:8080/internal",
+    })
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").set({
+      ...validPayload,
+      spreadsheetId: "../etc/passwd",
+    })
+  );
+
+  // Super-Admin CAN create, read, list, and update valid config (OAuth + Apps Script modes)
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").set(validPayload)
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").get()
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/admin_integrations`).get()
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").update({
+      connectionMode: "APPS_SCRIPT",
+      scriptUrl: "https://script.google.com/macros/s/AKfycbx1234567890_ValidToken/exec",
+      syncToken: "test-secret-value",
+      lastSyncedAtMillis: Date.now(),
+      lastSyncSummary: "6 linhas sincronizadas",
+      importedFingerprints: ["row_2|c1|2026-12|55.00", "row_3|c2|2026-12|60.00"],
+      updatedAt: updated,
+    })
+  );
+
+  // Student, regular PT, and unauthenticated users CANNOT read or list admin_integrations
+  await assertFails(studentDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").get());
+  await assertFails(studentDb.collection(`users/${ALICE_UID}/admin_integrations`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/admin_integrations`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").get());
+
+  // Super-Admin CAN delete
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/admin_integrations`).doc("google_sheets").delete()
+  );
+});
+

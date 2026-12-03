@@ -627,6 +627,7 @@ fun WeeklyGoalStreakCard(
 fun StudentMonthlyFeeCard(
     client: ClientRecord,
     payments: List<PaymentRecord>,
+    fidelizacoes: List<FidelizacaoRecord> = emptyList(),
     currentMonthYear: String,
     currentMonthLabel: String,
     paymentsLoaded: Boolean,
@@ -634,13 +635,16 @@ fun StudentMonthlyFeeCard(
     modifier: Modifier = Modifier,
     compact: Boolean = false
 ) {
-    val currentPayment = remember(payments, client.id, currentMonthYear) {
-        payments.firstOrNull {
-            it.clientId == client.id &&
-                it.monthYear == currentMonthYear &&
-                it.paid &&
-                !SeedCatalog.isExtraFeePayment(it.note)
-        }
+    val fidStatus = remember(client, fidelizacoes) {
+        SeedCatalog.getClientFidelizacaoStatus(client, fidelizacoes)
+    }
+    val currentPayment = remember(client, payments, fidelizacoes, currentMonthYear) {
+        SeedCatalog.findActiveCurrentMonthPayment(
+            client = client,
+            payments = payments,
+            fidelizacoes = fidelizacoes,
+            monthYear = currentMonthYear
+        )
     }
     val isPaid = currentPayment != null
     val borderColor = when {
@@ -742,15 +746,17 @@ fun StudentMonthlyFeeCard(
                                 "Liquidada ($amt)"
                             }
                         }
+                        fidStatus.hasExpired && fidStatus.latestExpiredEndMillis > 0L ->
+                            "Fidelização terminada (${formatShortDate(fidStatus.latestExpiredEndMillis)})"
                         client.monthlyFeeEur > 0.0 -> {
                             val fee = if (client.monthlyFeeEur % 1.0 == 0.0) {
                                 "€${client.monthlyFeeEur.toInt()}"
                             } else {
                                 "€${String.format("%.2f", client.monthlyFeeEur)}"
                             }
-                            "$fee/mês pendente"
+                            "$fee/mês por pagar"
                         }
-                        else -> "Pagamento pendente"
+                        else -> "Pagamento por efetuar"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     fontSize = if (compact) 11.sp else 12.sp,

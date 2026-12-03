@@ -375,6 +375,28 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "clientId", "clientName", "planId", "planTitle", "rpe", "feeling", "note", "timestampMillis", "createdAt", "updatedAt"]
+    },
+    "AdminIntegration": {
+      "title": "AdminIntegration",
+      "description": "Configuração privada exclusiva do Administrador (ex.: ligação direta Google Sheets e deduplicação)",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "provider": { "type": "string", "enum": ["GOOGLE_SHEETS"] },
+        "connectionMode": { "type": "string", "enum": ["GOOGLE_OAUTH", "APPS_SCRIPT"] },
+        "spreadsheetId": { "type": "string" },
+        "scriptUrl": { "type": "string" },
+        "sheetName": { "type": "string" },
+        "syncToken": { "type": "string" },
+        "autoSyncOnOpen": { "type": "boolean" },
+        "columnMapping": { "type": "object" },
+        "importedFingerprints": { "type": "array", "items": { "type": "string" } },
+        "lastSyncedAtMillis": { "type": "integer" },
+        "lastSyncSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "provider", "scriptUrl", "sheetName", "autoSyncOnOpen", "lastSyncedAtMillis", "lastSyncSummary", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -457,6 +479,10 @@
     "/users/{userId}/workout_feedback/{feedbackId}": {
       "schema": { "$ref": "#/entities/WorkoutFeedback" },
       "description": "Feedback rápido pós-treino submetido pelos alunos"
+    },
+    "/users/{userId}/admin_integrations/{integrationId}": {
+      "schema": { "$ref": "#/entities/AdminIntegration" },
+      "description": "Configurações de integrações financeiras exclusivas do Administrador"
     },
     "/pt_accounts/{ptUid}": {
       "schema": { "$ref": "#/entities/PtAccount" },

@@ -294,6 +294,36 @@ service cloud.firestore {
              data.timestampMillis is int && data.timestampMillis >= 0;
     }
 
+    function isValidSheetsColumnMapping(m) {
+      return m is map &&
+             m.keys().hasOnly(['name', 'phone', 'amount', 'status', 'date', 'plan', 'notes', 'method', 'rowId']) &&
+             (!('name' in m) || (m['name'] is string && m['name'].size() <= 80)) &&
+             (!('phone' in m) || (m['phone'] is string && m['phone'].size() <= 80)) &&
+             (!('amount' in m) || (m['amount'] is string && m['amount'].size() <= 80)) &&
+             (!('status' in m) || (m['status'] is string && m['status'].size() <= 80)) &&
+             (!('date' in m) || (m['date'] is string && m['date'].size() <= 80)) &&
+             (!('plan' in m) || (m['plan'] is string && m['plan'].size() <= 80)) &&
+             (!('notes' in m) || (m['notes'] is string && m['notes'].size() <= 80)) &&
+             (!('method' in m) || (m['method'] is string && m['method'].size() <= 80)) &&
+             (!('rowId' in m) || (m['rowId'] is string && m['rowId'].size() <= 80));
+    }
+
+    function isValidAdminIntegration(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.provider in ['GOOGLE_SHEETS'] &&
+             (!('connectionMode' in data) || (data.connectionMode in ['GOOGLE_OAUTH', 'APPS_SCRIPT'])) &&
+             (!('spreadsheetId' in data) || (data.spreadsheetId is string && (data.spreadsheetId == '' || data.spreadsheetId.matches('^[a-zA-Z0-9_\\-]{20,120}$')))) &&
+             data.scriptUrl is string && data.scriptUrl.size() <= 500 &&
+             (data.scriptUrl == '' || data.scriptUrl.matches('^https://script\\.google\\.com/macros/s/[a-zA-Z0-9_\\-]+/exec$')) &&
+             data.sheetName is string && data.sheetName.size() <= 100 &&
+             (!('syncToken' in data) || (data.syncToken is string && data.syncToken.size() <= 200)) &&
+             data.autoSyncOnOpen is bool &&
+             (!('columnMapping' in data) || isValidSheetsColumnMapping(data.columnMapping)) &&
+             (!('importedFingerprints' in data) || (data.importedFingerprints is list && data.importedFingerprints.size() <= 2000)) &&
+             data.lastSyncedAtMillis is int && data.lastSyncedAtMillis >= 0 &&
+             data.lastSyncSummary is string && data.lastSyncSummary.size() <= 300;
+    }
+
     // --- PT Registration & Approval (Admin: pafm77pedrinho77@gmail.com) ---
     match /pt_accounts/{ptUid} {
       allow get: if isSuperAdmin() || (isSignedIn() && request.auth.uid == ptUid);
@@ -717,6 +747,26 @@ service cloud.firestore {
                          isValidWorkoutFeedback(incoming());
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(feedbackId);
+      }
+
+      // Strictly Super-Admin-only integrations (e.g., private Google Sheets sync config & dedup ledger)
+      match /admin_integrations/{integrationId} {
+        allow get: if isOwner(userId) && isSuperAdmin() && isValidId(integrationId);
+        allow list: if isOwner(userId) && isSuperAdmin();
+        allow create: if isOwner(userId) && isSuperAdmin() && isValidId(integrationId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'provider', 'scriptUrl', 'sheetName', 'autoSyncOnOpen', 'lastSyncedAtMillis', 'lastSyncSummary', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'provider', 'connectionMode', 'spreadsheetId', 'scriptUrl', 'sheetName', 'syncToken', 'autoSyncOnOpen', 'columnMapping', 'importedFingerprints', 'lastSyncedAtMillis', 'lastSyncSummary', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) &&
+                         isValidAdminIntegration(incoming());
+        allow update: if isOwner(userId) && isSuperAdmin() && isValidId(integrationId) &&
+                         isValidAdminIntegration(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().provider == existing().provider &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['connectionMode', 'spreadsheetId', 'scriptUrl', 'sheetName', 'syncToken', 'autoSyncOnOpen', 'columnMapping', 'importedFingerprints', 'lastSyncedAtMillis', 'lastSyncSummary', 'updatedAt']);
+        allow delete: if isOwner(userId) && isSuperAdmin() && isValidId(integrationId);
       }
     }
   }

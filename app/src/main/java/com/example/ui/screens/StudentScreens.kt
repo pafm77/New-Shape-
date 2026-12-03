@@ -2000,8 +2000,16 @@ private fun StudentBillingDialog(
     val fids = remember(state.fidelizacoes, student.id) {
         state.fidelizacoes.filter { it.clientId == student.id }
     }
-    val currentPayment = payments.find {
-        it.monthYear == state.currentMonthYear && it.paid && !SeedCatalog.isExtraFeePayment(it.note)
+    val fidStatus = remember(student, fids) {
+        SeedCatalog.getClientFidelizacaoStatus(student, fids)
+    }
+    val currentPayment = remember(student, payments, fids, state.currentMonthYear) {
+        SeedCatalog.findActiveCurrentMonthPayment(
+            client = student,
+            payments = payments,
+            fidelizacoes = fids,
+            monthYear = state.currentMonthYear
+        )
     }
 
     AlertDialog(
@@ -2073,10 +2081,13 @@ private fun StudentBillingDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Estado (${state.currentMonthLabel})", style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
                             Text(
-                                text = if (currentPayment != null) {
-                                    "Mensalidade paga (€${String.format("%.2f", currentPayment.amountEur)}) em ${formatShortDate(currentPayment.paidAtMillis)}"
-                                } else {
-                                    "Pagamento ainda não registado este mês"
+                                text = when {
+                                    currentPayment != null ->
+                                        "Mensalidade paga (€${String.format("%.2f", currentPayment.amountEur)}) em ${formatShortDate(currentPayment.paidAtMillis)}"
+                                    fidStatus.hasExpired && fidStatus.latestExpiredEndMillis > 0L ->
+                                        "Fidelização terminou em ${formatShortDate(fidStatus.latestExpiredEndMillis)} — mensalidade por pagar"
+                                    else ->
+                                        "Pagamento ainda não registado este mês"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (currentPayment != null) ConfirmedGreen else PendingAmber
@@ -2084,7 +2095,7 @@ private fun StudentBillingDialog(
                         }
                         Spacer(Modifier.width(8.dp))
                         StatusPill(
-                            text = if (currentPayment != null) "Pago ✓" else "Pendente",
+                            text = if (currentPayment != null) "Pago ✓" else "Por pagar",
                             textColor = if (currentPayment != null) ConfirmedGreen else PendingAmber,
                             containerColor = if (currentPayment != null) ConfirmedGreenContainer else PendingAmberContainer
                         )

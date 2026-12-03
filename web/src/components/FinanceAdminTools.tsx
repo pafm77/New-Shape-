@@ -17,12 +17,13 @@ import {
   PAYMENT_METHODS,
   buildRecentMonthOptions,
   buildWhatsAppUrl,
+  findActiveCurrentMonthPayment,
   formatShortDate,
   getPaymentCategory,
-  isExtraFeePayment,
   normalizePaymentMethod,
 } from '../data/seedCatalog';
-import { BrandCard, GoldButton, StatusPill } from './UiPrimitives';
+import { exportFullFinancialReportXlsx } from '../services/excelExportService';
+import { BrandCard, GoldButton, SecondaryButton, StatusPill } from './UiPrimitives';
 
 interface FinanceAdminToolsProps {
   isSuperAdmin: boolean;
@@ -75,15 +76,12 @@ export const FinanceAdminTools: React.FC<FinanceAdminToolsProps> = ({
     [clients]
   );
 
-  // Ponto 2A: Active clients without a paid monthly fee for current month (excludes Seguro/Jóia)
+  // Ponto 2A: Active clients without an active paid monthly fee for current month (excludes Seguro/Jóia & expired fidelizações)
   const overdueClients = useMemo(() => {
-    const paidThisMonthIds = new Set(
-      payments
-        .filter((p) => p.paid && p.monthYear === currentMonthYear && !isExtraFeePayment(p.note))
-        .map((p) => p.clientId)
+    return activeClients.filter(
+      (c) => !findActiveCurrentMonthPayment(c, payments, fidelizacoes, currentMonthYear)
     );
-    return activeClients.filter((c) => !paidThisMonthIds.has(c.id));
-  }, [activeClients, payments, currentMonthYear]);
+  }, [activeClients, payments, fidelizacoes, currentMonthYear]);
 
   // Ponto 2B: Active clients whose latest fidelização expires within 30 days or is expired
   const expiringFidelizacoes = useMemo(() => {
@@ -403,13 +401,41 @@ export const FinanceAdminTools: React.FC<FinanceAdminToolsProps> = ({
             ))}
           </div>
 
-          <GoldButton
-            disabled={exportPayments.length === 0}
-            onClick={handleExportAccountingCsv}
-          >
-            <Download className="h-4 w-4" />
-            Exportar CSV (Excel)
-          </GoldButton>
+          <div className="flex flex-wrap items-center gap-2">
+            <SecondaryButton
+              disabled={exportPayments.length === 0}
+              onClick={handleExportAccountingCsv}
+            >
+              <Download className="h-4 w-4" />
+              Exportar CSV
+            </SecondaryButton>
+            <GoldButton
+              onClick={async () => {
+                try {
+                  const res = await exportFullFinancialReportXlsx({
+                    clients,
+                    payments,
+                    fidelizacoes,
+                    monthFilter: exportPeriod === 'current_month' ? currentMonthYear : '',
+                    periodLabel:
+                      exportPeriod === 'current_month'
+                        ? `Mês atual (${currentMonthLabel})`
+                        : exportPeriod === 'last_6_months'
+                        ? 'Últimos 6 meses'
+                        : 'Relatório Completo',
+                  });
+                  onBanner(
+                    `Relatório Excel "${res.filename}" exportado (${res.paymentRows} pagamento(s)) ✓`
+                  );
+                } catch (err) {
+                  onBanner(err instanceof Error ? err.message : 'Erro ao exportar Excel.');
+                }
+              }}
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              Exportar Relatório Completo (.xlsx)
+            </GoldButton>
+          </div>
         </div>
       </BrandCard>
     </div>

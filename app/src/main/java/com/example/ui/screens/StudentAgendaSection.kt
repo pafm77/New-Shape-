@@ -379,6 +379,7 @@ internal fun StudentAgendaSection(
                         StudentMonthlyFeeCard(
                             client = student,
                             payments = state.payments,
+                            fidelizacoes = state.fidelizacoes,
                             currentMonthYear = state.currentMonthYear,
                             currentMonthLabel = state.currentMonthLabel,
                             paymentsLoaded = state.paymentsLoaded,

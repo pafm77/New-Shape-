@@ -3559,3 +3559,247 @@ export async function deleteWorkoutFeedback(
   notifyBundleDirty('training');
 }
 
+// --- Super-Admin Only: Google Sheets Cloud Sync & Deduplication ---
+
+const SHEETS_INTEGRATION_DOC_ID = 'google_sheets';
+const ALLOWED_MAPPING_KEYS = new Set([
+  'name',
+  'phone',
+  'amount',
+  'status',
+  'date',
+  'plan',
+  'notes',
+  'method',
+  'rowId',
+]);
+
+export type GoogleSheetsConnectionMode = 'GOOGLE_OAUTH' | 'APPS_SCRIPT';
+export const DEFAULT_GOOGLE_SPREADSHEET_ID = '1uOUM9KD4FTjncGzYSUQ8sTVhxdTgPefr9jYtXDWb1K4';
+const SPREADSHEET_ID_CLEAN_RE = /^[a-zA-Z0-9_-]{20,120}$/;
+
+export interface StoredGoogleSheetsIntegration {
+  connectionMode: GoogleSheetsConnectionMode;
+  spreadsheetId: string;
+  scriptUrl: string;
+  sheetName: string;
+  syncToken: string;
+  autoSyncOnOpen: boolean;
+  columnMapping: Record<string, string>;
+  importedFingerprints: string[];
+  lastSyncedAtMillis: number;
+  lastSyncSummary: string;
+}
+
+function sanitizeSpreadsheetId(raw?: string): string {
+  const val = (raw ?? '').trim();
+  if (!val) return '';
+  const urlMatch = val.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,120})/);
+  const candidate = urlMatch ? urlMatch[1] : val;
+  return SPREADSHEET_ID_CLEAN_RE.test(candidate) ? candidate : '';
+}
+
+function sanitizeColumnMapping(raw?: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  Object.entries(raw).forEach(([k, v]) => {
+    if (ALLOWED_MAPPING_KEYS.has(k) && typeof v === 'string' && v.trim()) {
+      out[k] = v.trim().slice(0, 80);
+    }
+  });
+  return out;
+}
+
+function sanitizeFingerprints(list?: string[]): string[] {
+  if (!Array.isArray(list)) return [];
+  const unique = Array.from(
+    new Set(
+      list
+        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        .map((x) => x.trim().slice(0, 140))
+    )
+  );
+  // Keep latest 2000 fingerprints to satisfy firestore.rules size cap
+  return unique.length > 2000 ? unique.slice(unique.length - 2000) : unique;
+}
+
+export async function fetchGoogleSheetsConfig(
+  uid: string
+): Promise<StoredGoogleSheetsIntegration | null> {
+  const ref = doc(subcol(uid, 'admin_integrations'), SHEETS_INTEGRATION_DOC_ID);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) return null;
+  const d = snap.data();
+  const scriptUrl = typeof d.scriptUrl === 'string' ? d.scriptUrl : '';
+  const storedSpreadsheetId =
+    typeof d.spreadsheetId === 'string' ? sanitizeSpreadsheetId(d.spreadsheetId) : '';
+  const rawMode = d.connectionMode === 'APPS_SCRIPT' || d.connectionMode === 'GOOGLE_OAUTH'
+    ? d.connectionMode
+    : scriptUrl
+    ? 'APPS_SCRIPT'
+    : 'GOOGLE_OAUTH';
+  return {
+    connectionMode: rawMode,
+    spreadsheetId: storedSpreadsheetId || DEFAULT_GOOGLE_SPREADSHEET_ID,
+    scriptUrl,
+    sheetName: typeof d.sheetName === 'string' ? d.sheetName : '',
+    syncToken: typeof d.syncToken === 'string' ? d.syncToken : '',
+    autoSyncOnOpen: typeof d.autoSyncOnOpen === 'boolean' ? d.autoSyncOnOpen : true,
+    columnMapping:
+      d.columnMapping && typeof d.columnMapping === 'object'
+        ? sanitizeColumnMapping(d.columnMapping as Record<string, string>)
+        : {},
+    importedFingerprints: Array.isArray(d.importedFingerprints)
+      ? d.importedFingerprints.filter((x): x is string => typeof x === 'string')
+      : [],
+    lastSyncedAtMillis: typeof d.lastSyncedAtMillis === 'number' ? d.lastSyncedAtMillis : 0,
+    lastSyncSummary: typeof d.lastSyncSummary === 'string' ? d.lastSyncSummary : '',
+  };
+}
+
+export async function saveGoogleSheetsConfig(
+  uid: string,
+  payload: Partial<StoredGoogleSheetsIntegration>
+): Promise<void> {
+  const ref = doc(subcol(uid, 'admin_integrations'), SHEETS_INTEGRATION_DOC_ID);
+  const snap = await getDoc(ref);
+  const cleanMode: GoogleSheetsConnectionMode =
+    payload.connectionMode === 'APPS_SCRIPT' ? 'APPS_SCRIPT' : 'GOOGLE_OAUTH';
+  const cleanSpreadsheetId = sanitizeSpreadsheetId(
+    payload.spreadsheetId !== undefined ? payload.spreadsheetId : DEFAULT_GOOGLE_SPREADSHEET_ID
+  );
+  const cleanScriptUrl = (payload.scriptUrl ?? '').trim().slice(0, 500);
+  const cleanSheetName = (payload.sheetName ?? '').trim().slice(0, 100);
+  const cleanToken = (payload.syncToken ?? '').trim().slice(0, 200);
+  const cleanSummary = (payload.lastSyncSummary ?? '').trim().slice(0, 300);
+  const cleanLastSynced = Math.max(0, Math.round(payload.lastSyncedAtMillis ?? 0));
+
+  if (!snap.exists()) {
+    const createDoc: Record<string, unknown> = {
+      userId: uid,
+      provider: 'GOOGLE_SHEETS',
+      connectionMode: cleanMode,
+      spreadsheetId: cleanSpreadsheetId,
+      scriptUrl: cleanScriptUrl,
+      sheetName: cleanSheetName,
+      autoSyncOnOpen: Boolean(payload.autoSyncOnOpen ?? true),
+      columnMapping: sanitizeColumnMapping(payload.columnMapping),
+      importedFingerprints: sanitizeFingerprints(payload.importedFingerprints),
+      lastSyncedAtMillis: cleanLastSynced,
+      lastSyncSummary: cleanSummary,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanToken) {
+      createDoc.syncToken = cleanToken;
+    }
+    await setDoc(ref, createDoc);
+    return;
+  }
+
+  const updateData: Record<
+    string,
+    string | boolean | number | string[] | Record<string, string> | ReturnType<typeof serverTimestamp>
+  > = {
+    updatedAt: serverTimestamp(),
+  };
+  if (payload.connectionMode !== undefined) updateData.connectionMode = cleanMode;
+  if (payload.spreadsheetId !== undefined) updateData.spreadsheetId = cleanSpreadsheetId;
+  if (payload.scriptUrl !== undefined) updateData.scriptUrl = cleanScriptUrl;
+  if (payload.sheetName !== undefined) updateData.sheetName = cleanSheetName;
+  if (payload.syncToken !== undefined) updateData.syncToken = cleanToken;
+  if (payload.autoSyncOnOpen !== undefined) updateData.autoSyncOnOpen = Boolean(payload.autoSyncOnOpen);
+  if (payload.columnMapping !== undefined) {
+    updateData.columnMapping = sanitizeColumnMapping(payload.columnMapping);
+  }
+  if (payload.importedFingerprints !== undefined) {
+    updateData.importedFingerprints = sanitizeFingerprints(payload.importedFingerprints);
+  }
+  if (payload.lastSyncedAtMillis !== undefined) updateData.lastSyncedAtMillis = cleanLastSynced;
+  if (payload.lastSyncSummary !== undefined) updateData.lastSyncSummary = cleanSummary;
+
+  await updateDoc(ref, updateData);
+}
+
+export interface SyncedPaymentApplyItem {
+  clientId: string;
+  monthYear: string;
+  monthLabel: string;
+  amountEur: number;
+  paid: boolean;
+  paidAtMillis: number;
+  note: string;
+  fingerprint: string;
+  updateClientBaseFeeIfZero?: boolean;
+}
+
+export async function applySyncedSheetPaymentsBatch(
+  uid: string,
+  items: SyncedPaymentApplyItem[],
+  existingFingerprints: string[],
+  syncConfigSnapshot?: Partial<StoredGoogleSheetsIntegration>
+): Promise<{ createdCount: number; mergedFingerprints: string[] }> {
+  if (items.length === 0) {
+    return { createdCount: 0, mergedFingerprints: existingFingerprints };
+  }
+
+  const createdFingerprints: string[] = [];
+  const CHUNK_SIZE = 350;
+
+  for (let start = 0; start < items.length; start += CHUNK_SIZE) {
+    const slice = items.slice(start, start + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    slice.forEach((item) => {
+      const clampedAmount = Math.max(
+        0,
+        Math.min(100000, Number.isFinite(item.amountEur) ? Number(item.amountEur.toFixed(2)) : 0)
+      );
+      const ref = doc(subcol(uid, 'payments'));
+      batch.set(ref, {
+        userId: uid,
+        clientId: item.clientId.slice(0, 128),
+        monthYear: item.monthYear.slice(0, 20),
+        monthLabel: item.monthLabel.slice(0, 30),
+        amountEur: clampedAmount,
+        paid: Boolean(item.paid),
+        paidAtMillis: Math.max(0, Math.round(item.paidAtMillis || Date.now())),
+        note: item.note.trim().slice(0, 200),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      if (item.updateClientBaseFeeIfZero && clampedAmount > 0 && item.paid) {
+        const clientRef = doc(subcol(uid, 'clients'), item.clientId);
+        batch.update(clientRef, {
+          monthlyFeeEur: clampedAmount,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (item.fingerprint) {
+        createdFingerprints.push(item.fingerprint);
+      }
+    });
+    await batch.commit();
+  }
+
+  const mergedFingerprints = sanitizeFingerprints([
+    ...existingFingerprints,
+    ...createdFingerprints,
+  ]);
+
+  // Persist deduplication fingerprints + last sync metadata to Super-Admin integration doc
+  try {
+    await saveGoogleSheetsConfig(uid, {
+      ...syncConfigSnapshot,
+      importedFingerprints: mergedFingerprints,
+      lastSyncedAtMillis: Date.now(),
+      lastSyncSummary: `${items.length} pagamento(s) aplicado(s) do Google Sheets`,
+    });
+  } catch {
+    // Non-blocking if config doc wasn't initialized yet
+  }
+
+  notifyBundleDirty('payments');
+  return { createdCount: items.length, mergedFingerprints };
+}
+
+

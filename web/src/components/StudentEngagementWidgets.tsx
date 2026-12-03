@@ -25,6 +25,7 @@ import {
   AnnouncementReadRecord,
   BookingRecord,
   ClientRecord,
+  FidelizacaoRecord,
   PaymentRecord,
   PhysicalAssessmentRecord,
   StudioAnnouncementRecord,
@@ -33,7 +34,12 @@ import {
   WorkoutFeedbackRecord,
   WorkoutLoadLogRecord,
 } from '../types/studio';
-import { buildWhatsAppUrl, formatShortDate, isExtraFeePayment } from '../data/seedCatalog';
+import {
+  buildWhatsAppUrl,
+  findActiveCurrentMonthPayment,
+  formatShortDate,
+  getClientFidelizacaoStatus,
+} from '../data/seedCatalog';
 import { BrandCard, FieldLabel, GoldButton, Input, Modal, SecondaryButton, StatusPill, Textarea } from './UiPrimitives';
 
 // --- Date & Birthday Utilities ---
@@ -497,6 +503,7 @@ export const WeeklyGoalStreakCard: React.FC<{
 export const StudentMonthlyFeeCard: React.FC<{
   client: ClientRecord;
   payments: PaymentRecord[];
+  fidelizacoes?: FidelizacaoRecord[];
   currentMonthYear: string;
   currentMonthLabel: string;
   paymentsLoaded?: boolean;
@@ -504,21 +511,20 @@ export const StudentMonthlyFeeCard: React.FC<{
 }> = ({
   client,
   payments,
+  fidelizacoes = [],
   currentMonthYear,
   currentMonthLabel,
   paymentsLoaded = true,
   onOpenBilling,
 }) => {
+  const fidStatus = useMemo(
+    () => getClientFidelizacaoStatus(client, fidelizacoes),
+    [client, fidelizacoes]
+  );
+
   const currentPayment = useMemo(
-    () =>
-      payments.find(
-        (p) =>
-          p.clientId === client.id &&
-          p.monthYear === currentMonthYear &&
-          p.paid &&
-          !isExtraFeePayment(p.note)
-      ),
-    [payments, client.id, currentMonthYear]
+    () => findActiveCurrentMonthPayment(client, payments, fidelizacoes, currentMonthYear),
+    [client, payments, fidelizacoes, currentMonthYear]
   );
 
   const isPaid = Boolean(currentPayment);
@@ -537,9 +543,11 @@ export const StudentMonthlyFeeCard: React.FC<{
       ? currentPayment.paidAtMillis > 0
         ? `${formatEur(currentPayment.amountEur)} · ${formatShortDate(currentPayment.paidAtMillis)}`
         : `Liquidada (${formatEur(currentPayment.amountEur)})`
-      : client.monthlyFeeEur > 0
-        ? `${formatEur(client.monthlyFeeEur)}/mês pendente`
-        : 'Pagamento pendente';
+      : fidStatus.hasExpired && fidStatus.latestExpiredEndMillis > 0
+        ? `Fidelização terminada (${formatShortDate(fidStatus.latestExpiredEndMillis)})`
+        : client.monthlyFeeEur > 0
+          ? `${formatEur(client.monthlyFeeEur)}/mês por pagar`
+          : 'Pagamento por efetuar';
 
   return (
     <button

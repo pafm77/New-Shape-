@@ -308,12 +308,12 @@ fun PtClientsTab(
             }
         } else {
             items(filteredClients, key = { it.id }) { client ->
-                val monthPayment = state.payments.find {
-                    it.clientId == client.id &&
-                        it.monthYear == state.currentMonthYear &&
-                        it.paid &&
-                        !SeedCatalog.isExtraFeePayment(it.note)
-                }
+                val monthPayment = SeedCatalog.findActiveCurrentMonthPayment(
+                    client = client,
+                    payments = state.payments,
+                    fidelizacoes = state.fidelizacoes,
+                    monthYear = state.currentMonthYear
+                )
                 val isPaidThisMonth = monthPayment != null
 
                 Surface(
@@ -630,8 +630,16 @@ fun PtClientProfileScreen(
     val clientFids = remember(state.fidelizacoes, client.id) {
         state.fidelizacoes.filter { it.clientId == client.id }
     }
-    val currentMonthPayment = clientPayments.find {
-        it.monthYear == state.currentMonthYear && it.paid && !SeedCatalog.isExtraFeePayment(it.note)
+    val fidStatus = remember(client, clientFids) {
+        SeedCatalog.getClientFidelizacaoStatus(client, clientFids)
+    }
+    val currentMonthPayment = remember(client, clientPayments, clientFids, state.currentMonthYear) {
+        SeedCatalog.findActiveCurrentMonthPayment(
+            client = client,
+            payments = clientPayments,
+            fidelizacoes = clientFids,
+            monthYear = state.currentMonthYear
+        )
     }
 
     val sessionMap = remember(state.sessions) { state.sessions.associateBy { it.id } }
@@ -1334,14 +1342,22 @@ fun PtClientProfileScreen(
                                             color = ConfirmedGreen
                                         )
                                     } else {
-                                        Text("Sem registo de pagamento este mês", style = MaterialTheme.typography.bodySmall, color = PendingAmber)
+                                        Text(
+                                            text = if (fidStatus.hasExpired && fidStatus.latestExpiredEndMillis > 0L) {
+                                                "Fidelização terminou em ${formatShortDate(fidStatus.latestExpiredEndMillis)} — mensalidade por pagar"
+                                            } else {
+                                                "Sem registo de pagamento este mês"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = PendingAmber
+                                        )
                                     }
                                 }
                                 StatusPill(
                                     text = when {
                                         isExemptClient -> "Isento"
                                         currentMonthPayment != null -> "Pago ✓"
-                                        else -> "Pendente"
+                                        else -> "Por pagar"
                                     },
                                     textColor = when {
                                         isExemptClient -> TextSecondaryDark

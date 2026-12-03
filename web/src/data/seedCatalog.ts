@@ -3,6 +3,7 @@ import {
   ExerciseRecord,
   FidelizacaoRecord,
   MessageTemplateRecord,
+  PaymentRecord,
   TrainingSessionRecord,
   TrainingWeekRecord,
 } from '../types/studio';
@@ -194,21 +195,172 @@ export function splitAmountAcrossMonths(totalAmount: number, months: number): nu
   });
 }
 
+export interface ClientFidelizacaoStatus {
+  hasActive: boolean;
+  hasExpired: boolean;
+  activeEndMillis: number;
+  latestExpiredEndMillis: number;
+  effectiveMonths: 1 | 6 | 12;
+}
+
+export function isFidelizacaoPayment(note: string): boolean {
+  const clean = (note || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return clean.includes('fideliza');
+}
+
+export function getClientFidelizacaoStatus(
+  client:
+    | Pick<ClientRecord, 'id' | 'fidelizacaoMonths' | 'fidelizacaoStartMillis'>
+    | null
+    | undefined,
+  fidelizacoes: FidelizacaoRecord[],
+  now: number = Date.now()
+): ClientFidelizacaoStatus {
+  if (!client) {
+    return {
+      hasActive: false,
+      hasExpired: false,
+      activeEndMillis: 0,
+      latestExpiredEndMillis: 0,
+      effectiveMonths: 1,
+    };
+  }
+
+  const clientContracts = fidelizacoes.filter(
+    (f) => f.clientId === client.id && f.endDateMillis > 0
+  );
+
+  if (clientContracts.length > 0) {
+    const activeContracts = clientContracts
+      .filter((f) => f.endDateMillis >= now)
+      .sort((a, b) => b.endDateMillis - a.endDateMillis);
+    if (activeContracts.length > 0) {
+      const latestActive = activeContracts[0];
+      const dur =
+        latestActive.durationMonths === 6 || latestActive.durationMonths === 12
+          ? latestActive.durationMonths
+          : 1;
+      return {
+        hasActive: true,
+        hasExpired: false,
+        activeEndMillis: latestActive.endDateMillis,
+        latestExpiredEndMillis: 0,
+        effectiveMonths: dur,
+      };
+    }
+
+    const latestExpired = clientContracts
+      .slice()
+      .sort((a, b) => b.endDateMillis - a.endDateMillis)[0];
+    return {
+      hasActive: false,
+      hasExpired: true,
+      activeEndMillis: 0,
+      latestExpiredEndMillis: latestExpired.endDateMillis,
+      effectiveMonths: 1,
+    };
+  }
+
+  // Fallback to profile-level fidelização fields when no explicit contract records exist
+  const hasProfileFid = client.fidelizacaoMonths === 6 || client.fidelizacaoMonths === 12;
+  if (hasProfileFid) {
+    if ((client.fidelizacaoStartMillis || 0) > 0) {
+      const endDate = new Date(client.fidelizacaoStartMillis);
+      endDate.setMonth(endDate.getMonth() + client.fidelizacaoMonths);
+      const profileEndMillis = endDate.getTime();
+      if (profileEndMillis >= now) {
+        return {
+          hasActive: true,
+          hasExpired: false,
+          activeEndMillis: profileEndMillis,
+          latestExpiredEndMillis: 0,
+          effectiveMonths: client.fidelizacaoMonths as 6 | 12,
+        };
+      }
+      return {
+        hasActive: false,
+        hasExpired: true,
+        activeEndMillis: 0,
+        latestExpiredEndMillis: profileEndMillis,
+        effectiveMonths: 1,
+      };
+    }
+    return {
+      hasActive: true,
+      hasExpired: false,
+      activeEndMillis: 0,
+      latestExpiredEndMillis: 0,
+      effectiveMonths: client.fidelizacaoMonths as 6 | 12,
+    };
+  }
+
+  return {
+    hasActive: false,
+    hasExpired: false,
+    activeEndMillis: 0,
+    latestExpiredEndMillis: 0,
+    effectiveMonths: 1,
+  };
+}
+
 export function getEffectiveClientFidelizacaoMonths(
-  client: Pick<ClientRecord, 'id' | 'fidelizacaoMonths'> | null | undefined,
+  client:
+    | Pick<ClientRecord, 'id' | 'fidelizacaoMonths' | 'fidelizacaoStartMillis'>
+    | null
+    | undefined,
   fidelizacoes: FidelizacaoRecord[]
 ): 1 | 6 | 12 {
-  if (!client) return 1;
-  const now = Date.now();
-  const activeContracts = fidelizacoes
-    .filter((f) => f.clientId === client.id && f.endDateMillis >= now)
-    .sort((a, b) => b.endDateMillis - a.endDateMillis);
-  const contractMonths = activeContracts[0]?.durationMonths;
-  if (contractMonths === 6 || contractMonths === 12) return contractMonths;
-  if (client.fidelizacaoMonths === 6 || client.fidelizacaoMonths === 12) {
-    return client.fidelizacaoMonths;
-  }
-  return 1;
+  return getClientFidelizacaoStatus(client, fidelizacoes).effectiveMonths;
+}
+
+/**
+ * Returns the active paid monthly-fee payment for `monthYear` (excluding Seguro/Jóia).
+ * When a client's fidelização period has expired (`endDateMillis < now`), any payment recorded
+ * on or before the expiration timestamp (such as pre-split fidelização installments) no longer
+ * counts as paid for the current/future month — the client automatically appears as "Por pagar"
+ * until a fresh payment or renewal is recorded after expiration.
+ */
+export function findActiveCurrentMonthPayment(
+  client:
+    | Pick<ClientRecord, 'id' | 'fidelizacaoMonths' | 'fidelizacaoStartMillis'>
+    | null
+    | undefined,
+  payments: PaymentRecord[],
+  fidelizacoes: FidelizacaoRecord[],
+  monthYear: string,
+  now: number = Date.now()
+): PaymentRecord | undefined {
+  if (!client || !monthYear) return undefined;
+
+  const matching = payments.filter(
+    (p) =>
+      p.clientId === client.id &&
+      p.monthYear === monthYear &&
+      p.paid &&
+      !isExtraFeePayment(p.note)
+  );
+  if (matching.length === 0) return undefined;
+
+  const nowDate = new Date(now);
+  const currentCalendarMonthYear = `${nowDate.getFullYear()}-${String(
+    nowDate.getMonth() + 1
+  ).padStart(2, '0')}`;
+
+  const fidStatus = getClientFidelizacaoStatus(client, fidelizacoes, now);
+  const enforceExpiredCheck =
+    fidStatus.hasExpired &&
+    fidStatus.latestExpiredEndMillis > 0 &&
+    monthYear >= currentCalendarMonthYear;
+
+  const valid = enforceExpiredCheck
+    ? matching.filter((p) => p.paidAtMillis > fidStatus.latestExpiredEndMillis)
+    : matching;
+
+  if (valid.length === 0) return undefined;
+  return valid.slice().sort((a, b) => b.paidAtMillis - a.paidAtMillis)[0];
 }
 
 export function formatRgpdConsentStamp(ts: number = Date.now()): string {
