@@ -9,7 +9,7 @@ import {
   trainingTypeLongLabel,
 } from '../types/studio';
 import { formatPhoneDisplay, formatShortDate } from '../data/seedCatalog';
-import { computeClientExercisePrs } from '../components/ExerciseProgressModal';
+import { computeClientExercisePrs } from '../utils/exercisePrUtils';
 
 function escapeHtml(value: string): string {
   return value

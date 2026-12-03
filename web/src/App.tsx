@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -78,13 +78,42 @@ import {
 } from './services/pwaInstall';
 import { NewShapeLogo } from './components/NewShapeLogo';
 import { AuthRoleScreen, PtEmailSignInScreen } from './components/AuthScreens';
-import { PtHomeSection, PtHomeSubTab } from './components/PtHomeSection';
-import { PtClientsSection } from './components/PtClientsSection';
-import { PtTrainingSection } from './components/PtTrainingSection';
-import { PtAssessmentSection } from './components/PtAssessmentSection';
-import { ManagementSubTab, PtManagementSection } from './components/PtManagementSection';
-import { StudentPortal, StudentTab } from './components/StudentPortal';
+import type { PtHomeSubTab } from './components/PtHomeSection';
+import type { ManagementSubTab } from './components/PtManagementSection';
+import type { StudentTab } from './components/StudentPortal';
 import { BrandCard, GoldButton, Modal, SecondaryButton, StatusPill } from './components/UiPrimitives';
+
+const PtHomeSection = lazy(() =>
+  import('./components/PtHomeSection').then((m) => ({ default: m.PtHomeSection }))
+);
+const PtClientsSection = lazy(() =>
+  import('./components/PtClientsSection').then((m) => ({ default: m.PtClientsSection }))
+);
+const PtTrainingSection = lazy(() =>
+  import('./components/PtTrainingSection').then((m) => ({ default: m.PtTrainingSection }))
+);
+const PtAssessmentSection = lazy(() =>
+  import('./components/PtAssessmentSection').then((m) => ({ default: m.PtAssessmentSection }))
+);
+const PtManagementSection = lazy(() =>
+  import('./components/PtManagementSection').then((m) => ({ default: m.PtManagementSection }))
+);
+const StudentPortal = lazy(() =>
+  import('./components/StudentPortal').then((m) => ({ default: m.StudentPortal }))
+);
+
+const SectionLoadingFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = false }) => (
+  <div
+    className={
+      fullScreen
+        ? 'flex min-h-screen flex-col items-center justify-center gap-3 bg-[#121214] p-6 text-[#F4F4F5]'
+        : 'flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-2xl border border-[#323238] bg-[#1B1B1E]/60 p-8 text-[#A1A1AA]'
+    }
+  >
+    <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#EAB308]/30 border-t-[#EAB308]" />
+    <p className="text-xs font-semibold text-[#A1A1AA]">A carregar…</p>
+  </div>
+);
 
 type PtMainTab = 'home' | 'clients' | 'training' | 'assessment' | 'management';
 
@@ -1396,7 +1425,8 @@ export function App() {
   if (role === 'STUDENT' && activeStudent) {
     return (
       <>
-        <StudentPortal
+        <Suspense fallback={<SectionLoadingFallback fullScreen />}>
+          <StudentPortal
           uid={studioUid}
           client={activeStudent}
           weeks={weeks}
@@ -1441,6 +1471,7 @@ export function App() {
             }
           }}
         />
+        </Suspense>
         {bannerMsg && <FloatingToast message={bannerMsg} />}
       </>
     );
@@ -1720,6 +1751,7 @@ export function App() {
             </div>
           )}
 
+          <Suspense fallback={<SectionLoadingFallback />}>
           {ptTab === 'home' && (
             <PtHomeSection
               uid={studioUid}
@@ -1873,6 +1905,7 @@ export function App() {
               onBanner={showBanner}
             />
           )}
+          </Suspense>
         </main>
       </div>
 

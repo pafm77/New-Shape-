@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -48,7 +48,6 @@ import {
   shouldBePtPrivatePersonal,
 } from '../types/studio';
 import { DayWorkoutTypesModal } from './DayWorkoutTypesModal';
-import { BusinessSummaryCard } from './BusinessSummaryCard';
 import {
   buildMessageFromTemplate,
   buildPtPortalLink,
@@ -88,9 +87,15 @@ import {
   StatusPill,
   Textarea,
 } from './UiPrimitives';
-import { PtMarcacoesView } from './PtMarcacoesView';
 import { computeInactiveStudentsCount } from './PtAttendanceSubTab';
 import { UpcomingBirthdaysCard } from './StudentEngagementWidgets';
+
+const BusinessSummaryCard = lazy(() =>
+  import('./BusinessSummaryCard').then((m) => ({ default: m.BusinessSummaryCard }))
+);
+const PtMarcacoesView = lazy(() =>
+  import('./PtMarcacoesView').then((m) => ({ default: m.PtMarcacoesView }))
+);
 
 export type PtHomeSubTab = 'confirm' | 'marcacoes' | 'weeks' | 'responses' | 'messages' | 'settings';
 
@@ -236,19 +241,27 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
       )}
 
       {subTab === 'marcacoes' && (
-        <PtMarcacoesView
-          uid={uid}
-          clients={clients}
-          activeWeek={activeWeek}
-          sessions={sessions}
-          bookings={bookings}
-          waitlistEntries={waitlistEntries}
-          templates={templates}
-          settings={settings}
-          onShiftWeek={onShiftWeek}
-          onOpenWhatsApp={(phone, msg) => openWa(phone, msg, false)}
-          onBanner={onBanner}
-        />
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center rounded-2xl border border-[#323238] bg-[#1B1B1E] p-8 text-xs text-[#A1A1AA]">
+              A carregar marcações…
+            </div>
+          }
+        >
+          <PtMarcacoesView
+            uid={uid}
+            clients={clients}
+            activeWeek={activeWeek}
+            sessions={sessions}
+            bookings={bookings}
+            waitlistEntries={waitlistEntries}
+            templates={templates}
+            settings={settings}
+            onShiftWeek={onShiftWeek}
+            onOpenWhatsApp={(phone, msg) => openWa(phone, msg, false)}
+            onBanner={onBanner}
+          />
+        </Suspense>
       )}
 
       {subTab === 'weeks' && (
@@ -685,18 +698,26 @@ const PorConfirmarView: React.FC<{
       )}
 
       {isSuperAdmin && (
-        <BusinessSummaryCard
-          clients={clients}
-          payments={payments}
-          paymentsLoaded={paymentsLoaded}
-          onLoadPayments={onLoadPayments}
-          fidelizacoes={fidelizacoes}
-          bookings={bookings}
-          isSuperAdmin={isSuperAdmin}
-          userEmail={userEmail}
-          onJumpToFinance={onJumpToFinance}
-          onJumpToFidelizacoes={onJumpToFidelizacoes}
-        />
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center rounded-2xl border border-[#323238] bg-[#1B1B1E] p-6 text-xs text-[#A1A1AA]">
+              A carregar resumo de negócio…
+            </div>
+          }
+        >
+          <BusinessSummaryCard
+            clients={clients}
+            payments={payments}
+            paymentsLoaded={paymentsLoaded}
+            onLoadPayments={onLoadPayments}
+            fidelizacoes={fidelizacoes}
+            bookings={bookings}
+            isSuperAdmin={isSuperAdmin}
+            userEmail={userEmail}
+            onJumpToFinance={onJumpToFinance}
+            onJumpToFidelizacoes={onJumpToFidelizacoes}
+          />
+        </Suspense>
       )}
     </div>
   );

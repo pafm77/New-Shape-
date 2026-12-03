@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -56,11 +56,14 @@ import {
   Textarea,
 } from './UiPrimitives';
 import { RegisterPaymentModal, SplitPaymentFidelizacaoModal } from './PtClientsSection';
-import { FinanceChart } from './FinanceChart';
 import { FinanceAdminTools } from './FinanceAdminTools';
 import { AppInstallGuideSubTab } from './AppInstallGuideSubTab';
 import { PtAttendanceSubTab, computeInactiveStudentsCount } from './PtAttendanceSubTab';
 import { PtAnnouncementsSubTab } from './PtAnnouncementsSubTab';
+
+const FinanceChart = lazy(() =>
+  import('./FinanceChart').then((m) => ({ default: m.FinanceChart }))
+);
 
 export type ManagementSubTab =
   | 'finance'
@@ -845,11 +848,19 @@ const FinanceSubTab: React.FC<{
         </BrandCard>
       </div>
 
-      <FinanceChart
-        payments={payments}
-        clients={clients}
-        isSuperAdmin={isSuperAdmin}
-      />
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center rounded-2xl border border-[#323238] bg-[#1B1B1E] p-8 text-xs text-[#A1A1AA]">
+            A carregar gráfico financeiro…
+          </div>
+        }
+      >
+        <FinanceChart
+          payments={payments}
+          clients={clients}
+          isSuperAdmin={isSuperAdmin}
+        />
+      </Suspense>
 
       <FinanceAdminTools
         isSuperAdmin={isSuperAdmin}

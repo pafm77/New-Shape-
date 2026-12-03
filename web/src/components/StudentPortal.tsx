@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Bell,
@@ -93,10 +93,23 @@ import {
   SecondaryButton,
   StatusPill,
 } from './UiPrimitives';
-import { AssessmentDashboard, NewAssessmentModal } from './PtAssessmentSection';
-import { StrengthEvolutionChartCard, StudentConsistencyCard } from './StudentProgressCharts';
-import { ExerciseProgressModal } from './ExerciseProgressModal';
 import { StudentInstallBanner } from './StudentInstallBanner';
+
+const AssessmentDashboard = lazy(() =>
+  import('./PtAssessmentSection').then((m) => ({ default: m.AssessmentDashboard }))
+);
+const NewAssessmentModal = lazy(() =>
+  import('./PtAssessmentSection').then((m) => ({ default: m.NewAssessmentModal }))
+);
+const StrengthEvolutionChartCard = lazy(() =>
+  import('./StudentProgressCharts').then((m) => ({ default: m.StrengthEvolutionChartCard }))
+);
+const StudentConsistencyCard = lazy(() =>
+  import('./StudentProgressCharts').then((m) => ({ default: m.StudentConsistencyCard }))
+);
+const ExerciseProgressModal = lazy(() =>
+  import('./ExerciseProgressModal').then((m) => ({ default: m.ExerciseProgressModal }))
+);
 import {
   BirthDateReminderBanner,
   PostWorkoutFeedbackModal,
@@ -1177,15 +1190,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               )}
 
               {historyTarget && (
-                <ExerciseProgressModal
-                  open
-                  clientName={client.name}
-                  clientId={client.id}
-                  exerciseId={historyTarget.exerciseId}
-                  exerciseName={historyTarget.exerciseName}
-                  workoutLoadLogs={workoutLoadLogs}
-                  onClose={() => setHistoryTarget(null)}
-                />
+                <Suspense fallback={null}>
+                  <ExerciseProgressModal
+                    open
+                    clientName={client.name}
+                    clientId={client.id}
+                    exerciseId={historyTarget.exerciseId}
+                    exerciseName={historyTarget.exerciseName}
+                    workoutLoadLogs={workoutLoadLogs}
+                    onClose={() => setHistoryTarget(null)}
+                  />
+                </Suspense>
               )}
             </div>
           )}
@@ -1225,69 +1240,77 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                   </GoldButton>
                 </div>
               </div>
-              <StudentConsistencyCard
-                clientId={client.id}
-                bookings={visibleBookings}
-                sessions={visibleSessions}
-              />
+              <Suspense
+                fallback={
+                  <div className="flex items-center justify-center rounded-2xl border border-[#323238] bg-[#1B1B1E] p-8 text-xs text-[#A1A1AA]">
+                    A carregar gráficos e avaliações…
+                  </div>
+                }
+              >
+                <StudentConsistencyCard
+                  clientId={client.id}
+                  bookings={visibleBookings}
+                  sessions={visibleSessions}
+                />
 
-              <StudentAchievementsCard
-                client={client}
-                bookings={visibleBookings}
-                sessions={visibleSessions}
-                workoutLoadLogs={workoutLoadLogs}
-                assessments={assessments}
-                feedbackItems={workoutFeedback}
-              />
+                <StudentAchievementsCard
+                  client={client}
+                  bookings={visibleBookings}
+                  sessions={visibleSessions}
+                  workoutLoadLogs={workoutLoadLogs}
+                  assessments={assessments}
+                  feedbackItems={workoutFeedback}
+                />
 
-              <AssessmentDashboard
-                assessments={clientAssessments}
-                onDelete={async (id) => {
-                  await repo.deletePhysicalAssessment(uid, id);
-                  onBanner('Avaliação apagada.');
-                }}
-              />
-
-              <StrengthEvolutionChartCard
-                clientId={client.id}
-                workoutLoadLogs={workoutLoadLogs}
-                workoutPlans={workoutPlans}
-                workoutPlanItems={workoutPlanItems}
-              />
-
-              {showNewAssessmentModal && (
-                <NewAssessmentModal
-                  clientName={client.name}
-                  latest={clientAssessments[clientAssessments.length - 1] || null}
-                  onClose={() => setShowNewAssessmentModal(false)}
-                  onSave={async (payload) => {
-                    await repo.addPhysicalAssessment(uid, {
-                      clientId: client.id,
-                      dateMillis: Date.now(),
-                      ...payload,
-                    });
-                    const parts: string[] = [`${payload.weightKg.toFixed(1)} kg`];
-                    if (payload.bodyFatPct > 0) parts.push(`${payload.bodyFatPct.toFixed(1)}% MG`);
-                    if (payload.muscleMassKg > 0) parts.push(`${payload.muscleMassKg.toFixed(1)} kg músculo`);
-                    const bmiVal =
-                      payload.heightCm > 0
-                        ? payload.weightKg / Math.pow(payload.heightCm / 100, 2)
-                        : 0;
-                    if (bmiVal > 0) parts.push(`IMC ${bmiVal.toFixed(1)}`);
-                    repo
-                      .createPtNotification(uid, {
-                        clientId: client.id,
-                        clientName: client.name,
-                        type: 'ASSESSMENT',
-                        summary: `Registou uma nova avaliação física: ${parts.join(' · ')}`,
-                        weekKey: '',
-                      })
-                      .catch(() => {});
-                    setShowNewAssessmentModal(false);
-                    onBanner('Avaliação física guardada e PT notificado!');
+                <AssessmentDashboard
+                  assessments={clientAssessments}
+                  onDelete={async (id) => {
+                    await repo.deletePhysicalAssessment(uid, id);
+                    onBanner('Avaliação apagada.');
                   }}
                 />
-              )}
+
+                <StrengthEvolutionChartCard
+                  clientId={client.id}
+                  workoutLoadLogs={workoutLoadLogs}
+                  workoutPlans={workoutPlans}
+                  workoutPlanItems={workoutPlanItems}
+                />
+
+                {showNewAssessmentModal && (
+                  <NewAssessmentModal
+                    clientName={client.name}
+                    latest={clientAssessments[clientAssessments.length - 1] || null}
+                    onClose={() => setShowNewAssessmentModal(false)}
+                    onSave={async (payload) => {
+                      await repo.addPhysicalAssessment(uid, {
+                        clientId: client.id,
+                        dateMillis: Date.now(),
+                        ...payload,
+                      });
+                      const parts: string[] = [`${payload.weightKg.toFixed(1)} kg`];
+                      if (payload.bodyFatPct > 0) parts.push(`${payload.bodyFatPct.toFixed(1)}% MG`);
+                      if (payload.muscleMassKg > 0) parts.push(`${payload.muscleMassKg.toFixed(1)} kg músculo`);
+                      const bmiVal =
+                        payload.heightCm > 0
+                          ? payload.weightKg / Math.pow(payload.heightCm / 100, 2)
+                          : 0;
+                      if (bmiVal > 0) parts.push(`IMC ${bmiVal.toFixed(1)}`);
+                      repo
+                        .createPtNotification(uid, {
+                          clientId: client.id,
+                          clientName: client.name,
+                          type: 'ASSESSMENT',
+                          summary: `Registou uma nova avaliação física: ${parts.join(' · ')}`,
+                          weekKey: '',
+                        })
+                        .catch(() => {});
+                      setShowNewAssessmentModal(false);
+                      onBanner('Avaliação física guardada e PT notificado!');
+                    }}
+                  />
+                )}
+              </Suspense>
             </div>
           )}
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { Calendar, ChevronDown, ChevronUp, Dumbbell, ExternalLink, Eye, Link2, Maximize2, Minimize2, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
 import {
   BookingRecord,
@@ -31,10 +31,13 @@ import {
   Textarea,
 } from './UiPrimitives';
 import { ExerciseLastLoadBadge } from './ExerciseLastLoadBadge';
-import { ExerciseProgressModal } from './ExerciseProgressModal';
 import { PtTrainingAgendaView } from './PtTrainingAgendaView';
 import { PtTrainingMarcacoesView } from './PtTrainingMarcacoesView';
 import { PtRecentFeedbackCard } from './StudentEngagementWidgets';
+
+const ExerciseProgressModal = lazy(() =>
+  import('./ExerciseProgressModal').then((m) => ({ default: m.ExerciseProgressModal }))
+);
 
 interface PtTrainingSectionProps {
   uid: string;
@@ -728,18 +731,20 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
           })()}
 
           {historyItem && (
-            <ExerciseProgressModal
-              open
-              clientId={historyItem.clientId}
-              clientName={effectiveClient?.name}
-              exerciseId={historyItem.item.exerciseId}
-              exerciseName={historyItem.item.exerciseName}
-              currentLoadKg={historyItem.item.loadKg}
-              lastLoadKg={historyItem.item.lastLoadKg}
-              lastLoggedAtMillis={historyItem.item.lastLoggedAtMillis}
-              workoutLoadLogs={workoutLoadLogs}
-              onClose={() => setHistoryItem(null)}
-            />
+            <Suspense fallback={null}>
+              <ExerciseProgressModal
+                open
+                clientId={historyItem.clientId}
+                clientName={effectiveClient?.name}
+                exerciseId={historyItem.item.exerciseId}
+                exerciseName={historyItem.item.exerciseName}
+                currentLoadKg={historyItem.item.loadKg}
+                lastLoadKg={historyItem.item.lastLoadKg}
+                lastLoggedAtMillis={historyItem.item.lastLoggedAtMillis}
+                workoutLoadLogs={workoutLoadLogs}
+                onClose={() => setHistoryItem(null)}
+              />
+            </Suspense>
           )}
         </div>
       ) : subTab === 'marcacoes' ? (
