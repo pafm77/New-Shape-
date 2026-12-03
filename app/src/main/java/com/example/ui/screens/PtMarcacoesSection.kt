@@ -914,14 +914,19 @@ fun PtMarcacoesSection(
                                                 }
                                                 Button(
                                                     onClick = {
-                                                        viewModel.promoteWaitlistEntry(w)
-                                                        enqueueClientForConfirm(w.clientId)
+                                                        val msg = SeedCatalog.buildWaitlistPromotedMessage(c.name, session)
+                                                        viewModel.promoteWaitlistEntry(w) {
+                                                            markClientSent(w.clientId)
+                                                            openWhatsApp(context, c.phone.ifBlank { null }, msg, state.settings.whatsappWebMode)
+                                                        }
                                                     },
                                                     colors = ButtonDefaults.buttonColors(
                                                         containerColor = NewShapeGold,
                                                         contentColor = TextOnGold
                                                     ),
-                                                    modifier = Modifier.heightIn(min = 40.dp)
+                                                    modifier = Modifier
+                                                        .heightIn(min = 40.dp)
+                                                        .testTag("marcacoes_promote_waitlist_${w.id}")
                                                 ) {
                                                     Text("Aceitar vaga", fontWeight = FontWeight.Bold)
                                                 }

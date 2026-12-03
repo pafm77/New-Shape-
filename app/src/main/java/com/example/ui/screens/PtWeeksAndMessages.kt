@@ -646,7 +646,13 @@ fun SemanasSection(
                 viewModel.addManualClientToSession(freshSession.id, freshSession.weekKey, clientId)
             },
             onRemoveBooking = { bookingId -> viewModel.removeBooking(bookingId) },
-            onPromoteWaitlist = { entry -> viewModel.promoteWaitlistEntry(entry) },
+            onPromoteWaitlist = { entry ->
+                val client = state.clients.find { it.id == entry.clientId }
+                val msg = SeedCatalog.buildWaitlistPromotedMessage(client?.name.orEmpty(), freshSession)
+                viewModel.promoteWaitlistEntry(entry) {
+                    openWhatsApp(context, client?.phone?.ifBlank { null }, msg, state.settings.whatsappWebMode)
+                }
+            },
             onRemoveWaitlist = { entryId -> viewModel.leaveWaitlist(entryId) },
             onSetAttendance = { bookingId, status -> viewModel.setBookingAttendance(bookingId, status) },
             onEdit = {

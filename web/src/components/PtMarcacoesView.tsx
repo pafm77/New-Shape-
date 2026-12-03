@@ -27,6 +27,8 @@ import {
 } from '../types/studio';
 import {
   buildMessageFromTemplate,
+  buildWaitlistPromotedMessage,
+  buildWhatsAppUrl,
   DAYS_PT,
   formatPhoneDisplay,
   formatTimeAgo,
@@ -847,9 +849,33 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={async () => {
-                                    await repo.promoteWaitlistEntry(uid, w);
-                                    addClientToNotifyQueue(w.clientId);
-                                    onBanner(`${client.name} promovido e aceite ✓`);
+                                    const msg = buildWaitlistPromotedMessage(client.name, session);
+                                    const waUrl = buildWhatsAppUrl(
+                                      client.phone || null,
+                                      msg,
+                                      settings.whatsappWebMode
+                                    );
+                                    const popup = window.open('', '_blank');
+                                    try {
+                                      await repo.promoteWaitlistEntry(uid, w);
+                                      markClientMessageSent(w.clientId);
+                                      if (popup && !popup.closed) {
+                                        popup.opener = null;
+                                        popup.location.href = waUrl;
+                                      } else {
+                                        onOpenWhatsApp(client.phone || null, msg);
+                                      }
+                                      onBanner(
+                                        `${client.name} promovido da lista de espera · a abrir mensagem ✓`
+                                      );
+                                    } catch (err) {
+                                      if (popup && !popup.closed) popup.close();
+                                      onBanner(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Não foi possível aceitar a vaga.'
+                                      );
+                                    }
                                   }}
                                   className="rounded-lg bg-[#EAB308] px-2.5 py-1 text-xs font-bold text-[#121214] hover:bg-[#FACC15]"
                                 >

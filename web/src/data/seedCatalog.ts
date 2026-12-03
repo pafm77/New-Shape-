@@ -430,6 +430,23 @@ export function buildMessageFromTemplate(
     .replaceAll('{semana}', weekLabel);
 }
 
+export function buildWaitlistPromotedMessage(
+  clientName: string,
+  session: TrainingSessionRecord
+): string {
+  const firstName = (clientName || 'Aluno').trim().split(/\s+/)[0] || 'Aluno';
+  const timeFormatted = (session.timeLabel || '').replace(':', 'h');
+  const slotLine = [session.dateLabel?.trim(), timeFormatted.trim()].filter(Boolean).join(' – ');
+  const lines = [
+    `Olá ${firstName}! ✅ Boas notícias: surgiu uma vaga na lista de espera e o teu treino ficou marcado!`,
+  ];
+  if (slotLine) {
+    lines.push(`• ${slotLine}`);
+  }
+  lines.push('Até já! 💪 New Shape');
+  return lines.join('\n');
+}
+
 export const DEFAULT_EXERCISES: Omit<ExerciseRecord, 'userId'>[] = CSV_TABLE_EXERCISES;
 
 export const DEFAULT_TEMPLATES: Omit<MessageTemplateRecord, 'userId'>[] = [

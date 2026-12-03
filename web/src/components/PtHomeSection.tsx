@@ -53,6 +53,7 @@ import {
   buildMessageFromTemplate,
   buildPtPortalLink,
   buildStudentPortalLink,
+  buildWaitlistPromotedMessage,
   buildWhatsAppUrl,
   DEFAULT_WEB_BASE_URL,
   FIXED_DAY_OPTIONS,
@@ -1637,8 +1638,23 @@ const SemanasView: React.FC<{
             onBanner('Inscrição removida.');
           }}
           onPromoteWaitlist={async (entry) => {
-            await repo.promoteWaitlistEntry(uid, entry);
-            onBanner('Aluno promovido da lista de espera para Confirmado ✓');
+            const client = clients.find((c) => c.id === entry.clientId);
+            const msg = buildWaitlistPromotedMessage(client?.name || '', detailSession);
+            const waUrl = buildWhatsAppUrl(client?.phone || null, msg, settings.whatsappWebMode);
+            const popup = window.open('', '_blank');
+            try {
+              await repo.promoteWaitlistEntry(uid, entry);
+              if (popup && !popup.closed) {
+                popup.opener = null;
+                popup.location.href = waUrl;
+              } else {
+                onOpenWhatsApp(client?.phone || null, msg);
+              }
+              onBanner(`${client?.name || 'Aluno'} promovido da lista de espera · a abrir mensagem ✓`);
+            } catch (err) {
+              if (popup && !popup.closed) popup.close();
+              onBanner(err instanceof Error ? err.message : 'Não foi possível promover o aluno.');
+            }
           }}
           onRemoveWaitlist={async (entryId) => {
             await repo.leaveWaitlist(uid, entryId);

@@ -1807,10 +1807,13 @@ class NewShapeViewModel(
         }
     }
 
-    fun promoteWaitlistEntry(entry: WaitlistEntryRecord) {
+    fun promoteWaitlistEntry(entry: WaitlistEntryRecord, onPromoted: () -> Unit = {}) {
         viewModelScope.launch {
             repository.promoteWaitlistEntry(entry)
-                .onSuccess { _statusBanner.value = "Aluno promovido da lista de espera para Confirmado!" }
+                .onSuccess {
+                    _statusBanner.value = "Aluno promovido da lista de espera para Confirmado!"
+                    onPromoted()
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }

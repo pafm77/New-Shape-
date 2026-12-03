@@ -337,4 +337,26 @@ object SeedCatalog {
         if (normalized.isEmpty()) return ""
         return normalized.joinToString(" · ") { formatFixedSlot(it) }
     }
+
+    fun buildWaitlistPromotedMessage(
+        clientName: String,
+        session: TrainingSessionRecord
+    ): String {
+        val firstName = clientName.trim()
+            .split(Regex("\\s+"))
+            .firstOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: "Aluno"
+        val timeFormatted = session.timeLabel.replace(":", "h")
+        val slotLine = listOf(session.dateLabel.trim(), timeFormatted.trim())
+            .filter { it.isNotBlank() }
+            .joinToString(" – ")
+        return buildString {
+            append("Olá $firstName! ✅ Boas notícias: surgiu uma vaga na lista de espera e o teu treino ficou marcado!")
+            if (slotLine.isNotBlank()) {
+                append("\n• $slotLine")
+            }
+            append("\nAté já! 💪 New Shape")
+        }
+    }
 }
