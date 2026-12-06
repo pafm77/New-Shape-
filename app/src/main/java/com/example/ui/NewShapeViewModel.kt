@@ -1652,6 +1652,30 @@ class NewShapeViewModel(
         }
     }
 
+    fun assignWorkoutPlansToClient(
+        sourcePlans: List<WorkoutPlanRecord>,
+        targetClientId: String,
+        availableFromDate: String = ""
+    ) {
+        if (sourcePlans.isEmpty() || targetClientId.isBlank()) return
+        val allItems = currentData?.workoutPlanItems.orEmpty()
+        viewModelScope.launch {
+            repository.assignWorkoutPlansToClient(sourcePlans, allItems, targetClientId, availableFromDate)
+                .onSuccess { count ->
+                    ensureTrainingLoaded(force = true)
+                    val schedSuffix = if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
+                        " · acesso em ${formatIsoDatePt(availableFromDate)}"
+                    } else ""
+                    _statusBanner.value = if (count == 1) {
+                        "1 plano de treino atribuído$schedSuffix!"
+                    } else {
+                        "$count planos de treino atribuídos$schedSuffix!"
+                    }
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
     fun updateWorkoutPlanSchedule(planId: String, availableFromDate: String) {
         viewModelScope.launch {
             repository.updateWorkoutPlanSchedule(planId, availableFromDate)

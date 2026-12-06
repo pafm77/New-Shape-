@@ -65,6 +65,7 @@ import {
   StatusPill,
   Textarea,
 } from './UiPrimitives';
+import { ClientWorkoutPlansCard } from './ClientWorkoutPlansCard';
 import { formatBirthDatePt, getCurrentAge, parseBirthDate } from './StudentEngagementWidgets';
 
 interface PtClientsSectionProps {
@@ -163,6 +164,7 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
         uid={uid}
         isSuperAdmin={isSuperAdmin}
         client={selectedClient}
+        allClients={clients}
         activeWeek={activeWeek}
         sessions={sessions}
         bookings={bookings.filter((b) => b.clientId === selectedClient.id)}
@@ -557,6 +559,7 @@ const ClientProfileView: React.FC<{
   uid: string;
   isSuperAdmin: boolean;
   client: ClientRecord;
+  allClients: ClientRecord[];
   activeWeek: TrainingWeekRecord | null;
   sessions: TrainingSessionRecord[];
   bookings: BookingRecord[];
@@ -577,6 +580,7 @@ const ClientProfileView: React.FC<{
   uid,
   isSuperAdmin,
   client,
+  allClients,
   activeWeek,
   sessions,
   bookings,
@@ -974,6 +978,16 @@ const ClientProfileView: React.FC<{
           </div>
         )}
       </BrandCard>
+
+      <ClientWorkoutPlansCard
+        uid={uid}
+        client={client}
+        allClients={allClients}
+        workoutPlans={workoutPlans}
+        workoutPlanItems={workoutPlanItems}
+        onJumpToWorkout={onJumpToWorkout}
+        onBanner={onBanner}
+      />
 
       {(isSuperAdmin || (client.fixedSlots?.length ?? 0) > 0) && (
         <BrandCard highlight={(client.fixedSlots?.length ?? 0) > 0}>

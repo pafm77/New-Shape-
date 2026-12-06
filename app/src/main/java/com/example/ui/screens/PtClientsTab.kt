@@ -909,6 +909,18 @@ fun PtClientProfileScreen(
                     }
                 }
 
+                // Client Workout Plans Card (view assigned + pick 1 or more existing plans to assign)
+                item {
+                    ClientWorkoutPlansCard(
+                        client = client,
+                        allClients = state.clients,
+                        workoutPlans = state.workoutPlans,
+                        workoutPlanItems = state.workoutPlanItems,
+                        viewModel = viewModel,
+                        onJumpToWorkout = onJumpToWorkout
+                    )
+                }
+
                 // Admin Fixed Weekly Schedule Card
                 if (state.isSuperAdmin || client.fixedSlots.isNotEmpty()) {
                     item {

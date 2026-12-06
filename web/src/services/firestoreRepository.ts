@@ -2969,6 +2969,86 @@ export async function assignWorkoutPlanToClients(
   return uniqueTargets.length;
 }
 
+export async function assignWorkoutPlansToClient(
+  uid: string,
+  sourcePlans: WorkoutPlanRecord[],
+  allPlanItems: WorkoutPlanItemRecord[],
+  targetClientId: string,
+  availableFromDate = ''
+): Promise<number> {
+  const cleanTargetId = targetClientId.trim();
+  if (!cleanTargetId) return 0;
+
+  const uniquePlans: WorkoutPlanRecord[] = [];
+  const seenIds = new Set<string>();
+  sourcePlans.forEach((plan) => {
+    if (!plan || !plan.id || seenIds.has(plan.id)) return;
+    if (plan.clientId === cleanTargetId) return;
+    seenIds.add(plan.id);
+    uniquePlans.push(plan);
+  });
+  if (uniquePlans.length === 0) return 0;
+
+  const cleanDate = normalizeAvailableFromDate(availableFromDate);
+  const now = Date.now();
+  const itemsByPlan = new Map<string, WorkoutPlanItemRecord[]>();
+  allPlanItems.forEach((item) => {
+    if (!seenIds.has(item.planId)) return;
+    const list = itemsByPlan.get(item.planId) || [];
+    list.push(item);
+    itemsByPlan.set(item.planId, list);
+  });
+
+  const writes: Array<[DocumentReference, Record<string, unknown>]> = [];
+
+  uniquePlans.forEach((sourcePlan, planIdx) => {
+    const newPlanRef = doc(subcol(uid, 'workout_plans'));
+    writes.push([
+      newPlanRef,
+      {
+        userId: uid,
+        clientId: cleanTargetId,
+        title: sourcePlan.title.trim().slice(0, 120),
+        splitLabel: sourcePlan.splitLabel.trim().slice(0, 120),
+        availableFromDate: cleanDate,
+        createdAtMillis: now + planIdx,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    ]);
+
+    const sortedItems = (itemsByPlan.get(sourcePlan.id) || [])
+      .slice()
+      .sort((a, b) => a.orderIndex - b.orderIndex);
+
+    sortedItems.forEach((item, idx) => {
+      writes.push([
+        doc(subcol(uid, 'workout_plan_items')),
+        {
+          userId: uid,
+          planId: newPlanRef.id,
+          exerciseId: item.exerciseId,
+          exerciseName: item.exerciseName.slice(0, 120),
+          muscleGroup: item.muscleGroup.slice(0, 40),
+          sets: Math.max(1, Math.min(30, Math.round(item.sets))),
+          reps: item.reps.trim().slice(0, 40) || '10-12',
+          loadKg: item.loadKg.trim().slice(0, 40),
+          restSeconds: Math.max(0, Math.min(600, Math.round(item.restSeconds))),
+          notes: item.notes.trim().slice(0, 300),
+          orderIndex: idx,
+          supersetGroup: (item.supersetGroup || '').trim().slice(0, 40),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      ]);
+    });
+  });
+
+  await commitWrites(writes);
+  notifyBundleDirty('training');
+  return uniquePlans.length;
+}
+
 export async function updateWorkoutPlanSchedule(
   uid: string,
   planId: string,

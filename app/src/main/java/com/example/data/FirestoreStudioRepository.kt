@@ -2875,6 +2875,77 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
+    suspend fun assignWorkoutPlansToClient(
+        sourcePlans: List<WorkoutPlanRecord>,
+        allPlanItems: List<WorkoutPlanItemRecord>,
+        targetClientId: String,
+        availableFromDate: String = ""
+    ): Result<Int> = try {
+        val uid = requireUserId()
+        val cleanTargetId = targetClientId.trim()
+        require(cleanTargetId.isNotEmpty()) { "Aluno inválido." }
+
+        val uniquePlans = sourcePlans
+            .filter { it.id.isNotBlank() && it.clientId != cleanTargetId }
+            .distinctBy { it.id }
+        require(uniquePlans.isNotEmpty()) { "Seleciona pelo menos um plano de treino." }
+
+        val selectedIds = uniquePlans.map { it.id }.toSet()
+        val itemsByPlan = allPlanItems
+            .filter { it.planId in selectedIds }
+            .groupBy { it.planId }
+
+        val cleanDate = normalizeAvailableFromDate(availableFromDate)
+        val now = System.currentTimeMillis()
+        val writes = mutableListOf<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>()
+
+        uniquePlans.forEachIndexed { planIdx, sourcePlan ->
+            val newPlanRef = userDoc(uid).collection("workout_plans").document()
+            writes += newPlanRef to mapOf(
+                "userId" to uid,
+                "clientId" to cleanTargetId,
+                "title" to sourcePlan.title.trim().take(120),
+                "splitLabel" to sourcePlan.splitLabel.trim().take(120),
+                "availableFromDate" to cleanDate,
+                "createdAtMillis" to (now + planIdx),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val sortedItems = itemsByPlan[sourcePlan.id].orEmpty().sortedBy { it.orderIndex }
+            sortedItems.forEachIndexed { idx, item ->
+                val itemRef = userDoc(uid).collection("workout_plan_items").document()
+                writes += itemRef to mapOf(
+                    "userId" to uid,
+                    "planId" to newPlanRef.id,
+                    "exerciseId" to item.exerciseId,
+                    "exerciseName" to item.exerciseName.take(120),
+                    "muscleGroup" to item.muscleGroup.take(40),
+                    "sets" to item.sets.coerceIn(1, 30),
+                    "reps" to item.reps.trim().ifBlank { "10-12" }.take(40),
+                    "loadKg" to item.loadKg.trim().take(40),
+                    "restSeconds" to item.restSeconds.coerceIn(0, 600),
+                    "notes" to item.notes.trim().take(300),
+                    "orderIndex" to idx.coerceIn(0, 200),
+                    "supersetGroup" to item.supersetGroup.trim().take(40),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            }
+        }
+
+        writes.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { (ref, payload) -> batch.set(ref, payload) }
+            batch.commit().await()
+        }
+        Result.success(uniquePlans.size)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "users/$uidOrUnknown/workout_plans")
+        Result.failure(e)
+    }
+
     suspend fun updateWorkoutPlanSchedule(
         planId: String,
         availableFromDate: String
