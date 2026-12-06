@@ -37,6 +37,12 @@ import {
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
 import {
+  clearConfirmationSent,
+  isConfirmationSent,
+  markConfirmationSent,
+  useSentConfirmationsVersion,
+} from '../services/sentConfirmationsStore';
+import {
   BrandCard,
   EmptyState,
   GoldButton,
@@ -157,7 +163,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
 
   // Track clients accepted in this workflow (per weekKey) so the PT sends WhatsApp ONLY at the end
   const [queuedByWeek, setQueuedByWeek] = useState<Record<string, string[]>>({});
-  const [sentByWeek, setSentByWeek] = useState<Record<string, string[]>>({});
+  const sentConfirmVersion = useSentConfirmationsVersion(uid);
   const [showSendModal, setShowSendModal] = useState(false);
   const [includeAllConfirmed, setIncludeAllConfirmed] = useState(false);
   const [expandedPreviewClientId, setExpandedPreviewClientId] = useState<string | null>(null);
@@ -198,10 +204,6 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
   const queuedClientIds = useMemo(
     () => (weekKey ? queuedByWeek[weekKey] || [] : []),
     [queuedByWeek, weekKey]
-  );
-  const sentClientIds = useMemo(
-    () => new Set(weekKey ? sentByWeek[weekKey] || [] : []),
-    [sentByWeek, weekKey]
   );
 
   const totalWeekPending = useMemo(() => {
@@ -253,7 +255,12 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
         client,
         sessions: sorted,
         wasQueued: queuedClientIds.includes(clientId),
-        wasSent: sentClientIds.has(clientId),
+        wasSent: isConfirmationSent(
+          uid,
+          activeWeek.weekKey,
+          clientId,
+          sorted.map((s) => s.id)
+        ),
         message,
       });
     });
@@ -273,20 +280,25 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
     settings.studentPortalCode,
     uid,
     queuedClientIds,
-    sentClientIds,
+    sentConfirmVersion,
   ]);
 
-  const unsentQueuedGroups = useMemo(
-    () => confirmedClientGroups.filter((g) => g.wasQueued && !g.wasSent),
+  const pendingSendGroups = useMemo(
+    () => confirmedClientGroups.filter((g) => !g.wasSent),
     [confirmedClientGroups]
+  );
+
+  const unsentQueuedGroups = useMemo(
+    () => pendingSendGroups.filter((g) => g.wasQueued),
+    [pendingSendGroups]
   );
 
   const modalGroups = useMemo(
     () =>
-      includeAllConfirmed || queuedClientIds.length === 0
-        ? confirmedClientGroups
-        : confirmedClientGroups.filter((g) => g.wasQueued),
-    [confirmedClientGroups, includeAllConfirmed, queuedClientIds.length]
+      includeAllConfirmed || unsentQueuedGroups.length === 0
+        ? pendingSendGroups
+        : unsentQueuedGroups,
+    [pendingSendGroups, unsentQueuedGroups, includeAllConfirmed]
   );
 
   const addClientToNotifyQueue = (clientId: string) => {
@@ -297,19 +309,16 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
       return { ...prev, [weekKey]: [...existing, clientId] };
     });
     // If previously marked sent, re-open since new slot was accepted
-    setSentByWeek((prev) => {
+    clearConfirmationSent(uid, weekKey, clientId);
+  };
+
+  const markClientMessageSent = (clientId: string, sessionIds: string[]) => {
+    if (!weekKey) return;
+    markConfirmationSent(uid, weekKey, clientId, sessionIds);
+    setQueuedByWeek((prev) => {
       const existing = prev[weekKey] || [];
       if (!existing.includes(clientId)) return prev;
       return { ...prev, [weekKey]: existing.filter((id) => id !== clientId) };
-    });
-  };
-
-  const markClientMessageSent = (clientId: string) => {
-    if (!weekKey) return;
-    setSentByWeek((prev) => {
-      const existing = prev[weekKey] || [];
-      if (existing.includes(clientId)) return prev;
-      return { ...prev, [weekKey]: [...existing, clientId] };
     });
   };
 
@@ -441,11 +450,11 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
               <EyeOff className="h-3.5 w-3.5" />
               + Personalizado (Oculto)
             </button>
-            {confirmedClientGroups.length > 0 && (
+            {pendingSendGroups.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
-                  setIncludeAllConfirmed(queuedClientIds.length === 0);
+                  setIncludeAllConfirmed(unsentQueuedGroups.length === 0);
                   setShowSendModal(true);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAB308]/60 bg-[#3D3314] px-3 py-1.5 text-xs font-bold text-[#FACC15] transition hover:bg-[#EAB308] hover:text-[#121214]"
@@ -453,7 +462,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                 <Send className="h-3.5 w-3.5" />
                 {unsentQueuedGroups.length > 0
                   ? `Enviar confirmações (${unsentQueuedGroups.length})`
-                  : `Enviar mensagens (${confirmedClientGroups.length})`}
+                  : `Enviar mensagens (${pendingSendGroups.length})`}
               </button>
             )}
           </div>
@@ -858,7 +867,10 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                                     const popup = window.open('', '_blank');
                                     try {
                                       await repo.promoteWaitlistEntry(uid, w);
-                                      markClientMessageSent(w.clientId);
+                                      const existingClientSesIds = weekBookings
+                                        .filter((b) => b.clientId === w.clientId && b.status === 'CONFIRMED')
+                                        .map((b) => b.sessionId);
+                                      markClientMessageSent(w.clientId, [...existingClientSesIds, session.id]);
                                       if (popup && !popup.closed) {
                                         popup.opener = null;
                                         popup.location.href = waUrl;
@@ -906,7 +918,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
       )}
 
       {/* Bottom Final Action Bar — Send WhatsApp Confirmations ONLY when PT wants */}
-      {confirmedClientGroups.length > 0 && (
+      {pendingSendGroups.length > 0 && (
         <BrandCard highlight={unsentQueuedGroups.length > 0}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
@@ -915,7 +927,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                 <p className="text-sm font-bold text-[#F4F4F5]">
                   {unsentQueuedGroups.length > 0
                     ? `${unsentQueuedGroups.length} aluno(s) aceites prontos para confirmar no WhatsApp`
-                    : `${confirmedClientGroups.length} aluno(s) com treinos confirmados esta semana`}
+                    : `${pendingSendGroups.length} aluno(s) com confirmação por enviar esta semana`}
                 </p>
                 <p className="text-xs text-[#A1A1AA]">
                   Podes continuar a aceitar todos os horários da semana e enviar as mensagens de
@@ -925,7 +937,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
             </div>
             <GoldButton
               onClick={() => {
-                setIncludeAllConfirmed(queuedClientIds.length === 0);
+                setIncludeAllConfirmed(unsentQueuedGroups.length === 0);
                 setShowSendModal(true);
               }}
             >
@@ -944,7 +956,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
         onClose={() => setShowSendModal(false)}
       >
         <div className="space-y-3">
-          {queuedClientIds.length > 0 && (
+          {unsentQueuedGroups.length > 0 && pendingSendGroups.length > unsentQueuedGroups.length && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#323238] bg-[#242429] px-3 py-2">
               <label className="flex cursor-pointer items-center gap-2 text-xs text-[#D4D4D8]">
                 <input
@@ -953,14 +965,13 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                   onChange={(e) => setIncludeAllConfirmed(e.target.checked)}
                   className="h-4 w-4 accent-[#EAB308]"
                 />
-                Mostrar também outros alunos já confirmados ({confirmedClientGroups.length})
+                Mostrar também outros alunos por enviar ({pendingSendGroups.length})
               </label>
               <button
                 type="button"
                 onClick={() => {
                   if (!weekKey) return;
                   setQueuedByWeek((prev) => ({ ...prev, [weekKey]: [] }));
-                  setSentByWeek((prev) => ({ ...prev, [weekKey]: [] }));
                   onBanner('Lista de envios limpa.');
                 }}
                 className="text-xs font-semibold text-[#A1A1AA] hover:text-white"
@@ -971,8 +982,8 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
           )}
 
           {modalGroups.length === 0 ? (
-            <p className="py-4 text-center text-xs text-[#A1A1AA]">
-              Nenhum aluno com marcações confirmadas para enviar mensagem.
+            <p className="py-4 text-center text-xs text-[#22C55E] font-semibold">
+              Todas as mensagens de confirmação já foram enviadas ✓
             </p>
           ) : (
             <div className="max-h-[55vh] space-y-2.5 overflow-y-auto pr-1">
@@ -981,11 +992,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                 return (
                   <div
                     key={group.client.id}
-                    className={`rounded-xl border p-3 space-y-2 ${
-                      group.wasSent
-                        ? 'border-[#22C55E]/40 bg-[#143521]/25'
-                        : 'border-[#323238] bg-[#242429]'
-                    }`}
+                    className="rounded-xl border border-[#323238] bg-[#242429] p-3 space-y-2"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
@@ -993,7 +1000,6 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                           <span className="text-sm font-bold text-[#F4F4F5]">
                             {group.client.name}
                           </span>
-                          {group.wasSent && <StatusPill tone="green">Enviado ✓</StatusPill>}
                         </div>
                         <p className="text-[11px] text-[#A1A1AA]">
                           {formatPhoneDisplay(group.client.phone)} · {group.sessions.length}{' '}
@@ -1040,12 +1046,18 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                       </SecondaryButton>
                       <GoldButton
                         onClick={() => {
-                          markClientMessageSent(group.client.id);
+                          markClientMessageSent(
+                            group.client.id,
+                            group.sessions.map((s) => s.id)
+                          );
+                          if (expandedPreviewClientId === group.client.id) {
+                            setExpandedPreviewClientId(null);
+                          }
                           onOpenWhatsApp(group.client.phone, group.message);
                         }}
                       >
                         <Send className="h-3.5 w-3.5" />
-                        {group.wasSent ? 'Reenviar WhatsApp' : 'Enviar WhatsApp'}
+                        Enviar WhatsApp
                       </GoldButton>
                     </div>
                   </div>

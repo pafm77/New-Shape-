@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.SeedCatalog
+import com.example.data.SentConfirmationsStore
 import com.example.data.model.*
 import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
@@ -149,7 +150,7 @@ fun PtMarcacoesSection(
 
     // Track clients accepted in this flow per weekKey so WhatsApp is sent ONLY at the end when PT decides
     var queuedByWeek by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
-    var sentByWeek by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
+    val sentConfirmVersion by SentConfirmationsStore.version.collectAsState()
     var showSendDialog by remember { mutableStateOf(false) }
     var includeAllConfirmed by remember { mutableStateOf(false) }
     var showPrivateDialog by remember { mutableStateOf(false) }
@@ -174,7 +175,6 @@ fun PtMarcacoesSection(
     }
 
     val queuedIds = queuedByWeek[weekKey].orEmpty()
-    val sentIds = sentByWeek[weekKey].orEmpty()
 
     fun enqueueClientForConfirm(clientId: String) {
         if (weekKey.isBlank()) return
@@ -182,16 +182,16 @@ fun PtMarcacoesSection(
         if (clientId !in current) {
             queuedByWeek = queuedByWeek + (weekKey to (current + clientId))
         }
-        val currentSent = sentByWeek[weekKey].orEmpty()
-        if (clientId in currentSent) {
-            sentByWeek = sentByWeek + (weekKey to (currentSent - clientId))
-        }
+        SentConfirmationsStore.clearConfirmationSent(context, state.currentUserId, weekKey, clientId)
     }
 
-    fun markClientSent(clientId: String) {
+    fun markClientSent(clientId: String, sessionIds: Collection<String>) {
         if (weekKey.isBlank()) return
-        val currentSent = sentByWeek[weekKey].orEmpty()
-        sentByWeek = sentByWeek + (weekKey to (currentSent + clientId))
+        SentConfirmationsStore.markConfirmationSent(context, state.currentUserId, weekKey, clientId, sessionIds)
+        val current = queuedByWeek[weekKey].orEmpty()
+        if (clientId in current) {
+            queuedByWeek = queuedByWeek + (weekKey to (current - clientId))
+        }
     }
 
     val totalWeekPending = remember(weekBookings, weekSessions) {
@@ -204,7 +204,7 @@ fun PtMarcacoesSection(
         }
     }
 
-    val confirmedGroups = remember(activeWeek, weekSessions, weekBookings, clientMap, queuedIds, sentIds, state.messageTemplates, state.settings) {
+    val confirmedGroups = remember(activeWeek, weekSessions, weekBookings, clientMap, queuedIds, sentConfirmVersion, state.currentUserId, state.messageTemplates, state.settings) {
         if (activeWeek == null) emptyList()
         else {
             val sessionMap = weekSessions.associateBy { it.id }
@@ -226,7 +226,13 @@ fun PtMarcacoesSection(
                     client = client,
                     sessions = sorted,
                     wasQueued = clientId in queuedIds,
-                    wasSent = clientId in sentIds,
+                    wasSent = SentConfirmationsStore.isConfirmationSent(
+                        context = context,
+                        uid = state.currentUserId,
+                        weekKey = activeWeek.weekKey,
+                        clientId = clientId,
+                        sessionIds = sorted.map { it.id }
+                    ),
                     message = msg
                 )
             }.sortedWith(
@@ -237,7 +243,9 @@ fun PtMarcacoesSection(
         }
     }
 
-    val unsentQueuedCount = confirmedGroups.count { it.wasQueued && !it.wasSent }
+    val pendingSendGroups = remember(confirmedGroups) { confirmedGroups.filter { !it.wasSent } }
+    val unsentQueuedGroups = remember(pendingSendGroups) { pendingSendGroups.filter { it.wasQueued } }
+    val unsentQueuedCount = unsentQueuedGroups.size
     val currentDayInfo = dayStats.find { it.dayOfWeek == selectedDay } ?: dayStats.first()
 
     LazyColumn(
@@ -334,10 +342,10 @@ fun PtMarcacoesSection(
                             containerColor = NewShapeGoldMuted
                         )
                     }
-                    if (confirmedGroups.isNotEmpty()) {
+                    if (pendingSendGroups.isNotEmpty()) {
                         TextButton(
                             onClick = {
-                                includeAllConfirmed = queuedIds.isEmpty()
+                                includeAllConfirmed = unsentQueuedCount == 0
                                 showSendDialog = true
                             },
                             modifier = Modifier.testTag("marcacoes_header_send_btn")
@@ -350,7 +358,7 @@ fun PtMarcacoesSection(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                text = if (unsentQueuedCount > 0) "Enviar ($unsentQueuedCount)" else "Mensagens (${confirmedGroups.size})",
+                                text = if (unsentQueuedCount > 0) "Enviar ($unsentQueuedCount)" else "Mensagens (${pendingSendGroups.size})",
                                 color = NewShapeGoldBright,
                                 fontWeight = FontWeight.Bold
                             )
@@ -916,7 +924,10 @@ fun PtMarcacoesSection(
                                                     onClick = {
                                                         val msg = SeedCatalog.buildWaitlistPromotedMessage(c.name, session)
                                                         viewModel.promoteWaitlistEntry(w) {
-                                                            markClientSent(w.clientId)
+                                                            val existingClientSesIds = weekBookings
+                                                                .filter { it.clientId == w.clientId && it.status == BookingStatus.CONFIRMED.name }
+                                                                .map { it.sessionId }
+                                                            markClientSent(w.clientId, existingClientSesIds + session.id)
                                                             openWhatsApp(context, c.phone.ifBlank { null }, msg, state.settings.whatsappWebMode)
                                                         }
                                                     },
@@ -942,14 +953,14 @@ fun PtMarcacoesSection(
         }
 
         // Bottom Final Confirmation Bar (PT sends WhatsApp only when ready)
-        if (confirmedGroups.isNotEmpty()) {
+        if (pendingSendGroups.isNotEmpty()) {
             item {
                 BrandCard(highlightBorder = unsentQueuedCount > 0) {
                     Text(
                         text = if (unsentQueuedCount > 0) {
                             "$unsentQueuedCount aluno(s) aceites prontos para confirmar no WhatsApp"
                         } else {
-                            "${confirmedGroups.size} aluno(s) com treinos confirmados esta semana"
+                            "${pendingSendGroups.size} aluno(s) com confirmação por enviar esta semana"
                         },
                         style = MaterialTheme.typography.titleSmall,
                         color = NewShapeGoldBright
@@ -965,7 +976,7 @@ fun PtMarcacoesSection(
                         text = if (unsentQueuedCount > 0) "Enviar confirmações ($unsentQueuedCount)" else "Enviar mensagens de confirmação",
                         icon = Icons.AutoMirrored.Filled.Send,
                         onClick = {
-                            includeAllConfirmed = queuedIds.isEmpty()
+                            includeAllConfirmed = unsentQueuedCount == 0
                             showSendDialog = true
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -977,10 +988,10 @@ fun PtMarcacoesSection(
     }
 
     if (showSendDialog) {
-        val visibleGroups = if (includeAllConfirmed || queuedIds.isEmpty()) {
-            confirmedGroups
+        val visibleGroups = if (includeAllConfirmed || unsentQueuedGroups.isEmpty()) {
+            pendingSendGroups
         } else {
-            confirmedGroups.filter { it.wasQueued }
+            unsentQueuedGroups
         }
 
         AlertDialog(
@@ -1003,7 +1014,7 @@ fun PtMarcacoesSection(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (queuedIds.isNotEmpty()) {
+                    if (unsentQueuedGroups.isNotEmpty() && pendingSendGroups.size > unsentQueuedGroups.size) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1024,7 +1035,7 @@ fun PtMarcacoesSection(
                                     )
                                 )
                                 Text(
-                                    text = "Mostrar todos (${confirmedGroups.size})",
+                                    text = "Mostrar todos por enviar (${pendingSendGroups.size})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextPrimaryDark
                                 )
@@ -1033,7 +1044,6 @@ fun PtMarcacoesSection(
                                 onClick = {
                                     if (weekKey.isNotBlank()) {
                                         queuedByWeek = queuedByWeek - weekKey
-                                        sentByWeek = sentByWeek - weekKey
                                     }
                                 }
                             ) {
@@ -1044,20 +1054,18 @@ fun PtMarcacoesSection(
 
                     if (visibleGroups.isEmpty()) {
                         Text(
-                            text = "Nenhum aluno com marcações confirmadas nesta semana.",
+                            text = "Todas as mensagens de confirmação já foram enviadas ✓",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondaryDark
+                            color = ConfirmedGreen,
+                            fontWeight = FontWeight.SemiBold
                         )
                     } else {
                         visibleGroups.forEach { group ->
                             var showMsg by remember(group.client.id) { mutableStateOf(false) }
                             Surface(
-                                color = if (group.wasSent) ConfirmedGreenContainer.copy(alpha = 0.4f) else ElevatedCharcoal,
+                                color = ElevatedCharcoal,
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (group.wasSent) ConfirmedGreen.copy(alpha = 0.5f) else HairlineBorder
-                                ),
+                                border = BorderStroke(1.dp, HairlineBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -1070,15 +1078,7 @@ fun PtMarcacoesSection(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(group.client.name, style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
-                                                if (group.wasSent) {
-                                                    StatusPill("Enviado ✓", ConfirmedGreen, ConfirmedGreenContainer)
-                                                }
-                                            }
+                                            Text(group.client.name, style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
                                             Text(
                                                 text = group.sessions.joinToString(" · ") {
                                                     "${it.dateLabel} ${it.timeLabel.replace(":", "h")}"
@@ -1122,10 +1122,10 @@ fun PtMarcacoesSection(
                                             modifier = Modifier.weight(1f)
                                         )
                                         GoldPrimaryButton(
-                                            text = if (group.wasSent) "Reenviar" else "WhatsApp",
+                                            text = "WhatsApp",
                                             icon = Icons.AutoMirrored.Filled.Send,
                                             onClick = {
-                                                markClientSent(group.client.id)
+                                                markClientSent(group.client.id, group.sessions.map { it.id })
                                                 openWhatsApp(context, group.client.phone, group.message, state.settings.whatsappWebMode)
                                             },
                                             modifier = Modifier.weight(1f),

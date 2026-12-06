@@ -48,6 +48,7 @@ import {
   shouldBePtPrivatePersonal,
 } from '../types/studio';
 import { DayWorkoutTypesModal } from './DayWorkoutTypesModal';
+import { markConfirmationSent } from '../services/sentConfirmationsStore';
 import {
   buildMessageFromTemplate,
   buildPtPortalLink,
@@ -659,6 +660,26 @@ const PorConfirmarView: React.FC<{
                   studentPortalCode: settings.studentPortalCode,
                 });
                 await onConfirmCard(card);
+                if (!card.isCancelledAll) {
+                  const sessionById = new Map(sessions.map((s) => [s.id, s]));
+                  const existingConfirmedIds = bookings
+                    .filter(
+                      (b) =>
+                        b.clientId === card.client.id &&
+                        b.weekKey === card.week.weekKey &&
+                        b.status === 'CONFIRMED'
+                    )
+                    .map((b) => sessionById.get(b.sessionId))
+                    .filter((s): s is TrainingSessionRecord => Boolean(s && !isPtOnlyPersonalSession(s)))
+                    .map((s) => s.id);
+                  const newlyConfirmedIds = card.items
+                    .filter((i) => !isPtOnlyPersonalSession(i.session))
+                    .map((i) => i.session.id);
+                  markConfirmationSent(uid, card.week.weekKey, card.client.id, [
+                    ...existingConfirmedIds,
+                    ...newlyConfirmedIds,
+                  ]);
+                }
                 onOpenWhatsApp(card.client.phone || null, msg);
               }}
               onConfirmSilently={async () => {

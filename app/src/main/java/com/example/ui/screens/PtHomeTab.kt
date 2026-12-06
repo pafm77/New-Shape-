@@ -19,9 +19,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.SeedCatalog
+import com.example.data.SentConfirmationsStore
 import com.example.data.model.BookingRecord
 import com.example.data.model.BookingStatus
 import com.example.data.model.TrainingSessionRecord
+import com.example.data.model.isPtOnlyPersonalSession
 import com.example.ui.*
 import com.example.ui.components.*
 import com.example.ui.theme.*
@@ -493,6 +495,28 @@ private fun PorConfirmarSection(
                             week = card.week
                         )
                         viewModel.confirmCardAndNotify(card)
+                        if (!card.isCancelledAll) {
+                            val sessionById = state.sessions.associateBy { it.id }
+                            val existingConfirmedIds = state.bookings
+                                .filter {
+                                    it.clientId == card.client.id &&
+                                        it.weekKey == card.week.weekKey &&
+                                        it.status == BookingStatus.CONFIRMED.name
+                                }
+                                .mapNotNull { sessionById[it.sessionId] }
+                                .filter { !it.isPtOnlyPersonalSession() }
+                                .map { it.id }
+                            val newlyConfirmedIds = card.items
+                                .filter { !it.session.isPtOnlyPersonalSession() }
+                                .map { it.session.id }
+                            SentConfirmationsStore.markConfirmationSent(
+                                context = context,
+                                uid = state.currentUserId,
+                                weekKey = card.week.weekKey,
+                                clientId = card.client.id,
+                                sessionIds = existingConfirmedIds + newlyConfirmedIds
+                            )
+                        }
                         openWhatsApp(context, card.client.phone, msg, state.settings.whatsappWebMode)
                     },
                     onConfirmSilently = {

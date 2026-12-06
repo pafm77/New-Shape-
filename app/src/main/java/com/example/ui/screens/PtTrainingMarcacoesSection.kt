@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.SeedCatalog
+import com.example.data.SentConfirmationsStore
 import com.example.data.model.*
 import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
@@ -67,7 +68,9 @@ private data class PtMessageDraft(
     val subtitle: String,
     val client: ClientRecord,
     val message: String,
-    val alternateMessage: String? = null
+    val alternateMessage: String? = null,
+    val markSentWeekKey: String? = null,
+    val markSentSessionIds: List<String> = emptyList()
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -169,11 +172,33 @@ internal fun PtTrainingMarcacoesSection(
         studentWeekBookings.associate { (b, _) -> b.sessionId to b }
     }
 
+    val sentConfirmVersion by SentConfirmationsStore.version.collectAsState()
     val confirmedCountInWeek = remember(studentWeekBookings) {
         studentWeekBookings.count { (b, _) -> b.status == BookingStatus.CONFIRMED.name }
     }
-    val confirmedPublicCountInWeek = remember(studentWeekBookings) {
-        studentWeekBookings.count { (b, s) -> b.status == BookingStatus.CONFIRMED.name && !s.isPtOnlyPersonalSession() }
+    val confirmedPublicSessionsInWeek = remember(studentWeekBookings) {
+        studentWeekBookings
+            .filter { (b, s) -> b.status == BookingStatus.CONFIRMED.name && !s.isPtOnlyPersonalSession() }
+            .map { it.second }
+    }
+    val confirmedPublicCountInWeek = confirmedPublicSessionsInWeek.size
+    val isWeekConfirmSent = remember(
+        state.currentUserId,
+        weekKey,
+        selectedClient?.id,
+        confirmedPublicSessionsInWeek,
+        sentConfirmVersion
+    ) {
+        selectedClient != null &&
+            weekKey.isNotBlank() &&
+            confirmedPublicSessionsInWeek.isNotEmpty() &&
+            SentConfirmationsStore.isConfirmationSent(
+                context = context,
+                uid = state.currentUserId,
+                weekKey = weekKey,
+                clientId = selectedClient.id,
+                sessionIds = confirmedPublicSessionsInWeek.map { it.id }
+            )
     }
 
     val monthlyPersonalSummary = remember(state.bookings, sessionMap, clientMap, selectedClient?.id) {
@@ -674,18 +699,17 @@ internal fun PtTrainingMarcacoesSection(
                             color = TextPrimaryDark,
                             fontWeight = FontWeight.Bold
                         )
-                        if (confirmedPublicCountInWeek > 0) {
+                        if (confirmedPublicCountInWeek > 0 && !isWeekConfirmSent) {
                             FilledTonalButton(
                                 onClick = {
-                                    val confirmedSessions = studentWeekBookings
-                                        .filter { it.first.status == BookingStatus.CONFIRMED.name && !it.second.isPtOnlyPersonalSession() }
-                                        .map { it.second }
-                                    val msg = buildConfirmMessage(selectedClient, confirmedSessions, activeWeek)
+                                    val msg = buildConfirmMessage(selectedClient, confirmedPublicSessionsInWeek, activeWeek)
                                     messageDraft = PtMessageDraft(
                                         title = "Enviar confirmação da semana",
-                                        subtitle = "${selectedClient.name} · ${confirmedSessions.size} treino(s) confirmado(s)",
+                                        subtitle = "${selectedClient.name} · ${confirmedPublicSessionsInWeek.size} treino(s) confirmado(s)",
                                         client = selectedClient,
-                                        message = msg
+                                        message = msg,
+                                        markSentWeekKey = weekKey,
+                                        markSentSessionIds = confirmedPublicSessionsInWeek.map { it.id }
                                     )
                                 },
                                 colors = ButtonDefaults.filledTonalButtonColors(
@@ -859,11 +883,14 @@ internal fun PtTrainingMarcacoesSection(
                                                         viewModel.acceptBookingSilently(booking, selectedClient.name)
                                                         if (shouldPromptMessage(selectedClient) && !session.isPtOnlyPersonalSession()) {
                                                             val msg = buildConfirmMessage(selectedClient, listOf(session), weekMap[session.weekKey] ?: activeWeek)
+                                                            val nextConfirmedIds = (confirmedPublicSessionsInWeek.map { it.id } + session.id).distinct()
                                                             messageDraft = PtMessageDraft(
                                                                 title = "Marcação confirmada · Enviar mensagem",
                                                                 subtitle = "${selectedClient.name} · ${session.dateLabel} às ${session.timeLabel}",
                                                                 client = selectedClient,
-                                                                message = msg
+                                                                message = msg,
+                                                                markSentWeekKey = session.weekKey,
+                                                                markSentSessionIds = nextConfirmedIds
                                                             )
                                                         } else {
                                                             Toast.makeText(context, "Treino confirmado para ${selectedClient.name} ✓", Toast.LENGTH_SHORT).show()
@@ -1189,7 +1216,9 @@ internal fun PtTrainingMarcacoesSection(
                                                         subtitle = "${selectedClient.name} · Novo: ${session.dateLabel} às ${session.timeLabel}",
                                                         client = selectedClient,
                                                         message = singleMsg,
-                                                        alternateMessage = weekMsg
+                                                        alternateMessage = weekMsg,
+                                                        markSentWeekKey = session.weekKey,
+                                                        markSentSessionIds = allUpdated.map { it.id }
                                                     )
                                                 } else {
                                                     Toast.makeText(context, "Horário trocado para ${session.dateLabel} às ${session.timeLabel} ✓", Toast.LENGTH_SHORT).show()
@@ -1242,7 +1271,9 @@ internal fun PtTrainingMarcacoesSection(
                                                         subtitle = "${selectedClient.name} · ${session.dateLabel} às ${session.timeLabel}",
                                                         client = selectedClient,
                                                         message = singleMsg,
-                                                        alternateMessage = weekMsg
+                                                        alternateMessage = weekMsg,
+                                                        markSentWeekKey = session.weekKey,
+                                                        markSentSessionIds = allWeek.map { it.id }
                                                     )
                                                 } else {
                                                     Toast.makeText(context, "Treino marcado para ${selectedClient.name} (${session.dateLabel} · ${session.timeLabel}) ✓", Toast.LENGTH_SHORT).show()
@@ -1330,6 +1361,16 @@ internal fun PtTrainingMarcacoesSection(
             confirmButton = {
                 Button(
                     onClick = {
+                        val sentWeek = draft.markSentWeekKey
+                        if (!sentWeek.isNullOrBlank() && draft.markSentSessionIds.isNotEmpty()) {
+                            SentConfirmationsStore.markConfirmationSent(
+                                context = context,
+                                uid = state.currentUserId,
+                                weekKey = sentWeek,
+                                clientId = draft.client.id,
+                                sessionIds = draft.markSentSessionIds
+                            )
+                        }
                         openWhatsApp(context, draft.client.phone.ifBlank { null }, editableText, state.settings.whatsappWebMode)
                         messageDraft = null
                     },

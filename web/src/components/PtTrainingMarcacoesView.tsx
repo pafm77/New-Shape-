@@ -36,6 +36,11 @@ import {
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
 import {
+  isConfirmationSent,
+  markConfirmationSent,
+  useSentConfirmationsVersion,
+} from '../services/sentConfirmationsStore';
+import {
   BrandCard,
   EmptyState,
   FieldLabel,
@@ -92,6 +97,8 @@ interface PendingMessageModal {
   client: ClientRecord;
   message: string;
   weekSummaryMessage?: string;
+  markSentWeekKey?: string;
+  markSentSessionIds?: string[];
 }
 
 export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = ({
@@ -216,12 +223,32 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
     [studentWeekBookings]
   );
 
-  const confirmedPublicCountInWeek = useMemo(
+  const sentConfirmVersion = useSentConfirmationsVersion(uid);
+
+  const confirmedPublicSessionsInWeek = useMemo(
     () =>
-      studentWeekBookings.filter(
-        (x) => x.booking.status === 'CONFIRMED' && !isPtOnlyPersonalSession(x.session)
-      ).length,
+      studentWeekBookings
+        .filter((x) => x.booking.status === 'CONFIRMED' && !isPtOnlyPersonalSession(x.session))
+        .map((x) => x.session),
     [studentWeekBookings]
+  );
+
+  const confirmedPublicCountInWeek = confirmedPublicSessionsInWeek.length;
+
+  const isWeekConfirmSent = useMemo(
+    () =>
+      Boolean(
+        effectiveClient &&
+          weekKey &&
+          confirmedPublicSessionsInWeek.length > 0 &&
+          isConfirmationSent(
+            uid,
+            weekKey,
+            effectiveClient.id,
+            confirmedPublicSessionsInWeek.map((s) => s.id)
+          )
+      ),
+    [uid, weekKey, effectiveClient, confirmedPublicSessionsInWeek, sentConfirmVersion]
   );
 
   // Current month count of Personal Training sessions given (Studio total + selected client)
@@ -402,6 +429,8 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
           client: effectiveClient,
           message: singleMsg,
           weekSummaryMessage: weekSummary,
+          markSentWeekKey: session.weekKey,
+          markSentSessionIds: allWeekConfirmed.map((s) => s.id),
         });
       }
     } catch (e) {
@@ -420,11 +449,19 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
       if (shouldPromptMessage(effectiveClient) && !isPtOnlyPersonalSession(session)) {
         const targetWeek = weekMap.get(session.weekKey) || activeWeek;
         const msg = buildConfirmMessage(effectiveClient, [session], targetWeek);
+        const nextConfirmedIds = Array.from(
+          new Set([
+            ...confirmedPublicSessionsInWeek.map((s) => s.id),
+            session.id,
+          ])
+        );
         setMessageModal({
           title: 'Marcação confirmada · Enviar mensagem',
           subtitle: `${effectiveClient.name} · ${session.dateLabel} às ${session.timeLabel}`,
           client: effectiveClient,
           message: msg,
+          markSentWeekKey: session.weekKey,
+          markSentSessionIds: nextConfirmedIds,
         });
       }
     } catch (e) {
@@ -475,6 +512,8 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
           client: effectiveClient,
           message: swapMsg,
           weekSummaryMessage: weekSummary,
+          markSentWeekKey: newSession.weekKey,
+          markSentSessionIds: merged.filter((s) => !isPtOnlyPersonalSession(s)).map((s) => s.id),
         });
       }
     } catch (e) {
@@ -760,21 +799,18 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                 Horários de {effectiveClient.name.split(' ')[0]} nesta semana (
                 {studentWeekBookings.length})
               </p>
-              {confirmedPublicCountInWeek > 0 && (
+              {confirmedPublicCountInWeek > 0 && !isWeekConfirmSent && (
                 <button
                   type="button"
                   onClick={() => {
-                    const confirmedSessions = studentWeekBookings
-                      .filter(
-                        (x) => x.booking.status === 'CONFIRMED' && !isPtOnlyPersonalSession(x.session)
-                      )
-                      .map((x) => x.session);
-                    const msg = buildConfirmMessage(effectiveClient, confirmedSessions, activeWeek);
+                    const msg = buildConfirmMessage(effectiveClient, confirmedPublicSessionsInWeek, activeWeek);
                     setMessageModal({
                       title: 'Enviar confirmação da semana',
-                      subtitle: `${effectiveClient.name} · ${confirmedSessions.length} treino(s) confirmado(s)`,
+                      subtitle: `${effectiveClient.name} · ${confirmedPublicSessionsInWeek.length} treino(s) confirmado(s)`,
                       client: effectiveClient,
                       message: msg,
+                      markSentWeekKey: weekKey,
+                      markSentSessionIds: confirmedPublicSessionsInWeek.map((s) => s.id),
                     });
                   }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-[#EAB308] px-2.5 py-1.5 text-xs font-bold text-[#121214] hover:bg-[#FACC15]"
@@ -1192,6 +1228,14 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
               <GoldButton
                 fullWidth
                 onClick={() => {
+                  if (messageModal.markSentWeekKey && messageModal.markSentSessionIds?.length) {
+                    markConfirmationSent(
+                      uid,
+                      messageModal.markSentWeekKey,
+                      messageModal.client.id,
+                      messageModal.markSentSessionIds
+                    );
+                  }
                   onOpenWhatsApp(messageModal.client.phone || null, messageModal.message);
                   onBanner(`WhatsApp aberto para ${messageModal.client.name}.`);
                   setMessageModal(null);
