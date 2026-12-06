@@ -11,7 +11,6 @@ import {
   Footprints,
   Megaphone,
   MessageCircle,
-  RefreshCw,
   Send,
   Sparkles,
   Star,
@@ -211,26 +210,21 @@ export const StudioAnnouncementsBanner: React.FC<{
   );
 };
 
-// --- 2. Student Portal: 30-Day Birth Date Reminder Banner ---
+// --- 2. Student Portal: Birth Date Prompt Banner (shown on Home until filled, disappears once saved) ---
 export const BirthDateReminderBanner: React.FC<{
   client: ClientRecord;
-  reminderUntilMillis: number;
+  reminderUntilMillis?: number;
   onSaveBirthDate: (birthDate: string) => Promise<void>;
-}> = ({ client, reminderUntilMillis, onSaveBirthDate }) => {
+}> = ({ client, onSaveBirthDate }) => {
   const [birthDate, setBirthDate] = useState('');
   const [saving, setSaving] = useState(false);
+  const [savedForClientId, setSavedForClientId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
-  const now = Date.now();
   const hasBirthDate = Boolean(parseBirthDate(client.birthDate));
-  const windowActive = reminderUntilMillis <= 0 || now <= reminderUntilMillis;
+  const savedLocally = savedForClientId === client.id;
 
-  if (hasBirthDate || !windowActive) return null;
-
-  const daysRemaining =
-    reminderUntilMillis > 0
-      ? Math.max(1, Math.ceil((reminderUntilMillis - now) / 86_400_000))
-      : 30;
+  if (hasBirthDate || savedLocally) return null;
 
   const handleSave = async () => {
     if (!parseBirthDate(birthDate)) {
@@ -241,29 +235,39 @@ export const BirthDateReminderBanner: React.FC<{
     setSaving(true);
     try {
       await onSaveBirthDate(birthDate);
+      setSavedForClientId(client.id);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível guardar a data de nascimento. Tenta novamente.'
+      );
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <BrandCard className="border-[#38BDF8]/50 bg-[#102A3A]/35">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <BrandCard
+      highlight
+      className="border-[#EAB308]/60 bg-gradient-to-br from-[#2A2311]/70 via-[#1B1B1E] to-[#1B1B1E]"
+    >
+      <div
+        data-testid="birthdate_home_banner"
+        className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      >
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <StatusPill tone="blue">
+            <StatusPill tone="gold">
               <Cake className="h-3.5 w-3.5" />
               Completa o teu perfil
             </StatusPill>
-            <span className="text-[11px] text-[#A1A1AA]">
-              Lembrete ativo ({daysRemaining} dia{daysRemaining === 1 ? '' : 's'} restantes)
-            </span>
           </div>
           <p className="text-sm font-bold text-[#F4F4F5]">
-            Adiciona a tua data de nascimento 🎂
+            Preenche a tua data de nascimento 🎂
           </p>
           <p className="text-xs text-[#D4D4D8]">
-            Assim a equipa New Shape pode assinalar o teu aniversário e personalizar melhor o teu acompanhamento.
+            Assim que guardares a tua data de nascimento, este aviso desaparece automaticamente.
           </p>
         </div>
 
@@ -279,15 +283,17 @@ export const BirthDateReminderBanner: React.FC<{
             min="1925-01-01"
             className="sm:w-44"
             aria-label="Data de nascimento"
+            data-testid="birthdate_home_input"
           />
           <GoldButton
             type="button"
             disabled={saving || !birthDate}
             onClick={handleSave}
             className="whitespace-nowrap"
+            data-testid="birthdate_home_save_btn"
           >
             <CheckCircle2 className="h-4 w-4" />
-            {saving ? 'A guardar...' : 'Guardar data'}
+            {saving ? 'A guardar...' : 'Guardar'}
           </GoldButton>
         </div>
       </div>
@@ -966,22 +972,15 @@ export const PostWorkoutFeedbackModal: React.FC<{
 export const UpcomingBirthdaysCard: React.FC<{
   clients: ClientRecord[];
   whatsappWebMode: boolean;
-  reminderUntilMillis: number;
+  reminderUntilMillis?: number;
   onRenewReminder?: () => Promise<void>;
-}> = ({ clients, whatsappWebMode, reminderUntilMillis, onRenewReminder }) => {
-  const [renewing, setRenewing] = useState(false);
+}> = ({ clients, whatsappWebMode }) => {
   const upcoming = useMemo(() => getUpcomingBirthdays(clients, 30), [clients]);
   const activeClients = useMemo(() => clients.filter((c) => c.active), [clients]);
   const missingBirthDateCount = useMemo(
     () => activeClients.filter((c) => !parseBirthDate(c.birthDate)).length,
     [activeClients]
   );
-
-  const now = Date.now();
-  const reminderActive = reminderUntilMillis > now;
-  const reminderDaysLeft = reminderActive
-    ? Math.max(1, Math.ceil((reminderUntilMillis - now) / 86_400_000))
-    : 0;
 
   if (upcoming.length === 0 && missingBirthDateCount === 0) return null;
 
@@ -1069,30 +1068,9 @@ export const UpcomingBirthdaysCard: React.FC<{
       {missingBirthDateCount > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#323238] bg-[#161619] px-3 py-2 text-xs text-[#A1A1AA]">
           <span className="flex items-center gap-1.5">
-            <CalendarDays className="h-3.5 w-3.5 text-[#38BDF8]" />
-            {missingBirthDateCount} aluno{missingBirthDateCount === 1 ? '' : 's'} ainda sem data de nascimento ·{' '}
-            {reminderActive
-              ? `lembrete ativo (${reminderDaysLeft}d restantes)`
-              : 'lembrete de 30 dias expirado'}
+            <CalendarDays className="h-3.5 w-3.5 text-[#EAB308]" />
+            {missingBirthDateCount} aluno{missingBirthDateCount === 1 ? '' : 's'} ainda sem data de nascimento · pedido ativo no ecrã inicial até preencherem
           </span>
-          {!reminderActive && onRenewReminder && (
-            <button
-              type="button"
-              disabled={renewing}
-              onClick={async () => {
-                setRenewing(true);
-                try {
-                  await onRenewReminder();
-                } finally {
-                  setRenewing(false);
-                }
-              }}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#242429] px-2.5 py-1 text-xs font-semibold text-[#FACC15] hover:bg-[#2F2F36]"
-            >
-              <RefreshCw className="h-3 w-3" />
-              {renewing ? 'A renovar...' : 'Renovar +30 dias'}
-            </button>
-          )}
         </div>
       )}
     </BrandCard>

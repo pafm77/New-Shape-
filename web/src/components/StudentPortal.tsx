@@ -800,16 +800,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               onBanner('Aviso marcado como lido ✓');
             }}
           />
-          <BirthDateReminderBanner
-            client={client}
-            reminderUntilMillis={settings.birthDateReminderUntilMillis ?? 0}
-            onSaveBirthDate={async (birthDate) => {
-              await repo.updateClientBirthDate(uid, client.id, birthDate);
-              onBanner('Data de nascimento guardada! Obrigado 🎂');
-            }}
-          />
           {tab === 'agenda' && (
             <div className="space-y-4">
+              <BirthDateReminderBanner
+                client={client}
+                onSaveBirthDate={async (birthDate) => {
+                  await repo.updateClientBirthDate(uid, client.id, birthDate);
+                  onBanner('Data de nascimento guardada! Obrigado 🎂');
+                }}
+              />
               {isOtherNonPayingClient(client) ? (
                 <WeeklyGoalStreakCard
                   client={client}

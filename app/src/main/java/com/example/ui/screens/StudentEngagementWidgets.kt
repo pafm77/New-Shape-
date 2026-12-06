@@ -216,58 +216,44 @@ fun StudioAnnouncementsBanner(
     }
 }
 
-// --- 2. Student Portal: 30-Day Birth Date Reminder Banner ---
+// --- 2. Student Portal: Birth Date Prompt Banner (shown on Home until filled, disappears once saved) ---
 @Composable
 fun BirthDateReminderBanner(
     client: ClientRecord,
-    reminderUntilMillis: Long,
+    reminderUntilMillis: Long = 0L,
     onSaveBirthDate: (String) -> Unit
 ) {
-    val now = System.currentTimeMillis()
     val hasBirthDate = parseBirthDate(client.birthDate) != null
-    val windowActive = reminderUntilMillis <= 0L || now <= reminderUntilMillis
-    if (hasBirthDate || !windowActive) return
+    var savedLocally by remember(client.id) { mutableStateOf(false) }
+    if (hasBirthDate || savedLocally) return
 
-    val daysRemaining = if (reminderUntilMillis > 0L) {
-        ceil((reminderUntilMillis - now).coerceAtLeast(1L) / 86_400_000.0).toInt().coerceAtLeast(1)
-    } else 30
-
-    var dayText by remember { mutableStateOf("") }
-    var monthText by remember { mutableStateOf("") }
-    var yearText by remember { mutableStateOf("") }
-    var errorText by remember { mutableStateOf<String?>(null) }
+    var dayText by remember(client.id) { mutableStateOf("") }
+    var monthText by remember(client.id) { mutableStateOf("") }
+    var yearText by remember(client.id) { mutableStateOf("") }
+    var errorText by remember(client.id) { mutableStateOf<String?>(null) }
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = InfoBlueContainer.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, InfoBlue.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth()
+        color = NewShapeGoldMuted.copy(alpha = 0.35f),
+        border = BorderStroke(1.25.dp, NewShapeGold.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("birthdate_home_banner")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusPill(
-                    text = "Completa o teu perfil",
-                    textColor = InfoBlue,
-                    containerColor = InfoBlueContainer
-                )
-                Text(
-                    text = "${daysRemaining}d restantes",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondaryDark
-                )
-            }
+            StatusPill(
+                text = "Completa o teu perfil",
+                textColor = NewShapeGoldBright,
+                containerColor = NewShapeGoldMuted
+            )
             Text(
-                text = "Adiciona a tua data de nascimento 🎂",
+                text = "Preenche a tua data de nascimento 🎂",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = TextPrimaryDark
             )
             Text(
-                text = "Assim a equipa New Shape assinala o teu aniversário e personaliza o teu acompanhamento.",
+                text = "Assim que guardares a tua data de nascimento, este aviso desaparece automaticamente.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondaryDark
             )
@@ -333,6 +319,7 @@ fun BirthDateReminderBanner(
                     if (parseBirthDate(formatted) == null) {
                         errorText = "Insere uma data válida (ex.: 14 / 05 / 1995)."
                     } else {
+                        savedLocally = true
                         onSaveBirthDate(formatted)
                     }
                 },
@@ -1132,8 +1119,8 @@ fun PostWorkoutFeedbackDialog(
 fun UpcomingBirthdaysCard(
     clients: List<ClientRecord>,
     whatsappWebMode: Boolean,
-    reminderUntilMillis: Long,
-    onRenewReminder: () -> Unit
+    reminderUntilMillis: Long = 0L,
+    onRenewReminder: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val upcoming = remember(clients) { getUpcomingBirthdays(clients, windowDays = 30) }
@@ -1141,12 +1128,6 @@ fun UpcomingBirthdaysCard(
         clients.count { it.active && parseBirthDate(it.birthDate) == null }
     }
     if (upcoming.isEmpty() && missingCount == 0) return
-
-    val now = System.currentTimeMillis()
-    val reminderActive = reminderUntilMillis > now
-    val reminderDaysLeft = if (reminderActive) {
-        ceil((reminderUntilMillis - now) / 86_400_000.0).toInt().coerceAtLeast(1)
-    } else 0
 
     BrandCard(highlightBorder = upcoming.any { it.isToday }) {
         Row(
@@ -1252,27 +1233,11 @@ fun UpcomingBirthdaysCard(
 
         if (missingCount > 0) {
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "$missingCount aluno${if (missingCount == 1) "" else "s"} sem data · " +
-                        if (reminderActive) "lembrete ativo (${reminderDaysLeft}d)" else "lembrete 30d expirado",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondaryDark,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!reminderActive) {
-                    TextButton(
-                        onClick = onRenewReminder,
-                        modifier = Modifier.testTag("renew_birthdate_reminder_button")
-                    ) {
-                        Text("Renovar +30d", color = NewShapeGoldBright, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+            Text(
+                "$missingCount aluno${if (missingCount == 1) "" else "s"} sem data de nascimento · pedido ativo no ecrã inicial até preencherem",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondaryDark
+            )
         }
     }
 }
