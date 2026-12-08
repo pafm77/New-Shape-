@@ -202,7 +202,7 @@ export interface FidelizacaoRecord {
   id: string;
   userId: string;
   clientId: string;
-  durationMonths: 6 | 12;
+  durationMonths: 1 | 6 | 12;
   startDateMillis: number;
   endDateMillis: number;
   notes: string;

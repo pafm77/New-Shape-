@@ -938,6 +938,7 @@ private fun FidelizacoesSection(
     var showCreateChooser by remember { mutableStateOf(false) }
     var targetClientForCreate by remember { mutableStateOf<ClientRecord?>(null) }
     var editingFid by remember { mutableStateOf<FidelizacaoRecord?>(null) }
+    var renewTarget by remember { mutableStateOf<FidelizacaoRecord?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("ALL") } // ALL, EXPIRING, EXPIRED
 
@@ -947,11 +948,13 @@ private fun FidelizacoesSection(
         val rawName = client?.name ?: "aluno"
         val firstName = rawName.trim().split(" ").firstOrNull().orEmpty().ifBlank { rawName }
         val endLabel = formatShortDate(fid.endDateMillis)
+        val isExpired = fid.endDateMillis < now
         val daysLeft = ((fid.endDateMillis - now) / 86_400_000L).toInt()
-        return if (daysLeft < 0) {
-            "Olá $firstName! A tua fidelização de ${fid.durationMonths} meses na New Shape terminou em $endLabel. Vamos combinar a renovação para continuares a evoluir connosco? 💪"
+        val durLabel = formatFidelizacaoDurationLower(fid.durationMonths)
+        return if (isExpired) {
+            "Olá $firstName! A tua fidelização de $durLabel na New Shape terminou em $endLabel. Vamos combinar a renovação para continuares a evoluir connosco? 💪"
         } else {
-            "Olá $firstName! A tua fidelização de ${fid.durationMonths} meses na New Shape termina em $endLabel (faltam $daysLeft dias). Vamos combinar a renovação para manteres o teu ritmo? 💪"
+            "Olá $firstName! A tua fidelização de $durLabel na New Shape termina em $endLabel (faltam $daysLeft dias). Vamos combinar a renovação para manteres o teu ritmo? 💪"
         }
     }
 
@@ -961,6 +964,7 @@ private fun FidelizacoesSection(
     val expiringSoon = remember(payingFidelizacoes, now) {
         payingFidelizacoes
             .filter {
+                if (it.endDateMillis < now) return@filter false
                 val d = ((it.endDateMillis - now) / 86_400_000L).toInt()
                 d in 0..30
             }
@@ -968,7 +972,7 @@ private fun FidelizacoesSection(
     }
     val expiredList = remember(payingFidelizacoes, now) {
         payingFidelizacoes
-            .filter { ((it.endDateMillis - now) / 86_400_000L).toInt() < 0 }
+            .filter { it.endDateMillis < now }
             .sortedByDescending { it.endDateMillis }
     }
     val urgentAlerts = remember(expiringSoon, expiredList) { expiringSoon + expiredList }
@@ -977,10 +981,11 @@ private fun FidelizacoesSection(
         val q = searchQuery.trim().lowercase()
         payingFidelizacoes
             .filter { fid ->
+                val isExpired = fid.endDateMillis < now
                 val daysLeft = ((fid.endDateMillis - now) / 86_400_000L).toInt()
                 when (statusFilter) {
-                    "EXPIRING" -> daysLeft in 0..30
-                    "EXPIRED" -> daysLeft < 0
+                    "EXPIRING" -> !isExpired && daysLeft in 0..30
+                    "EXPIRED" -> isExpired
                     else -> true
                 }
             }
@@ -988,7 +993,7 @@ private fun FidelizacoesSection(
                 if (q.isEmpty()) true
                 else {
                     val c = clientMap[fid.clientId]
-                    val haystack = "${c?.name.orEmpty()} ${c?.phone.orEmpty()} ${fid.notes} ${fid.durationMonths} meses".lowercase()
+                    val haystack = "${c?.name.orEmpty()} ${c?.phone.orEmpty()} ${fid.notes} ${formatFidelizacaoDurationLower(fid.durationMonths)}".lowercase()
                     haystack.contains(q)
                 }
             }
@@ -1048,11 +1053,12 @@ private fun FidelizacoesSection(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         urgentAlerts.take(5).forEach { fid ->
                             val c = clientMap[fid.clientId]
+                            val isExpired = fid.endDateMillis < now
                             val daysLeft = ((fid.endDateMillis - now) / 86_400_000L).toInt()
                             Surface(
                                 color = ElevatedCharcoal,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, (if (daysLeft < 0) DangerRed else PendingAmber).copy(alpha = 0.55f)),
+                                border = BorderStroke(1.dp, (if (isExpired) DangerRed else PendingAmber).copy(alpha = 0.55f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -1065,24 +1071,39 @@ private fun FidelizacoesSection(
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(c?.name ?: "Aluno", style = MaterialTheme.typography.titleSmall, color = TextPrimaryDark)
                                         Text(
-                                            text = if (daysLeft < 0) "Expirada · Fim ${formatShortDate(fid.endDateMillis)}"
+                                            text = if (isExpired) "Expirada · Fim ${formatShortDate(fid.endDateMillis)}"
                                             else "Termina em $daysLeft dias (${formatShortDate(fid.endDateMillis)})",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (daysLeft < 0) DangerRed else PendingAmber
+                                            color = if (isExpired) DangerRed else PendingAmber
                                         )
                                     }
-                                    TextButton(
-                                        onClick = {
-                                            openWhatsApp(
-                                                context,
-                                                c?.phone?.ifBlank { null },
-                                                renewalMessage(fid, c),
-                                                state.settings.whatsappWebMode
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("fid_alert_wa_${fid.id}")
-                                    ) {
-                                        Text("Renovar", color = ConfirmedGreen, fontWeight = FontWeight.Bold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (isExpired) {
+                                            FilledTonalButton(
+                                                onClick = { renewTarget = fid },
+                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                    containerColor = NewShapeGold,
+                                                    contentColor = TextOnGold
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier.testTag("fid_alert_renew_${fid.id}")
+                                            ) {
+                                                Text("Renovar", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                openWhatsApp(
+                                                    context,
+                                                    c?.phone?.ifBlank { null },
+                                                    renewalMessage(fid, c),
+                                                    state.settings.whatsappWebMode
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("fid_alert_wa_${fid.id}")
+                                        ) {
+                                            Text(if (isExpired) "WA" else "WhatsApp", color = ConfirmedGreen, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
                             }
@@ -1177,8 +1198,9 @@ private fun FidelizacoesSection(
                 val totalMs = (fid.endDateMillis - fid.startDateMillis).coerceAtLeast(1L)
                 val elapsedMs = (now - fid.startDateMillis).coerceIn(0L, totalMs)
                 val progress = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                val isExpired = fid.endDateMillis < now
                 val daysLeft = ((fid.endDateMillis - now) / 86_400_000L).toInt()
-                val isUrgent = daysLeft <= 30
+                val isUrgent = isExpired || daysLeft <= 30
 
                 BrandCard(highlightBorder = isUrgent) {
                     Row(
@@ -1188,12 +1210,12 @@ private fun FidelizacoesSection(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(clientName, style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
-                            Text("${fid.durationMonths} Meses", style = MaterialTheme.typography.labelMedium, color = NewShapeGoldBright)
+                            Text(formatFidelizacaoDurationTitle(fid.durationMonths), style = MaterialTheme.typography.labelMedium, color = NewShapeGoldBright)
                         }
                         StatusPill(
-                            text = if (daysLeft < 0) "Expirada" else "$daysLeft dias rest.",
-                            textColor = if (daysLeft < 0) DangerRed else if (daysLeft <= 30) PendingAmber else ConfirmedGreen,
-                            containerColor = if (daysLeft < 0) DangerRedContainer else if (daysLeft <= 30) PendingAmberContainer else ConfirmedGreenContainer
+                            text = if (isExpired) "Expirada" else "$daysLeft dias rest.",
+                            textColor = if (isExpired) DangerRed else if (daysLeft <= 30) PendingAmber else ConfirmedGreen,
+                            containerColor = if (isExpired) DangerRedContainer else if (daysLeft <= 30) PendingAmberContainer else ConfirmedGreenContainer
                         )
                     }
                     Spacer(Modifier.height(8.dp))
@@ -1208,10 +1230,20 @@ private fun FidelizacoesSection(
                     Spacer(Modifier.height(8.dp))
                     LinearProgressIndicator(
                         progress = { progress },
-                        color = if (daysLeft < 0) DangerRed else if (daysLeft <= 30) PendingAmber else NewShapeGold,
+                        color = if (isExpired) DangerRed else if (daysLeft <= 30) PendingAmber else NewShapeGold,
                         trackColor = ElevatedCharcoal,
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp))
                     )
+                    if (isExpired) {
+                        Spacer(Modifier.height(10.dp))
+                        GoldPrimaryButton(
+                            text = "Renovar Fidelização (1 / 6 / 12 meses)",
+                            icon = Icons.Default.Autorenew,
+                            onClick = { renewTarget = fid },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "fid_card_renew_${fid.id}"
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1340,6 +1372,53 @@ private fun FidelizacoesSection(
                 )
                 targetClientForCreate = null
                 editingFid = null
+            }
+        )
+    }
+
+    val activeRenewFid = renewTarget
+    if (activeRenewFid != null) {
+        val renewClient = clientMap[activeRenewFid.clientId]
+        RenewFidelizacaoDialog(
+            clientName = renewClient?.name ?: "Aluno",
+            previousFidelizacao = activeRenewFid,
+            isSuperAdmin = state.isSuperAdmin,
+            defaultMonthlyFeeEur = renewClient?.monthlyFeeEur ?: 0.0,
+            onDismiss = { renewTarget = null },
+            onConfirmRenew = { months, startMillis, endMillis, notes ->
+                viewModel.renewFidelizacao(
+                    oldFidelizacaoId = activeRenewFid.id,
+                    clientId = activeRenewFid.clientId,
+                    durationMonths = months,
+                    startDateMillis = startMillis,
+                    notes = notes,
+                    customEndDateMillis = if (state.isSuperAdmin) endMillis else null
+                )
+                renewTarget = null
+            },
+            onConfirmRenewWithPayment = { months, startMillis, endMillis, notes, totalPaidEur, method ->
+                viewModel.renewFidelizacao(
+                    oldFidelizacaoId = activeRenewFid.id,
+                    clientId = activeRenewFid.clientId,
+                    durationMonths = months,
+                    startDateMillis = startMillis,
+                    notes = notes,
+                    customEndDateMillis = if (state.isSuperAdmin) endMillis else null
+                )
+                val startCal = java.util.Calendar.getInstance().apply { timeInMillis = startMillis }
+                val monthsPt = arrayOf("Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez")
+                val my = String.format("%04d-%02d", startCal.get(java.util.Calendar.YEAR), startCal.get(java.util.Calendar.MONTH) + 1)
+                val ml = "${monthsPt[startCal.get(java.util.Calendar.MONTH)]} ${startCal.get(java.util.Calendar.YEAR)}"
+                viewModel.recordPayment(
+                    clientId = activeRenewFid.clientId,
+                    monthYear = my,
+                    monthLabel = ml,
+                    amountEur = totalPaidEur,
+                    note = method,
+                    durationMonths = months,
+                    skipAutoFidelizacao = true
+                )
+                renewTarget = null
             }
         )
     }

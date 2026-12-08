@@ -1563,7 +1563,35 @@ class NewShapeViewModel(
     ) {
         viewModelScope.launch {
             repository.saveFidelizacao(clientId, durationMonths, startDateMillis, notes, existingId, customEndDateMillis)
-                .onSuccess { _statusBanner.value = "Fidelização de $durationMonths meses guardada." }
+                .onSuccess {
+                    val label = if (durationMonths == 1) "1 mês" else "$durationMonths meses"
+                    _statusBanner.value = "Fidelização de $label guardada."
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun renewFidelizacao(
+        oldFidelizacaoId: String,
+        clientId: String,
+        durationMonths: Int,
+        startDateMillis: Long,
+        notes: String,
+        customEndDateMillis: Long? = null
+    ) {
+        viewModelScope.launch {
+            repository.renewFidelizacao(
+                oldFidelizacaoId = oldFidelizacaoId,
+                clientId = clientId,
+                durationMonths = durationMonths,
+                startDateMillis = startDateMillis,
+                notes = notes,
+                customEndDateMillis = customEndDateMillis
+            )
+                .onSuccess {
+                    val label = if (durationMonths == 1) "1 mês" else "$durationMonths meses"
+                    _statusBanner.value = "Fidelização renovada ($label) e anterior removida ✓"
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }

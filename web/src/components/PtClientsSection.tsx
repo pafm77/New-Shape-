@@ -8,6 +8,7 @@ import {
   FileText,
   KeyRound,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
@@ -36,6 +37,7 @@ import { openStudentEvolutionPdfReport } from '../services/evolutionReportGenera
 import {
   DEFAULT_JOIA_EUR,
   FIXED_DAY_OPTIONS,
+  MONTHS_PT,
   PAYMENT_METHODS,
   PaymentMethod,
   buildConsecutiveMonths,
@@ -66,6 +68,11 @@ import {
   Textarea,
 } from './UiPrimitives';
 import { ClientWorkoutPlansCard } from './ClientWorkoutPlansCard';
+import {
+  RenewFidelizacaoModal,
+  formatDurationLabelPt,
+  formatDurationLowerPt,
+} from './RenewFidelizacaoModal';
 import { formatBirthDatePt, getCurrentAge, parseBirthDate } from './StudentEngagementWidgets';
 
 interface PtClientsSectionProps {
@@ -627,6 +634,7 @@ const ClientProfileView: React.FC<{
   const [savingFixed, setSavingFixed] = useState(false);
   const [showPay, setShowPay] = useState(false);
   const [splitTargetPayment, setSplitTargetPayment] = useState<PaymentRecord | null>(null);
+  const [renewFidTarget, setRenewFidTarget] = useState<FidelizacaoRecord | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const fidStatus = useMemo(
@@ -1405,25 +1413,82 @@ const ClientProfileView: React.FC<{
           <div className="mt-2 space-y-2">
             {fidelizacoes.map((f) => {
               const daysLeft = Math.floor((f.endDateMillis - Date.now()) / 86_400_000);
+              const isExpired = daysLeft < 0;
               return (
                 <div
                   key={f.id}
-                  className="flex items-center justify-between rounded-xl bg-[#242429] p-3 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#242429] p-3 text-xs"
                 >
                   <div>
-                    <p className="font-bold text-[#FACC15]">{f.durationMonths} Meses</p>
+                    <p className="font-bold text-[#FACC15]">
+                      {formatDurationLabelPt(f.durationMonths)}
+                    </p>
                     <p className="text-[#A1A1AA]">
                       {formatShortDate(f.startDateMillis)} → {formatShortDate(f.endDateMillis)}
                     </p>
                   </div>
-                  <StatusPill tone={daysLeft < 0 ? 'red' : daysLeft < 30 ? 'amber' : 'green'}>
-                    {daysLeft < 0 ? 'Expirada' : `${daysLeft} dias rest.`}
-                  </StatusPill>
+                  <div className="flex items-center gap-2">
+                    <StatusPill tone={isExpired ? 'red' : daysLeft < 30 ? 'amber' : 'green'}>
+                      {isExpired ? 'Expirada' : `${daysLeft} dias rest.`}
+                    </StatusPill>
+                    {isExpired && (
+                      <button
+                        type="button"
+                        onClick={() => setRenewFidTarget(f)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#EAB308] px-2.5 py-1.5 text-xs font-extrabold text-[#121214] transition hover:bg-[#FACC15]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Renovar
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
         </BrandCard>
+      )}
+
+      {renewFidTarget && (
+        <RenewFidelizacaoModal
+          fidelizacao={renewFidTarget}
+          client={client}
+          isSuperAdmin={isSuperAdmin}
+          onClose={() => setRenewFidTarget(null)}
+          onConfirmRenew={async (duration, startMillis, endMillis, renewNotes, payment) => {
+            const target = renewFidTarget;
+            await repo.renewFidelizacao(
+              uid,
+              target.id,
+              client.id,
+              duration,
+              startMillis,
+              renewNotes,
+              isSuperAdmin ? endMillis : undefined
+            );
+            if (isSuperAdmin && payment && payment.totalAmountEur > 0) {
+              const startDate = new Date(startMillis);
+              const startMonthYear = `${startDate.getFullYear()}-${String(
+                startDate.getMonth() + 1
+              ).padStart(2, '0')}`;
+              const startMonthLabel = `${MONTHS_PT[startDate.getMonth()]} ${startDate.getFullYear()}`;
+              await repo.recordPayment(
+                uid,
+                client.id,
+                startMonthYear,
+                startMonthLabel,
+                payment.totalAmountEur,
+                payment.method,
+                duration,
+                { skipAutoFidelizacao: true }
+              );
+            }
+            setRenewFidTarget(null);
+            onBanner(
+              `Fidelização renovada (${formatDurationLowerPt(duration)}) e anterior apagada ✓`
+            );
+          }}
+        />
       )}
 
       {isSuperAdmin && (

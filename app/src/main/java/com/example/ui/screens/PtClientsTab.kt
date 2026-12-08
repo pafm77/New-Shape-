@@ -623,6 +623,7 @@ fun PtClientProfileScreen(
     var splitTargetPayment by remember { mutableStateOf<PaymentRecord?>(null) }
     var editingFid by remember { mutableStateOf<FidelizacaoRecord?>(null) }
     var showNewFidDialog by remember { mutableStateOf(false) }
+    var renewFidTarget by remember { mutableStateOf<FidelizacaoRecord?>(null) }
 
     val clientPayments = remember(state.payments, client.id) {
         state.payments.filter { it.clientId == client.id }
@@ -1467,7 +1468,7 @@ fun PtClientProfileScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Fidelizações (6 / 12 meses)", style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
+                            Text("Fidelizações (1 / 6 / 12 meses)", style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
                             TextButton(onClick = { showNewFidDialog = true }) {
                                 Text("+ Adicionar", color = NewShapeGold, fontWeight = FontWeight.Bold)
                             }
@@ -1483,6 +1484,7 @@ fun PtClientProfileScreen(
                                 Spacer(Modifier.height(8.dp))
                                 FidelizacaoCompactRow(
                                     fid = fid,
+                                    onRenew = { renewFidTarget = fid },
                                     onEdit = { editingFid = fid },
                                     onDelete = { viewModel.deleteFidelizacao(fid.id) }
                                 )
@@ -1825,47 +1827,110 @@ fun PtClientProfileScreen(
             }
         )
     }
+
+    val activeRenewFid = renewFidTarget
+    if (activeRenewFid != null) {
+        RenewFidelizacaoDialog(
+            clientName = client.name,
+            previousFidelizacao = activeRenewFid,
+            isSuperAdmin = state.isSuperAdmin,
+            defaultMonthlyFeeEur = client.monthlyFeeEur,
+            onDismiss = { renewFidTarget = null },
+            onConfirmRenew = { months, startMillis, endMillis, notes ->
+                viewModel.renewFidelizacao(
+                    oldFidelizacaoId = activeRenewFid.id,
+                    clientId = client.id,
+                    durationMonths = months,
+                    startDateMillis = startMillis,
+                    notes = notes,
+                    customEndDateMillis = if (state.isSuperAdmin) endMillis else null
+                )
+                renewFidTarget = null
+            },
+            onConfirmRenewWithPayment = { months, startMillis, endMillis, notes, totalPaidEur, method ->
+                viewModel.renewFidelizacao(
+                    oldFidelizacaoId = activeRenewFid.id,
+                    clientId = client.id,
+                    durationMonths = months,
+                    startDateMillis = startMillis,
+                    notes = notes,
+                    customEndDateMillis = if (state.isSuperAdmin) endMillis else null
+                )
+                val startCal = Calendar.getInstance().apply { timeInMillis = startMillis }
+                val monthsPt = arrayOf("Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez")
+                val my = String.format("%04d-%02d", startCal.get(Calendar.YEAR), startCal.get(Calendar.MONTH) + 1)
+                val ml = "${monthsPt[startCal.get(Calendar.MONTH)]} ${startCal.get(Calendar.YEAR)}"
+                viewModel.recordPayment(
+                    clientId = client.id,
+                    monthYear = my,
+                    monthLabel = ml,
+                    amountEur = totalPaidEur,
+                    note = method,
+                    durationMonths = months,
+                    skipAutoFidelizacao = true
+                )
+                renewFidTarget = null
+            }
+        )
+    }
 }
 
 @Composable
 private fun FidelizacaoCompactRow(
     fid: FidelizacaoRecord,
+    onRenew: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val now = System.currentTimeMillis()
+    val isExpired = fid.endDateMillis < now
     val daysLeft = ((fid.endDateMillis - now) / 86_400_000L).toInt()
     Surface(
         color = ElevatedCharcoal,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, HairlineBorder),
+        border = BorderStroke(1.dp, if (isExpired) DangerRed.copy(alpha = 0.5f) else HairlineBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("${fid.durationMonths} Meses", style = MaterialTheme.typography.titleSmall, color = NewShapeGoldBright)
-                Text(
-                    "Início: ${formatShortDate(fid.startDateMillis)} → Fim: ${formatShortDate(fid.endDateMillis)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextPrimaryDark
-                )
-                Text(
-                    text = if (daysLeft < 0) "Expirada" else "Faltam $daysLeft dias",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (daysLeft < 0) DangerRed else if (daysLeft < 30) PendingAmber else ConfirmedGreen
-                )
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        formatFidelizacaoDurationTitle(fid.durationMonths),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = NewShapeGoldBright
+                    )
+                    Text(
+                        "Início: ${formatShortDate(fid.startDateMillis)} → Fim: ${formatShortDate(fid.endDateMillis)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimaryDark
+                    )
+                    Text(
+                        text = if (isExpired) "Expirada" else "Faltam $daysLeft dias",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isExpired) DangerRed else if (daysLeft < 30) PendingAmber else ConfirmedGreen
+                    )
+                }
+                Row {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Default.Edit, contentDescription = "Editar fidelização", tint = TextSecondaryDark)
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Apagar fidelização", tint = DangerRed)
+                    }
+                }
             }
-            Row {
-                IconButton(onClick = onEdit) {
-                    Icon(Icons.Default.Edit, contentDescription = "Editar fidelização", tint = TextSecondaryDark)
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "Apagar fidelização", tint = DangerRed)
-                }
+            if (isExpired) {
+                GoldPrimaryButton(
+                    text = "Renovar (1 / 6 / 12 meses)",
+                    icon = Icons.Default.Autorenew,
+                    onClick = onRenew,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "client_fid_renew_${fid.id}"
+                )
             }
         }
     }
@@ -2578,7 +2643,7 @@ fun FidelizacaoDialog(
             ) {
                 Text("Período de fidelização", style = MaterialTheme.typography.labelMedium, color = TextSecondaryDark)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(6, 12).forEach { m ->
+                    listOf(1, 6, 12).forEach { m ->
                         FilterChip(
                             selected = durationMonths == m,
                             onClick = {
@@ -2590,7 +2655,7 @@ fun FidelizacaoDialog(
                                 endMillis = computeAutoEndMillis(startMillis, m)
                                 endDateCustomized = false
                             },
-                            label = { Text("$m Meses") },
+                            label = { Text(formatFidelizacaoDurationTitle(m)) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NewShapeGold,
                                 selectedLabelColor = TextOnGold

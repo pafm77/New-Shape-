@@ -7,6 +7,7 @@ import {
   Edit3,
   MessageCircle,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Trash2,
@@ -56,6 +57,11 @@ import {
   Textarea,
 } from './UiPrimitives';
 import { RegisterPaymentModal, SplitPaymentFidelizacaoModal } from './PtClientsSection';
+import {
+  RenewFidelizacaoModal,
+  formatDurationLabelPt,
+  formatDurationLowerPt,
+} from './RenewFidelizacaoModal';
 import { FinanceAdminTools } from './FinanceAdminTools';
 import { AppInstallGuideSubTab } from './AppInstallGuideSubTab';
 import { PtAttendanceSubTab, computeInactiveStudentsCount } from './PtAttendanceSubTab';
@@ -1250,6 +1256,7 @@ const FidelizacaoSubTab: React.FC<{
   );
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<FidelizacaoRecord | null>(null);
+  const [renewTarget, setRenewTarget] = useState<FidelizacaoRecord | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'expiring' | 'expired'>('all');
 
@@ -1259,10 +1266,11 @@ const FidelizacaoSubTab: React.FC<{
     const firstName = rawName.trim().split(' ')[0] || rawName;
     const endLabel = formatShortDate(f.endDateMillis);
     const daysLeft = Math.floor((f.endDateMillis - now) / 86_400_000);
+    const durLabel = formatDurationLowerPt(f.durationMonths);
     if (daysLeft < 0) {
-      return `Olá ${firstName}! A tua fidelização de ${f.durationMonths} meses na New Shape terminou em ${endLabel}. Vamos combinar a renovação para continuares a evoluir connosco? 💪`;
+      return `Olá ${firstName}! A tua fidelização de ${durLabel} na New Shape terminou em ${endLabel}. Vamos combinar a renovação para continuares a evoluir connosco? 💪`;
     }
-    return `Olá ${firstName}! A tua fidelização de ${f.durationMonths} meses na New Shape termina em ${endLabel} (faltam ${daysLeft} dias). Vamos combinar a renovação para manteres o teu ritmo? 💪`;
+    return `Olá ${firstName}! A tua fidelização de ${durLabel} na New Shape termina em ${endLabel} (faltam ${daysLeft} dias). Vamos combinar a renovação para manteres o teu ritmo? 💪`;
   };
 
   const { expiringSoon, expiredList } = useMemo(() => {
@@ -1309,7 +1317,7 @@ const FidelizacaoSubTab: React.FC<{
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-[#F4F4F5]">Fidelizações (6 / 12 meses)</h2>
+          <h2 className="text-xl font-bold text-[#F4F4F5]">Fidelizações (1 / 6 / 12 meses)</h2>
           <p className="text-xs text-[#A1A1AA]">
             Acompanha contratos ativos, alertas dos próximos 30 dias e renovação por WhatsApp
           </p>
@@ -1365,19 +1373,31 @@ const FidelizacaoSubTab: React.FC<{
                       </StatusPill>
                     </div>
                     <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
-                      {f.durationMonths} meses · Fim: {formatShortDate(f.endDateMillis)}
+                      {formatDurationLowerPt(f.durationMonths)} · Fim: {formatShortDate(f.endDateMillis)}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenWhatsApp(client?.phone || null, buildRenewalMessage(f, client))
-                    }
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#25D366]/50 bg-[#25D366]/15 px-3 py-1.5 text-xs font-bold text-[#86EFAC] transition hover:bg-[#25D366] hover:text-[#121214]"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    WhatsApp Renovação
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {daysLeft < 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRenewTarget(f)}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#EAB308] px-3 py-1.5 text-xs font-extrabold text-[#121214] transition hover:bg-[#FACC15]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Renovar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenWhatsApp(client?.phone || null, buildRenewalMessage(f, client))
+                      }
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#25D366]/50 bg-[#25D366]/15 px-3 py-1.5 text-xs font-bold text-[#86EFAC] transition hover:bg-[#25D366] hover:text-[#121214]"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      WhatsApp Renovação
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -1465,7 +1485,7 @@ const FidelizacaoSubTab: React.FC<{
                       <h3 className="text-base font-bold text-[#F4F4F5]">
                         {client?.name || 'Aluno'}
                       </h3>
-                      <StatusPill tone="gold">{f.durationMonths} Meses</StatusPill>
+                      <StatusPill tone="gold">{formatDurationLabelPt(f.durationMonths)}</StatusPill>
                     </div>
                     <p className="mt-1 text-xs text-[#A1A1AA]">
                       {formatShortDate(f.startDateMillis)} → {formatShortDate(f.endDateMillis)}
@@ -1498,20 +1518,32 @@ const FidelizacaoSubTab: React.FC<{
                 {f.notes && <p className="mt-2 text-xs text-[#F4F4F5]">{f.notes}</p>}
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#323238] pt-2.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenWhatsApp(client?.phone || null, buildRenewalMessage(f, client))
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                      isUrgent
-                        ? 'border border-[#25D366]/60 bg-[#25D366]/15 text-[#86EFAC] hover:bg-[#25D366] hover:text-[#121214]'
-                        : 'border border-[#323238] bg-[#242429] text-[#86EFAC] hover:border-[#25D366]'
-                    }`}
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    WhatsApp Renovação
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {daysLeft < 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRenewTarget(f)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#EAB308] px-3 py-1.5 text-xs font-extrabold text-[#121214] transition hover:bg-[#FACC15]"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Renovar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenWhatsApp(client?.phone || null, buildRenewalMessage(f, client))
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                        isUrgent
+                          ? 'border border-[#25D366]/60 bg-[#25D366]/15 text-[#86EFAC] hover:bg-[#25D366] hover:text-[#121214]'
+                          : 'border border-[#323238] bg-[#242429] text-[#86EFAC] hover:border-[#25D366]'
+                      }`}
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      WhatsApp Renovação
+                    </button>
+                  </div>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
@@ -1593,6 +1625,48 @@ const FidelizacaoSubTab: React.FC<{
           }}
         />
       )}
+
+      {renewTarget && (
+        <RenewFidelizacaoModal
+          fidelizacao={renewTarget}
+          client={clientMap.get(renewTarget.clientId)}
+          isSuperAdmin={isSuperAdmin}
+          onClose={() => setRenewTarget(null)}
+          onConfirmRenew={async (duration, startMillis, endMillis, notes, payment) => {
+            const target = renewTarget;
+            await repo.renewFidelizacao(
+              uid,
+              target.id,
+              target.clientId,
+              duration,
+              startMillis,
+              notes,
+              isSuperAdmin ? endMillis : undefined
+            );
+            if (isSuperAdmin && payment && payment.totalAmountEur > 0) {
+              const startDate = new Date(startMillis);
+              const startMonthYear = `${startDate.getFullYear()}-${String(
+                startDate.getMonth() + 1
+              ).padStart(2, '0')}`;
+              const startMonthLabel = `${MONTHS_PT[startDate.getMonth()]} ${startDate.getFullYear()}`;
+              await repo.recordPayment(
+                uid,
+                target.clientId,
+                startMonthYear,
+                startMonthLabel,
+                payment.totalAmountEur,
+                payment.method,
+                duration,
+                { skipAutoFidelizacao: true }
+              );
+            }
+            setRenewTarget(null);
+            onBanner(
+              `Fidelização renovada (${formatDurationLowerPt(duration)}) e anterior apagada ✓`
+            );
+          }}
+        />
+      )}
     </div>
   );
 };
@@ -1618,7 +1692,7 @@ export const FidelizacaoModal: React.FC<{
   onClose: () => void;
   onSave: (
     clientId: string,
-    duration: 6 | 12,
+    duration: 1 | 6 | 12,
     startMillis: number,
     endMillis: number,
     notes: string,
@@ -1626,7 +1700,7 @@ export const FidelizacaoModal: React.FC<{
   ) => Promise<void>;
 }> = ({ clients, existing, isSuperAdmin = false, onClose, onSave }) => {
   const [clientId, setClientId] = useState(existing?.clientId || clients[0]?.id || '');
-  const [duration, setDuration] = useState<6 | 12>(existing?.durationMonths || 6);
+  const [duration, setDuration] = useState<1 | 6 | 12>(existing?.durationMonths || 6);
   const initialStartStr = toIsoDateLocal(existing?.startDateMillis || Date.now());
   const [startDateStr, setStartDateStr] = useState(initialStartStr);
   const [endDateStr, setEndDateStr] = useState(
@@ -1670,7 +1744,7 @@ export const FidelizacaoModal: React.FC<{
     setTotalPaidStr(String(nextBase * duration));
   };
 
-  const handleDurationChange = (nextDuration: 6 | 12) => {
+  const handleDurationChange = (nextDuration: 1 | 6 | 12) => {
     const prevAuto = baseMonthly * duration;
     if (Math.abs(numericTotalPaid - prevAuto) < 0.01) {
       setTotalPaidStr(String(baseMonthly * nextDuration));
@@ -1714,8 +1788,8 @@ export const FidelizacaoModal: React.FC<{
 
         <div>
           <FieldLabel>Duração</FieldLabel>
-          <div className="grid grid-cols-2 gap-2">
-            {([6, 12] as const).map((m) => (
+          <div className="grid grid-cols-3 gap-2">
+            {([1, 6, 12] as const).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -1726,7 +1800,7 @@ export const FidelizacaoModal: React.FC<{
                     : 'border-[#323238] bg-[#242429] text-[#A1A1AA]'
                 }`}
               >
-                {m} Meses
+                {formatDurationLabelPt(m)}
               </button>
             ))}
           </div>

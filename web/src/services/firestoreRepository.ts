@@ -502,7 +502,11 @@ export function subscribeStudioData(
         id,
         userId: String(d.userId ?? uid),
         clientId: String(d.clientId ?? ''),
-        durationMonths: Number(d.durationMonths) === 12 ? 12 : 6,
+        durationMonths: (Number(d.durationMonths) === 1
+          ? 1
+          : Number(d.durationMonths) === 12
+          ? 12
+          : 6) as 1 | 6 | 12,
         startDateMillis: Number(d.startDateMillis ?? 0),
         endDateMillis: Number(d.endDateMillis ?? 0),
         notes: String(d.notes ?? ''),
@@ -849,7 +853,11 @@ export async function fetchStudentFinanceBundle(
         id: docSnap.id,
         userId: String(d.userId ?? uid),
         clientId: String(d.clientId ?? ''),
-        durationMonths: (Number(d.durationMonths) === 12 ? 12 : 6) as 6 | 12,
+        durationMonths: (Number(d.durationMonths) === 1
+          ? 1
+          : Number(d.durationMonths) === 12
+          ? 12
+          : 6) as 1 | 6 | 12,
         startDateMillis: Number(d.startDateMillis ?? 0),
         endDateMillis: Number(d.endDateMillis ?? 0),
         notes: String(d.notes ?? ''),
@@ -1437,7 +1445,9 @@ export async function addClient(
   }
   if (payload.fidelizacaoMonths !== undefined) {
     docData.fidelizacaoMonths =
-      payload.fidelizacaoMonths === 6 || payload.fidelizacaoMonths === 12
+      payload.fidelizacaoMonths === 1 ||
+      payload.fidelizacaoMonths === 6 ||
+      payload.fidelizacaoMonths === 12
         ? payload.fidelizacaoMonths
         : 0;
   }
@@ -1476,7 +1486,12 @@ export async function addClient(
 }
 
 export async function updateClient(uid: string, client: ClientRecord): Promise<void> {
-  const fidMonths = client.fidelizacaoMonths === 6 || client.fidelizacaoMonths === 12 ? client.fidelizacaoMonths : 0;
+  const fidMonths =
+    client.fidelizacaoMonths === 1 ||
+    client.fidelizacaoMonths === 6 ||
+    client.fidelizacaoMonths === 12
+      ? client.fidelizacaoMonths
+      : 0;
   const trainingType: TrainingType = normalizeTrainingType(client.trainingType);
   const monthlyFeeEur =
     trainingType === 'OUTROS' ? 0 : Math.max(0, Math.min(100000, client.monthlyFeeEur));
@@ -2764,15 +2779,17 @@ export async function deletePayment(uid: string, paymentId: string): Promise<voi
 export async function saveFidelizacao(
   uid: string,
   clientId: string,
-  durationMonths: 6 | 12,
+  durationMonths: 1 | 6 | 12,
   startDateMillis: number,
   notes: string,
   existingId?: string,
   customEndDateMillis?: number
 ): Promise<void> {
+  const safeDuration: 1 | 6 | 12 =
+    durationMonths === 1 ? 1 : durationMonths === 12 ? 12 : 6;
   const start = new Date(startDateMillis);
   const autoEnd = new Date(start);
-  autoEnd.setMonth(autoEnd.getMonth() + durationMonths);
+  autoEnd.setMonth(autoEnd.getMonth() + safeDuration);
   const endDateMillis =
     customEndDateMillis && customEndDateMillis > startDateMillis
       ? customEndDateMillis
@@ -2780,7 +2797,7 @@ export async function saveFidelizacao(
 
   if (existingId) {
     await updateDoc(doc(subcol(uid, 'fidelizacoes'), existingId), {
-      durationMonths,
+      durationMonths: safeDuration,
       startDateMillis: Math.round(startDateMillis),
       endDateMillis: Math.round(endDateMillis),
       notes: notes.trim().slice(0, 300),
@@ -2790,7 +2807,7 @@ export async function saveFidelizacao(
     await setDoc(doc(subcol(uid, 'fidelizacoes')), {
       userId: uid,
       clientId,
-      durationMonths,
+      durationMonths: safeDuration,
       startDateMillis: Math.round(startDateMillis),
       endDateMillis: Math.round(endDateMillis),
       notes: notes.trim().slice(0, 300),
@@ -2799,10 +2816,61 @@ export async function saveFidelizacao(
     });
   }
 
-  // Keep client profile fidelizacaoMonths in sync so RegisterPaymentModal auto-selects 6/12 months
+  // Keep client profile fidelizacaoMonths in sync
   try {
     await updateDoc(doc(subcol(uid, 'clients'), clientId), {
-      fidelizacaoMonths: durationMonths,
+      fidelizacaoMonths: safeDuration,
+      fidelizacaoStartMillis: Math.round(startDateMillis),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Ignore if client document is missing
+  }
+}
+
+/**
+ * Atomically renews an ended fidelização by deleting the previous contract
+ * and creating a new 1, 6, or 12-month contract in the same Firestore WriteBatch.
+ */
+export async function renewFidelizacao(
+  uid: string,
+  oldFidelizacaoId: string,
+  clientId: string,
+  durationMonths: 1 | 6 | 12,
+  startDateMillis: number,
+  notes: string,
+  customEndDateMillis?: number
+): Promise<void> {
+  const safeDuration: 1 | 6 | 12 =
+    durationMonths === 1 ? 1 : durationMonths === 12 ? 12 : 6;
+  const start = new Date(startDateMillis);
+  const autoEnd = new Date(start);
+  autoEnd.setMonth(autoEnd.getMonth() + safeDuration);
+  const endDateMillis =
+    customEndDateMillis && customEndDateMillis > startDateMillis
+      ? customEndDateMillis
+      : autoEnd.getTime();
+
+  const batch = writeBatch(db);
+  if (oldFidelizacaoId) {
+    batch.delete(doc(subcol(uid, 'fidelizacoes'), oldFidelizacaoId));
+  }
+  const newRef = doc(subcol(uid, 'fidelizacoes'));
+  batch.set(newRef, {
+    userId: uid,
+    clientId,
+    durationMonths: safeDuration,
+    startDateMillis: Math.round(startDateMillis),
+    endDateMillis: Math.round(endDateMillis),
+    notes: notes.trim().slice(0, 300),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  await batch.commit();
+
+  try {
+    await updateDoc(doc(subcol(uid, 'clients'), clientId), {
+      fidelizacaoMonths: safeDuration,
       fidelizacaoStartMillis: Math.round(startDateMillis),
       updatedAt: serverTimestamp(),
     });

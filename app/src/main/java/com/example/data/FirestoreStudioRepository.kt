@@ -987,7 +987,7 @@ class FirestoreStudioRepository(
                 "newClient" to newClient,
                 "trainingType" to safeTrainingType,
                 "monthlyFeeEur" to safeMonthlyFee,
-                "fidelizacaoMonths" to (if (fidelizacaoMonths in listOf(6, 12)) fidelizacaoMonths else 0),
+                "fidelizacaoMonths" to (if (fidelizacaoMonths in listOf(1, 6, 12)) fidelizacaoMonths else 0),
                 "fidelizacaoStartMillis" to fidelizacaoStartMillis.coerceAtLeast(0L),
                 "weeklySessionLimit" to weeklySessionLimit.coerceIn(0, 21),
                 "weeklyGoalSessions" to weeklyGoalSessions.coerceIn(0, 14),
@@ -1079,7 +1079,7 @@ class FirestoreStudioRepository(
                     "newClient" to false,
                     "trainingType" to safeTrainingType,
                     "monthlyFeeEur" to safeMonthlyFee,
-                    "fidelizacaoMonths" to (if (client.fidelizacaoMonths in listOf(6, 12)) client.fidelizacaoMonths else 0),
+                    "fidelizacaoMonths" to (if (client.fidelizacaoMonths in listOf(1, 6, 12)) client.fidelizacaoMonths else 0),
                     "fidelizacaoStartMillis" to client.fidelizacaoStartMillis.coerceAtLeast(0L),
                     "weeklySessionLimit" to client.weeklySessionLimit.coerceIn(0, 21),
                     "birthDate" to cleanBirth,
@@ -2626,7 +2626,11 @@ class FirestoreStudioRepository(
         customEndDateMillis: Long? = null
     ): Result<Unit> = try {
         val uid = requireUserId()
-        val months = if (durationMonths == 12) 12 else 6
+        val months = when (durationMonths) {
+            1 -> 1
+            12 -> 12
+            else -> 6
+        }
         val autoEndCal = Calendar.getInstance().apply {
             timeInMillis = startDateMillis
             add(Calendar.MONTH, months)
@@ -2660,6 +2664,73 @@ class FirestoreStudioRepository(
                 )
             ).await()
         }
+        try {
+            userDoc(uid).collection("clients").document(clientId).update(
+                mapOf(
+                    "fidelizacaoMonths" to months,
+                    "fidelizacaoStartMillis" to startDateMillis,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (_: Exception) {
+            // Ignore if client document is missing
+        }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "users/$uidOrUnknown/fidelizacoes")
+        Result.failure(e)
+    }
+
+    /**
+     * Atomically replaces an ended fidelização with a new 1, 6, or 12-month contract
+     * and deletes the previous contract in the same Firestore WriteBatch.
+     */
+    suspend fun renewFidelizacao(
+        oldFidelizacaoId: String,
+        clientId: String,
+        durationMonths: Int,
+        startDateMillis: Long,
+        notes: String,
+        customEndDateMillis: Long? = null
+    ): Result<Unit> = try {
+        val uid = requireUserId()
+        val months = when (durationMonths) {
+            1 -> 1
+            12 -> 12
+            else -> 6
+        }
+        val autoEndCal = Calendar.getInstance().apply {
+            timeInMillis = startDateMillis
+            add(Calendar.MONTH, months)
+        }
+        val endDateMillis = if (customEndDateMillis != null && customEndDateMillis > startDateMillis) {
+            customEndDateMillis
+        } else {
+            autoEndCal.timeInMillis
+        }
+
+        val batch = db.batch()
+        if (oldFidelizacaoId.isNotBlank()) {
+            batch.delete(userDoc(uid).collection("fidelizacoes").document(oldFidelizacaoId))
+        }
+        val newRef = userDoc(uid).collection("fidelizacoes").document()
+        batch.set(
+            newRef,
+            mapOf(
+                "userId" to uid,
+                "clientId" to clientId,
+                "durationMonths" to months,
+                "startDateMillis" to startDateMillis,
+                "endDateMillis" to endDateMillis,
+                "notes" to notes.trim().take(300),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.commit().await()
+
         try {
             userDoc(uid).collection("clients").document(clientId).update(
                 mapOf(
