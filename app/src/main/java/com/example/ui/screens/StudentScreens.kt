@@ -324,6 +324,16 @@ fun StudentMainScaffold(
             onDismiss = { showBillingDialog = false }
         )
     }
+
+    BirthDateMandatoryDialog(
+        client = student,
+        onSaveBirthDate = { bd, onResult ->
+            viewModel.updateClientBirthDate(student.id, bd, onResult)
+        },
+        onSwitchToPt = if (state.isSuperAdmin) {
+            { viewModel.enterPtMode() }
+        } else null
+    )
 }
 
 @Composable

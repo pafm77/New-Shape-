@@ -16,15 +16,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.SeedCatalog
 import com.example.data.model.*
 import com.example.ui.components.BrandCard
@@ -48,9 +52,38 @@ fun parseBirthDate(raw: String?): ParsedBirthDate? {
     val year = match.groupValues[1].toIntOrNull() ?: return null
     val month = match.groupValues[2].toIntOrNull() ?: return null
     val day = match.groupValues[3].toIntOrNull() ?: return null
-    val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+    val now = Calendar.getInstance()
+    val currentYear = now.get(Calendar.YEAR)
     if (year !in 1920..currentYear || month !in 1..12 || day !in 1..31) return null
-    return ParsedBirthDate(year, month, day)
+    val candidate = Calendar.getInstance().apply {
+        isLenient = false
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, month - 1)
+        set(Calendar.DAY_OF_MONTH, day)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    return try {
+        if (
+            candidate.get(Calendar.YEAR) != year ||
+            candidate.get(Calendar.MONTH) != month - 1 ||
+            candidate.get(Calendar.DAY_OF_MONTH) != day
+        ) {
+            return null
+        }
+        val todayEnd = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        if (candidate.after(todayEnd)) return null
+        ParsedBirthDate(year, month, day)
+    } catch (_: Exception) {
+        null
+    }
 }
 
 fun formatBirthDatePt(raw: String?): String {
@@ -216,12 +249,12 @@ fun StudioAnnouncementsBanner(
     }
 }
 
-// --- 2. Student Portal: Birth Date Prompt Banner (shown on Home until filled, disappears once saved) ---
+// --- 2. Student Portal: Mandatory Birth Date Pop-up Dialog (blocks portal until filled, disappears once saved) ---
 @Composable
-fun BirthDateReminderBanner(
+fun BirthDateMandatoryDialog(
     client: ClientRecord,
-    reminderUntilMillis: Long = 0L,
-    onSaveBirthDate: (String) -> Unit
+    onSaveBirthDate: (String, (Result<Unit>) -> Unit) -> Unit,
+    onSwitchToPt: (() -> Unit)? = null
 ) {
     val hasBirthDate = parseBirthDate(client.birthDate) != null
     var savedLocally by remember(client.id) { mutableStateOf(false) }
@@ -231,111 +264,225 @@ fun BirthDateReminderBanner(
     var monthText by remember(client.id) { mutableStateOf("") }
     var yearText by remember(client.id) { mutableStateOf("") }
     var errorText by remember(client.id) { mutableStateOf<String?>(null) }
+    var saving by remember(client.id) { mutableStateOf(false) }
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = NewShapeGoldMuted.copy(alpha = 0.35f),
-        border = BorderStroke(1.25.dp, NewShapeGold.copy(alpha = 0.65f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("birthdate_home_banner")
+    val firstName = client.name.trim().split(" ").firstOrNull().orEmpty().ifBlank { client.name }
+
+    Dialog(
+        onDismissRequest = { /* Mandatory pop-up cannot be dismissed without saving */ },
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false
+        )
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusPill(
-                text = "Completa o teu perfil",
-                textColor = NewShapeGoldBright,
-                containerColor = NewShapeGoldMuted
-            )
-            Text(
-                text = "Preenche a tua data de nascimento 🎂",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = TextPrimaryDark
-            )
-            Text(
-                text = "Assim que guardares a tua data de nascimento, este aviso desaparece automaticamente.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondaryDark
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = dayText,
-                    onValueChange = {
-                        dayText = it.filter(Char::isDigit).take(2)
-                        errorText = null
-                    },
-                    label = { Text("Dia") },
-                    placeholder = { Text("DD") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f).testTag("birthdate_day_input")
-                )
-                OutlinedTextField(
-                    value = monthText,
-                    onValueChange = {
-                        monthText = it.filter(Char::isDigit).take(2)
-                        errorText = null
-                    },
-                    label = { Text("Mês") },
-                    placeholder = { Text("MM") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f).testTag("birthdate_month_input")
-                )
-                OutlinedTextField(
-                    value = yearText,
-                    onValueChange = {
-                        yearText = it.filter(Char::isDigit).take(4)
-                        errorText = null
-                    },
-                    label = { Text("Ano") },
-                    placeholder = { Text("AAAA") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1.4f).testTag("birthdate_year_input")
-                )
-            }
-
-            if (errorText != null) {
-                Text(
-                    text = errorText!!,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = DangerRed
-                )
-            }
-
-            Button(
-                onClick = {
-                    val d = dayText.toIntOrNull()
-                    val m = monthText.toIntOrNull()
-                    val y = yearText.toIntOrNull()
-                    val formatted = if (d != null && m != null && y != null) {
-                        String.format("%04d-%02d-%02d", y, m, d)
-                    } else ""
-                    if (parseBirthDate(formatted) == null) {
-                        errorText = "Insere uma data válida (ex.: 14 / 05 / 1995)."
-                    } else {
-                        savedLocally = true
-                        onSaveBirthDate(formatted)
-                    }
-                },
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = CharcoalSurface,
+                border = BorderStroke(1.5.dp, NewShapeGold.copy(alpha = 0.65f)),
+                tonalElevation = 8.dp,
+                shadowElevation = 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("save_birthdate_banner_button"),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = NewShapeGold,
-                    contentColor = TextOnGold
-                ),
-                shape = RoundedCornerShape(12.dp)
+                    .widthIn(max = 440.dp)
+                    .testTag("birthdate_mandatory_dialog")
             ) {
-                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Guardar data de nascimento", fontWeight = FontWeight.Bold)
+                Column(
+                    modifier = Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    NewShapeGoldMuted.copy(alpha = 0.35f),
+                                    CharcoalSurface,
+                                    ObsidianBg
+                                )
+                            )
+                        )
+                        .padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = NewShapeGoldMuted,
+                        border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.55f)),
+                        modifier = Modifier.size(56.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Default.Cake,
+                                contentDescription = "Data de nascimento",
+                                tint = NewShapeGoldBright,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+
+                    StatusPill(
+                        text = "Preenchimento obrigatório",
+                        textColor = NewShapeGoldBright,
+                        containerColor = NewShapeGoldMuted
+                    )
+
+                    Text(
+                        text = "Olá, $firstName! 🎂",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = TextPrimaryDark,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Text(
+                        text = "Antes de continuares, indica a tua data de nascimento para completarmos o teu perfil no New Shape.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondaryDark,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = dayText,
+                            onValueChange = {
+                                dayText = it.filter(Char::isDigit).take(2)
+                                errorText = null
+                            },
+                            label = { Text("Dia") },
+                            placeholder = { Text("DD") },
+                            singleLine = true,
+                            enabled = !saving,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("birthdate_day_input")
+                        )
+                        OutlinedTextField(
+                            value = monthText,
+                            onValueChange = {
+                                monthText = it.filter(Char::isDigit).take(2)
+                                errorText = null
+                            },
+                            label = { Text("Mês") },
+                            placeholder = { Text("MM") },
+                            singleLine = true,
+                            enabled = !saving,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("birthdate_month_input")
+                        )
+                        OutlinedTextField(
+                            value = yearText,
+                            onValueChange = {
+                                yearText = it.filter(Char::isDigit).take(4)
+                                errorText = null
+                            },
+                            label = { Text("Ano") },
+                            placeholder = { Text("AAAA") },
+                            singleLine = true,
+                            enabled = !saving,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .testTag("birthdate_year_input")
+                        )
+                    }
+
+                    if (errorText != null) {
+                        Text(
+                            text = errorText!!,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DangerRed,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("birthdate_mandatory_error")
+                        )
+                    }
+
+                    Button(
+                        enabled = !saving,
+                        onClick = {
+                            val d = dayText.toIntOrNull()
+                            val m = monthText.toIntOrNull()
+                            val y = yearText.toIntOrNull()
+                            val formatted = if (d != null && m != null && y != null) {
+                                String.format("%04d-%02d-%02d", y, m, d)
+                            } else ""
+                            if (parseBirthDate(formatted) == null) {
+                                errorText = "Insere uma data válida (ex.: 14 / 05 / 1995)."
+                            } else {
+                                errorText = null
+                                saving = true
+                                onSaveBirthDate(formatted) { result ->
+                                    saving = false
+                                    if (result.isSuccess) {
+                                        savedLocally = true
+                                    } else {
+                                        errorText = result.exceptionOrNull()?.localizedMessage
+                                            ?: "Não foi possível guardar. Tenta novamente."
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("save_birthdate_mandatory_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NewShapeGold,
+                            contentColor = TextOnGold
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        if (saving) {
+                            CircularProgressIndicator(
+                                color = TextOnGold,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("A guardar...", fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Guardar e continuar", fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+
+                    Text(
+                        text = "Este pedido aparece apenas uma vez e desaparece assim que guardares.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondaryDark,
+                        textAlign = TextAlign.Center
+                    )
+
+                    if (onSwitchToPt != null) {
+                        TextButton(
+                            onClick = onSwitchToPt,
+                            enabled = !saving,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("birthdate_mandatory_back_pt_btn")
+                        ) {
+                            Text(
+                                text = "Voltar ao modo PT",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondaryDark
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1234,7 +1381,7 @@ fun UpcomingBirthdaysCard(
         if (missingCount > 0) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "$missingCount aluno${if (missingCount == 1) "" else "s"} sem data de nascimento · pedido ativo no ecrã inicial até preencherem",
+                "$missingCount aluno${if (missingCount == 1) "" else "s"} sem data de nascimento · pop-up obrigatório ao entrar até preencherem",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondaryDark
             )

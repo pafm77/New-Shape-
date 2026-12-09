@@ -342,14 +342,6 @@ internal fun StudentAgendaSection(
             )
         }
 
-        item(key = "birthdate_reminder_banner") {
-            BirthDateReminderBanner(
-                client = student,
-                reminderUntilMillis = state.settings.birthDateReminderUntilMillis,
-                onSaveBirthDate = { bd -> viewModel.updateClientBirthDate(student.id, bd) }
-            )
-        }
-
         item(key = "weekly_goal_streak_card") {
             if (student.isOtherNonPayingClient()) {
                 WeeklyGoalStreakCard(

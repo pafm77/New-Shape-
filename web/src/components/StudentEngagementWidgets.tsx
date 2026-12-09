@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Award,
@@ -55,7 +55,20 @@ export function parseBirthDate(raw?: string | null): ParsedBirthDate | null {
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
-  if (year < 1920 || year > new Date().getFullYear() || month < 1 || month > 12 || day < 1 || day > 31) {
+  const now = new Date();
+  if (year < 1920 || year > now.getFullYear() || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const candidate = new Date(year, month - 1, day);
+  if (
+    candidate.getFullYear() !== year ||
+    candidate.getMonth() !== month - 1 ||
+    candidate.getDate() !== day
+  ) {
+    return null;
+  }
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (candidate.getTime() > todayMidnight.getTime()) {
     return null;
   }
   return { year, month, day };
@@ -210,21 +223,40 @@ export const StudioAnnouncementsBanner: React.FC<{
   );
 };
 
-// --- 2. Student Portal: Birth Date Prompt Banner (shown on Home until filled, disappears once saved) ---
-export const BirthDateReminderBanner: React.FC<{
+// --- 2. Student Portal: Mandatory Birth Date Pop-up (blocks portal until filled, disappears once saved) ---
+export const BirthDateMandatoryModal: React.FC<{
   client: ClientRecord;
-  reminderUntilMillis?: number;
   onSaveBirthDate: (birthDate: string) => Promise<void>;
-}> = ({ client, onSaveBirthDate }) => {
+  onSwitchToPt?: () => void;
+}> = ({ client, onSaveBirthDate, onSwitchToPt }) => {
   const [birthDate, setBirthDate] = useState('');
   const [saving, setSaving] = useState(false);
   const [savedForClientId, setSavedForClientId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    setBirthDate('');
+    setError('');
+  }, [client.id]);
+
   const hasBirthDate = Boolean(parseBirthDate(client.birthDate));
   const savedLocally = savedForClientId === client.id;
+  const visible = !hasBirthDate && !savedLocally;
 
-  if (hasBirthDate || savedLocally) return null;
+  useEffect(() => {
+    if (!visible || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [visible]);
+
+  if (!visible) return null;
+
+  const firstName = client.name.trim().split(/\s+/)[0] || client.name;
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
   const handleSave = async () => {
     if (!parseBirthDate(birthDate)) {
@@ -248,57 +280,84 @@ export const BirthDateReminderBanner: React.FC<{
   };
 
   return (
-    <BrandCard
-      highlight
-      className="border-[#EAB308]/60 bg-gradient-to-br from-[#2A2311]/70 via-[#1B1B1E] to-[#1B1B1E]"
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mandatory_birthdate_title"
+      data-testid="birthdate_mandatory_modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
     >
-      <div
-        data-testid="birthdate_home_banner"
-        className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusPill tone="gold">
-              <Cake className="h-3.5 w-3.5" />
-              Completa o teu perfil
-            </StatusPill>
+      <div className="w-full max-w-md rounded-2xl border border-[#EAB308]/60 bg-gradient-to-b from-[#242015] via-[#1B1B1E] to-[#161619] p-6 shadow-2xl shadow-black/70">
+        <div className="flex flex-col items-center text-center">
+          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#EAB308]/50 bg-[#EAB308]/15 text-[#FACC15]">
+            <Cake className="h-7 w-7" />
           </div>
-          <p className="text-sm font-bold text-[#F4F4F5]">
-            Preenche a tua data de nascimento 🎂
-          </p>
-          <p className="text-xs text-[#D4D4D8]">
-            Assim que guardares a tua data de nascimento, este aviso desaparece automaticamente.
+          <StatusPill tone="gold">Preenchimento obrigatório</StatusPill>
+          <h2
+            id="mandatory_birthdate_title"
+            className="mt-3 text-xl font-extrabold tracking-tight text-[#F4F4F5]"
+          >
+            Olá, {firstName}! 🎂
+          </h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-[#D4D4D8]">
+            Antes de continuares, indica a tua <strong className="text-[#F4F4F5]">data de nascimento</strong> para completarmos o teu perfil no New Shape.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-          <Input
-            type="date"
-            value={birthDate}
-            onChange={(e) => {
-              setBirthDate(e.target.value);
-              setError('');
-            }}
-            max={new Date().toISOString().slice(0, 10)}
-            min="1925-01-01"
-            className="sm:w-44"
-            aria-label="Data de nascimento"
-            data-testid="birthdate_home_input"
-          />
+        <div className="mt-5 space-y-3">
+          <div>
+            <FieldLabel>Data de nascimento</FieldLabel>
+            <Input
+              type="date"
+              value={birthDate}
+              onChange={(e) => {
+                setBirthDate(e.target.value);
+                setError('');
+              }}
+              max={todayIso}
+              min="1925-01-01"
+              className="w-full min-h-[48px] text-base"
+              aria-label="Data de nascimento"
+              data-testid="birthdate_mandatory_input"
+            />
+          </div>
+
+          {error && (
+            <p className="text-xs font-semibold text-[#EF4444]" data-testid="birthdate_mandatory_error">
+              {error}
+            </p>
+          )}
+
           <GoldButton
             type="button"
             disabled={saving || !birthDate}
             onClick={handleSave}
-            className="whitespace-nowrap"
-            data-testid="birthdate_home_save_btn"
+            className="w-full min-h-[48px] justify-center text-sm"
+            data-testid="birthdate_mandatory_save_btn"
           >
             <CheckCircle2 className="h-4 w-4" />
-            {saving ? 'A guardar...' : 'Guardar'}
+            {saving ? 'A guardar...' : 'Guardar e continuar'}
           </GoldButton>
+
+          <p className="text-center text-[11px] text-[#A1A1AA]">
+            Este pedido aparece apenas uma vez e desaparece assim que guardares.
+          </p>
+
+          {onSwitchToPt && (
+            <div className="pt-1 text-center">
+              <button
+                type="button"
+                onClick={onSwitchToPt}
+                className="text-xs font-semibold text-[#A1A1AA] underline-offset-4 transition hover:text-[#FACC15] hover:underline"
+                data-testid="birthdate_mandatory_back_pt_btn"
+              >
+                Voltar ao modo PT
+              </button>
+            </div>
+          )}
         </div>
       </div>
-      {error && <p className="mt-2 text-xs font-semibold text-[#EF4444]">{error}</p>}
-    </BrandCard>
+    </div>
   );
 };
 
@@ -1069,7 +1128,7 @@ export const UpcomingBirthdaysCard: React.FC<{
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#323238] bg-[#161619] px-3 py-2 text-xs text-[#A1A1AA]">
           <span className="flex items-center gap-1.5">
             <CalendarDays className="h-3.5 w-3.5 text-[#EAB308]" />
-            {missingBirthDateCount} aluno{missingBirthDateCount === 1 ? '' : 's'} ainda sem data de nascimento · pedido ativo no ecrã inicial até preencherem
+            {missingBirthDateCount} aluno{missingBirthDateCount === 1 ? '' : 's'} ainda sem data de nascimento · pop-up obrigatório ao entrar até preencherem
           </span>
         </div>
       )}

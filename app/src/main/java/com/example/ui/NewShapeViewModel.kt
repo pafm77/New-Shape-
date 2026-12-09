@@ -1462,11 +1462,17 @@ class NewShapeViewModel(
         }
     }
 
-    fun updateClientBirthDate(clientId: String, birthDate: String) {
+    fun updateClientBirthDate(
+        clientId: String,
+        birthDate: String,
+        onResult: ((Result<Unit>) -> Unit)? = null
+    ) {
         viewModelScope.launch {
-            repository.updateClientBirthDate(clientId, birthDate)
-                .onSuccess { _statusBanner.value = "Data de nascimento guardada!" }
+            val result = repository.updateClientBirthDate(clientId, birthDate)
+            result
+                .onSuccess { _statusBanner.value = "Data de nascimento guardada! Obrigado 🎂" }
                 .onFailure { _statusBanner.value = it.localizedMessage }
+            onResult?.invoke(result)
         }
     }
 

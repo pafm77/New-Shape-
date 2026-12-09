@@ -114,7 +114,7 @@ const ExerciseProgressModal = lazy(() =>
   import('./ExerciseProgressModal').then((m) => ({ default: m.ExerciseProgressModal }))
 );
 import {
-  BirthDateReminderBanner,
+  BirthDateMandatoryModal,
   PostWorkoutFeedbackModal,
   StudentAchievementsCard,
   StudentMonthlyFeeCard,
@@ -802,13 +802,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           />
           {tab === 'agenda' && (
             <div className="space-y-4">
-              <BirthDateReminderBanner
-                client={client}
-                onSaveBirthDate={async (birthDate) => {
-                  await repo.updateClientBirthDate(uid, client.id, birthDate);
-                  onBanner('Data de nascimento guardada! Obrigado 🎂');
-                }}
-              />
               {isOtherNonPayingClient(client) ? (
                 <WeeklyGoalStreakCard
                   client={client}
@@ -1914,6 +1907,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           </div>
         </Modal>
       )}
+
+      {/* Mandatory Birth Date Pop-up for students without birthDate */}
+      <BirthDateMandatoryModal
+        client={client}
+        onSwitchToPt={onSwitchToPt}
+        onSaveBirthDate={async (birthDate) => {
+          await repo.updateClientBirthDate(uid, client.id, birthDate);
+          onBanner('Data de nascimento guardada! Obrigado 🎂');
+        }}
+      />
 
       {/* Active Workout Final Summary Modal */}
       <ActiveWorkoutSummaryModal
