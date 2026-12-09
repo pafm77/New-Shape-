@@ -1366,6 +1366,13 @@ private fun StudentWorkoutScreen(
                                     color = NewShapeGoldBright
                                 )
                             }
+                            if (plan.activeUntilDate.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) {
+                                Text(
+                                    "Ativo até ${formatIsoDatePt(plan.activeUntilDate)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondaryDark
+                                )
+                            }
                         }
                         IconButton(
                             onClick = togglePlanExpanded,

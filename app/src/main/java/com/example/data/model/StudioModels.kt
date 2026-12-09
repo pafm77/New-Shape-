@@ -220,6 +220,8 @@ data class WorkoutPlanRecord(
     val title: String = "",
     val splitLabel: String = "",
     val availableFromDate: String = "",
+    val activeUntilDate: String = "",
+    val sourcePlanId: String = "",
     val createdAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -227,6 +229,38 @@ data class WorkoutPlanRecord(
 
 fun currentLocalIsoDate(): String {
     val cal = java.util.Calendar.getInstance()
+    return String.format(
+        java.util.Locale.US,
+        "%04d-%02d-%02d",
+        cal.get(java.util.Calendar.YEAR),
+        cal.get(java.util.Calendar.MONTH) + 1,
+        cal.get(java.util.Calendar.DAY_OF_MONTH)
+    )
+}
+
+fun addDaysToIsoDate(baseIso: String, days: Int): String {
+    val m = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$").matchEntire(baseIso.trim())
+    val cal = java.util.Calendar.getInstance()
+    if (m != null) {
+        cal.set(m.groupValues[1].toInt(), m.groupValues[2].toInt() - 1, m.groupValues[3].toInt(), 12, 0, 0)
+    }
+    cal.add(java.util.Calendar.DAY_OF_YEAR, days)
+    return String.format(
+        java.util.Locale.US,
+        "%04d-%02d-%02d",
+        cal.get(java.util.Calendar.YEAR),
+        cal.get(java.util.Calendar.MONTH) + 1,
+        cal.get(java.util.Calendar.DAY_OF_MONTH)
+    )
+}
+
+fun addMonthsToIsoDate(baseIso: String, months: Int): String {
+    val m = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$").matchEntire(baseIso.trim())
+    val cal = java.util.Calendar.getInstance()
+    if (m != null) {
+        cal.set(m.groupValues[1].toInt(), m.groupValues[2].toInt() - 1, m.groupValues[3].toInt(), 12, 0, 0)
+    }
+    cal.add(java.util.Calendar.MONTH, months)
     return String.format(
         java.util.Locale.US,
         "%04d-%02d-%02d",
@@ -249,8 +283,33 @@ fun WorkoutPlanRecord.isScheduledForFuture(todayIso: String = currentLocalIsoDat
     return d.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) && d > todayIso
 }
 
+fun WorkoutPlanRecord.isExpiredForStudent(todayIso: String = currentLocalIsoDate()): Boolean {
+    val d = activeUntilDate.trim()
+    return d.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$")) && d < todayIso
+}
+
 fun WorkoutPlanRecord.isAvailableToStudent(todayIso: String = currentLocalIsoDate()): Boolean =
-    !isUnassignedDraft() && !isScheduledForFuture(todayIso)
+    !isUnassignedDraft() && !isScheduledForFuture(todayIso) && !isExpiredForStudent(todayIso)
+
+fun findRelatedWorkoutPlans(
+    targetPlan: WorkoutPlanRecord,
+    allPlans: List<WorkoutPlanRecord>
+): List<WorkoutPlanRecord> {
+    val rootId = targetPlan.sourcePlanId.trim().ifBlank { targetPlan.id }
+    val targetTitle = targetPlan.title.trim().lowercase(java.util.Locale.ROOT)
+    val targetSplit = targetPlan.splitLabel.trim().lowercase(java.util.Locale.ROOT)
+
+    return allPlans.filter { p ->
+        if (p.id == targetPlan.id) return@filter true
+        val pSource = p.sourcePlanId.trim()
+        if (rootId.isNotBlank() && (p.id == rootId || pSource == rootId || pSource == targetPlan.id)) {
+            return@filter true
+        }
+        val pTitle = p.title.trim().lowercase(java.util.Locale.ROOT)
+        val pSplit = p.splitLabel.trim().lowercase(java.util.Locale.ROOT)
+        targetTitle.isNotBlank() && pTitle == targetTitle && pSplit == targetSplit
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

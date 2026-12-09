@@ -699,6 +699,8 @@ export async function fetchTrainingBundle(
         title: String(d.title ?? ''),
         splitLabel: String(d.splitLabel ?? ''),
         availableFromDate: typeof d.availableFromDate === 'string' ? d.availableFromDate : '',
+        activeUntilDate: typeof d.activeUntilDate === 'string' ? d.activeUntilDate : '',
+        sourcePlanId: typeof d.sourcePlanId === 'string' ? d.sourcePlanId : '',
         createdAtMillis: Number(d.createdAtMillis ?? 0),
       };
     })
@@ -2909,7 +2911,7 @@ export async function deleteExercise(uid: string, id: string): Promise<void> {
   notifyBundleDirty('training');
 }
 
-function normalizeAvailableFromDate(raw?: string): string {
+function normalizeIsoDateOrEmpty(raw?: string): string {
   const clean = (raw || '').trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : '';
 }
@@ -2919,14 +2921,16 @@ export async function createWorkoutPlan(
   clientId: string,
   title: string,
   splitLabel: string,
-  availableFromDate = ''
+  availableFromDate = '',
+  activeUntilDate = ''
 ): Promise<void> {
   await createWorkoutPlansForClients(
     uid,
     clientId ? [clientId] : [],
     title,
     splitLabel,
-    availableFromDate
+    availableFromDate,
+    activeUntilDate
   );
 }
 
@@ -2935,7 +2939,8 @@ export async function createWorkoutPlansForClients(
   clientIds: string[],
   title: string,
   splitLabel: string,
-  availableFromDate = ''
+  availableFromDate = '',
+  activeUntilDate = ''
 ): Promise<number> {
   const uniqueIds = Array.from(new Set(clientIds.filter(Boolean)));
   const cleanTitle = title.trim().slice(0, 120);
@@ -2949,6 +2954,8 @@ export async function createWorkoutPlansForClients(
       title: cleanTitle,
       splitLabel: cleanSplit,
       availableFromDate: '',
+      activeUntilDate: '',
+      sourcePlanId: '',
       createdAtMillis: now,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -2956,7 +2963,9 @@ export async function createWorkoutPlansForClients(
     notifyBundleDirty('training');
     return 0;
   }
-  const cleanDate = normalizeAvailableFromDate(availableFromDate);
+  const cleanFromDate = normalizeIsoDateOrEmpty(availableFromDate);
+  const cleanUntilDate = normalizeIsoDateOrEmpty(activeUntilDate);
+  const sharedSourceId = uniqueIds.length > 1 ? `grp_${now}` : '';
   const writes: Array<[DocumentReference, Record<string, unknown>]> = uniqueIds.map((cid) => [
     doc(subcol(uid, 'workout_plans')),
     {
@@ -2964,7 +2973,9 @@ export async function createWorkoutPlansForClients(
       clientId: cid,
       title: cleanTitle,
       splitLabel: cleanSplit,
-      availableFromDate: cleanDate,
+      availableFromDate: cleanFromDate,
+      activeUntilDate: cleanUntilDate,
+      sourcePlanId: sharedSourceId,
       createdAtMillis: now,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -2980,13 +2991,16 @@ export async function assignWorkoutPlanToClients(
   sourcePlan: WorkoutPlanRecord,
   sourceItems: WorkoutPlanItemRecord[],
   targetClientIds: string[],
-  availableFromDate = ''
+  availableFromDate = '',
+  activeUntilDate = ''
 ): Promise<number> {
   const uniqueTargets = Array.from(
     new Set(targetClientIds.filter((cid) => cid && cid !== sourcePlan.clientId))
   );
   if (uniqueTargets.length === 0) return 0;
-  const cleanDate = normalizeAvailableFromDate(availableFromDate);
+  const cleanFromDate = normalizeIsoDateOrEmpty(availableFromDate);
+  const cleanUntilDate = normalizeIsoDateOrEmpty(activeUntilDate);
+  const lineageId = ((sourcePlan.sourcePlanId || '').trim() || sourcePlan.id).slice(0, 128);
   const now = Date.now();
   const sortedItems = sourceItems
     .filter((i) => i.planId === sourcePlan.id)
@@ -3002,7 +3016,9 @@ export async function assignWorkoutPlanToClients(
         clientId: cid,
         title: sourcePlan.title.trim().slice(0, 120),
         splitLabel: sourcePlan.splitLabel.trim().slice(0, 120),
-        availableFromDate: cleanDate,
+        availableFromDate: cleanFromDate,
+        activeUntilDate: cleanUntilDate,
+        sourcePlanId: lineageId,
         createdAtMillis: now,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -3042,7 +3058,8 @@ export async function assignWorkoutPlansToClient(
   sourcePlans: WorkoutPlanRecord[],
   allPlanItems: WorkoutPlanItemRecord[],
   targetClientId: string,
-  availableFromDate = ''
+  availableFromDate = '',
+  activeUntilDate = ''
 ): Promise<number> {
   const cleanTargetId = targetClientId.trim();
   if (!cleanTargetId) return 0;
@@ -3057,7 +3074,8 @@ export async function assignWorkoutPlansToClient(
   });
   if (uniquePlans.length === 0) return 0;
 
-  const cleanDate = normalizeAvailableFromDate(availableFromDate);
+  const cleanFromDate = normalizeIsoDateOrEmpty(availableFromDate);
+  const cleanUntilDate = normalizeIsoDateOrEmpty(activeUntilDate);
   const now = Date.now();
   const itemsByPlan = new Map<string, WorkoutPlanItemRecord[]>();
   allPlanItems.forEach((item) => {
@@ -3071,6 +3089,7 @@ export async function assignWorkoutPlansToClient(
 
   uniquePlans.forEach((sourcePlan, planIdx) => {
     const newPlanRef = doc(subcol(uid, 'workout_plans'));
+    const lineageId = ((sourcePlan.sourcePlanId || '').trim() || sourcePlan.id).slice(0, 128);
     writes.push([
       newPlanRef,
       {
@@ -3078,7 +3097,9 @@ export async function assignWorkoutPlansToClient(
         clientId: cleanTargetId,
         title: sourcePlan.title.trim().slice(0, 120),
         splitLabel: sourcePlan.splitLabel.trim().slice(0, 120),
-        availableFromDate: cleanDate,
+        availableFromDate: cleanFromDate,
+        activeUntilDate: cleanUntilDate,
+        sourcePlanId: lineageId,
         createdAtMillis: now + planIdx,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -3120,12 +3141,21 @@ export async function assignWorkoutPlansToClient(
 export async function updateWorkoutPlanSchedule(
   uid: string,
   planId: string,
-  availableFromDate: string
+  availableFromDate: string,
+  activeUntilDate?: string
 ): Promise<void> {
-  await updateDoc(doc(subcol(uid, 'workout_plans'), planId), {
-    availableFromDate: normalizeAvailableFromDate(availableFromDate),
-    updatedAt: serverTimestamp(),
-  });
+  const payload =
+    activeUntilDate !== undefined
+      ? {
+          availableFromDate: normalizeIsoDateOrEmpty(availableFromDate),
+          activeUntilDate: normalizeIsoDateOrEmpty(activeUntilDate),
+          updatedAt: serverTimestamp(),
+        }
+      : {
+          availableFromDate: normalizeIsoDateOrEmpty(availableFromDate),
+          updatedAt: serverTimestamp(),
+        };
+  await updateDoc(doc(subcol(uid, 'workout_plans'), planId), payload);
   notifyBundleDirty('training');
 }
 
@@ -3134,13 +3164,116 @@ export async function deleteWorkoutPlan(
   planId: string,
   items: WorkoutPlanItemRecord[]
 ): Promise<void> {
-  const batch = writeBatch(db);
+  const refsToDelete: DocumentReference[] = [];
   items
     .filter((i) => i.planId === planId)
-    .forEach((i) => batch.delete(doc(subcol(uid, 'workout_plan_items'), i.id)));
-  batch.delete(doc(subcol(uid, 'workout_plans'), planId));
-  await batch.commit();
+    .forEach((i) => refsToDelete.push(doc(subcol(uid, 'workout_plan_items'), i.id)));
+  refsToDelete.push(doc(subcol(uid, 'workout_plans'), planId));
+  for (let i = 0; i < refsToDelete.length; i += 400) {
+    const batch = writeBatch(db);
+    refsToDelete.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
   notifyBundleDirty('training');
+}
+
+export interface DeleteWorkoutPlanPlatformResult {
+  deletedPlansCount: number;
+  affectedClientCount: number;
+}
+
+/**
+ * Deletes a workout plan from the entire platform: removes the target plan
+ * AND every linked/matching copy across all students (plus all their exercises)
+ * so the deleted plan disappears for every student immediately.
+ */
+export async function deleteWorkoutPlanFromPlatform(
+  uid: string,
+  targetPlan: WorkoutPlanRecord,
+  knownPlans: WorkoutPlanRecord[],
+  knownItems: WorkoutPlanItemRecord[]
+): Promise<DeleteWorkoutPlanPlatformResult> {
+  // Fetch fresh plans from Firestore so no student copy is ever missed
+  const freshPlansSnap = await getDocs(subcol(uid, 'workout_plans'));
+  const allPlansMap = new Map<string, WorkoutPlanRecord>();
+  knownPlans.forEach((p) => allPlansMap.set(p.id, p));
+  freshPlansSnap.docs.forEach((docSnap) => {
+    const d = docSnap.data() as Record<string, unknown>;
+    allPlansMap.set(docSnap.id, {
+      id: docSnap.id,
+      userId: String(d.userId ?? uid),
+      clientId: String(d.clientId ?? ''),
+      title: String(d.title ?? ''),
+      splitLabel: String(d.splitLabel ?? ''),
+      availableFromDate: typeof d.availableFromDate === 'string' ? d.availableFromDate : '',
+      activeUntilDate: typeof d.activeUntilDate === 'string' ? d.activeUntilDate : '',
+      sourcePlanId: typeof d.sourcePlanId === 'string' ? d.sourcePlanId : '',
+      createdAtMillis: Number(d.createdAtMillis ?? 0),
+    });
+  });
+
+  const rootId = (targetPlan.sourcePlanId || '').trim() || targetPlan.id;
+  const targetTitle = targetPlan.title.trim().toLowerCase();
+  const targetSplit = (targetPlan.splitLabel || '').trim().toLowerCase();
+
+  const plansToDelete: WorkoutPlanRecord[] = [];
+  allPlansMap.forEach((p) => {
+    const pSource = (p.sourcePlanId || '').trim();
+    const matchesDirect = p.id === targetPlan.id;
+    const matchesLineage =
+      Boolean(rootId) && (p.id === rootId || pSource === rootId || pSource === targetPlan.id);
+    const matchesLegacy =
+      Boolean(targetTitle) &&
+      p.title.trim().toLowerCase() === targetTitle &&
+      (p.splitLabel || '').trim().toLowerCase() === targetSplit;
+
+    if (matchesDirect || matchesLineage || matchesLegacy) {
+      plansToDelete.push(p);
+    }
+  });
+
+  if (plansToDelete.length === 0) {
+    plansToDelete.push(targetPlan);
+  }
+
+  const planIds = Array.from(new Set(plansToDelete.map((p) => p.id)));
+  const itemIdsToDelete = new Set<string>();
+  knownItems.forEach((item) => {
+    if (planIds.includes(item.planId)) itemIdsToDelete.add(item.id);
+  });
+
+  // Also query Firestore for all items belonging to these planIds (in chunks of 30)
+  for (let i = 0; i < planIds.length; i += 30) {
+    const chunk = planIds.slice(i, i + 30);
+    const snap = await getDocs(
+      query(subcol(uid, 'workout_plan_items'), where('planId', 'in', chunk))
+    );
+    snap.docs.forEach((d) => itemIdsToDelete.add(d.id));
+  }
+
+  const refsToDelete: DocumentReference[] = [];
+  itemIdsToDelete.forEach((itemId) => {
+    refsToDelete.push(doc(subcol(uid, 'workout_plan_items'), itemId));
+  });
+  planIds.forEach((pid) => {
+    refsToDelete.push(doc(subcol(uid, 'workout_plans'), pid));
+  });
+
+  for (let i = 0; i < refsToDelete.length; i += 400) {
+    const batch = writeBatch(db);
+    refsToDelete.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+
+  notifyBundleDirty('training');
+
+  const affectedClientIds = new Set(
+    plansToDelete.map((p) => (p.clientId || '').trim()).filter(Boolean)
+  );
+  return {
+    deletedPlansCount: planIds.length,
+    affectedClientCount: affectedClientIds.size,
+  };
 }
 
 export async function addExerciseToPlan(

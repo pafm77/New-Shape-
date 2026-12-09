@@ -1632,3 +1632,62 @@ test("Google Sheets admin_integrations is strictly Super-Admin only and enforces
   );
 });
 
+test("WorkoutPlan supports activeUntilDate and sourcePlanId with strict date validation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
+  const created = new Date(Date.now() - 5000);
+  const updated = new Date(Date.now() - 1000);
+
+  // Valid create with activeUntilDate + sourcePlanId
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/workout_plans`).doc("wp_active_1").set({
+      userId: ALICE_UID,
+      clientId: "c1",
+      title: "Hipertrofia 4 Semanas",
+      splitLabel: "Treino A",
+      availableFromDate: "2026-12-10",
+      activeUntilDate: "2027-01-07",
+      sourcePlanId: "wp_template_root",
+      createdAtMillis: Date.now(),
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid update of activeUntilDate (extending or clearing limit)
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/workout_plans`).doc("wp_active_1").update({
+      availableFromDate: "",
+      activeUntilDate: "2027-02-01",
+      updatedAt: updated,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/workout_plans`).doc("wp_active_1").update({
+      activeUntilDate: "",
+      updatedAt: updated,
+    })
+  );
+
+  // Invalid activeUntilDate format MUST fail
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/workout_plans`).doc("wp_active_1").update({
+      activeUntilDate: "07/01/2027",
+      updatedAt: updated,
+    })
+  );
+
+  // Mutating immutable sourcePlanId on update MUST fail
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/workout_plans`).doc("wp_active_1").update({
+      sourcePlanId: "other_root",
+      updatedAt: updated,
+    })
+  );
+
+  // Owner can delete plan
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/workout_plans`).doc("wp_active_1").delete()
+  );
+});
+
+

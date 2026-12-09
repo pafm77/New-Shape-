@@ -164,6 +164,8 @@ service cloud.firestore {
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.splitLabel is string && data.splitLabel.size() <= 120 &&
              (!('availableFromDate' in data) || (data.availableFromDate is string && (data.availableFromDate == '' || data.availableFromDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))) &&
+             (!('activeUntilDate' in data) || (data.activeUntilDate is string && (data.activeUntilDate == '' || data.activeUntilDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))) &&
+             (!('sourcePlanId' in data) || (data.sourcePlanId is string && data.sourcePlanId.size() <= 128)) &&
              data.createdAtMillis is int;
     }
 
@@ -539,7 +541,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(planId) &&
                          incoming().userId == request.auth.uid &&
                          incoming().keys().hasAll(['userId', 'clientId', 'title', 'splitLabel', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'clientId', 'title', 'splitLabel', 'availableFromDate', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'clientId', 'title', 'splitLabel', 'availableFromDate', 'activeUntilDate', 'sourcePlanId', 'createdAtMillis', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) &&
                          isValidWorkoutPlan(incoming());
         allow update: if isOwner(userId) && isValidId(planId) &&
@@ -547,7 +549,7 @@ service cloud.firestore {
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'splitLabel', 'availableFromDate', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'splitLabel', 'availableFromDate', 'activeUntilDate', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(planId);
       }
 

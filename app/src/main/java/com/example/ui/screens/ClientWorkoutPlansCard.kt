@@ -21,8 +21,11 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.ClientRecord
 import com.example.data.model.WorkoutPlanItemRecord
 import com.example.data.model.WorkoutPlanRecord
+import com.example.data.model.addDaysToIsoDate
 import com.example.data.model.currentLocalIsoDate
+import com.example.data.model.findRelatedWorkoutPlans
 import com.example.data.model.formatIsoDatePt
+import com.example.data.model.isExpiredForStudent
 import com.example.ui.NewShapeViewModel
 import com.example.ui.components.BrandCard
 import com.example.ui.components.DarkSecondaryButton
@@ -50,6 +53,7 @@ fun ClientWorkoutPlansCard(
     }
 
     var showAssignDialog by remember { mutableStateOf(false) }
+    var editDurationPlan by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
     var deleteConfirmPlan by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
 
     val todayIso = remember { currentLocalIsoDate() }
@@ -111,7 +115,10 @@ fun ClientWorkoutPlansCard(
                 clientPlans.forEach { plan ->
                     val exCount = itemCountByPlanId[plan.id] ?: 0
                     val sched = plan.availableFromDate.trim()
+                    val activeUntil = plan.activeUntilDate.trim()
                     val isFuture = sched.isNotBlank() && sched > todayIso
+                    val isExpired = plan.isExpiredForStudent(todayIso)
+                    val hasEndDate = activeUntil.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))
                     Surface(
                         color = ElevatedCharcoal,
                         shape = RoundedCornerShape(12.dp),
@@ -146,25 +153,53 @@ fun ClientWorkoutPlansCard(
                                         )
                                     }
                                 }
+                                val statusMeta = buildList {
+                                    add("$exCount exercício${if (exCount == 1) "" else "s"}")
+                                    when {
+                                        isExpired -> add("Expirado (${formatIsoDatePt(activeUntil)})")
+                                        isFuture && hasEndDate -> add("${formatIsoDatePt(sched)} até ${formatIsoDatePt(activeUntil)}")
+                                        isFuture -> add("disponível ${formatIsoDatePt(sched)}")
+                                        hasEndDate -> add("ativo até ${formatIsoDatePt(activeUntil)}")
+                                    }
+                                }.joinToString(" · ")
                                 Text(
-                                    text = "$exCount exercício${if (exCount == 1) "" else "s"}" +
-                                        if (isFuture) " · disponível ${formatIsoDatePt(sched)}" else "",
+                                    text = statusMeta,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (isFuture) InfoBlue else TextSecondaryDark
+                                    color = when {
+                                        isExpired -> DangerRed
+                                        isFuture -> InfoBlue
+                                        hasEndDate -> ConfirmedGreen
+                                        else -> TextSecondaryDark
+                                    }
                                 )
                             }
-                            IconButton(
-                                onClick = { deleteConfirmPlan = plan },
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .testTag("profile_delete_plan_${plan.id}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Remover plano ${plan.title}",
-                                    tint = DangerRed,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { editDurationPlan = plan },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("profile_schedule_plan_${plan.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Schedule,
+                                        contentDescription = "Definir tempo ativo de ${plan.title}",
+                                        tint = NewShapeGoldBright,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { deleteConfirmPlan = plan },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("profile_delete_plan_${plan.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Remover plano ${plan.title}",
+                                        tint = DangerRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -201,8 +236,28 @@ fun ClientWorkoutPlansCard(
         }
     }
 
+    if (editDurationPlan != null) {
+        val target = editDurationPlan!!
+        SchedulePlanAccessDialog(
+            plan = target,
+            todayIso = todayIso,
+            onDismiss = { editDurationPlan = null },
+            onSave = { availableFromDate, activeUntilDate ->
+                viewModel.updateWorkoutPlanSchedule(target.id, availableFromDate, activeUntilDate)
+                editDurationPlan = null
+            }
+        )
+    }
+
     if (deleteConfirmPlan != null) {
         val target = deleteConfirmPlan!!
+        val relatedPlans = remember(target, workoutPlans) {
+            findRelatedWorkoutPlans(target, workoutPlans)
+        }
+        val affectedCount = remember(relatedPlans) {
+            relatedPlans.map { it.clientId.trim() }.filter { it.isNotEmpty() }.toSet().size
+        }
+        val hasOtherCopies = relatedPlans.size > 1
         AlertDialog(
             onDismissRequest = { deleteConfirmPlan = null },
             containerColor = CharcoalSurface,
@@ -215,23 +270,42 @@ fun ClientWorkoutPlansCard(
             },
             text = {
                 Text(
-                    "O plano \"${target.title}\" será removido de ${client.name}.",
+                    if (hasOtherCopies) {
+                        "Este plano também existe noutros alunos ($affectedCount no total). Podes remover apenas de ${client.name} ou apagar da plataforma para desaparecer para todos os alunos."
+                    } else {
+                        "O plano \"${target.title}\" será removido de ${client.name}."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondaryDark
                 )
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteWorkoutPlan(target.id)
-                        deleteConfirmPlan = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DangerRed,
-                        contentColor = TextPrimaryDark
-                    )
-                ) {
-                    Text("Remover", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (hasOtherCopies) {
+                        TextButton(
+                            onClick = {
+                                viewModel.deleteWorkoutPlan(target.id)
+                                deleteConfirmPlan = null
+                            }
+                        ) {
+                            Text("Só deste aluno", color = NewShapeGoldBright, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            viewModel.deleteWorkoutPlanFromPlatform(target)
+                            deleteConfirmPlan = null
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DangerRed,
+                            contentColor = TextPrimaryDark
+                        )
+                    ) {
+                        Text(
+                            if (hasOtherCopies) "Apagar de todos ($affectedCount)" else "Remover",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             },
             dismissButton = {
@@ -250,11 +324,12 @@ fun ClientWorkoutPlansCard(
             assignablePlans = assignablePlans,
             itemCountByPlanId = itemCountByPlanId,
             onDismiss = { showAssignDialog = false },
-            onConfirm = { selectedPlans, availableFromDate ->
+            onConfirm = { selectedPlans, availableFromDate, activeUntilDate ->
                 viewModel.assignWorkoutPlansToClient(
                     sourcePlans = selectedPlans,
                     targetClientId = client.id,
-                    availableFromDate = availableFromDate
+                    availableFromDate = availableFromDate,
+                    activeUntilDate = activeUntilDate
                 )
                 showAssignDialog = false
             }
@@ -270,12 +345,15 @@ private fun AssignExistingPlansDialog(
     assignablePlans: List<WorkoutPlanRecord>,
     itemCountByPlanId: Map<String, Int>,
     onDismiss: () -> Unit,
-    onConfirm: (List<WorkoutPlanRecord>, String) -> Unit
+    onConfirm: (List<WorkoutPlanRecord>, String, String) -> Unit
 ) {
     var search by remember { mutableStateOf("") }
     var sourceFilter by remember { mutableStateOf("ALL") } // ALL, TEMPLATES, CLIENTS
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
-    var availableFromDate by remember { mutableStateOf("") }
+    var isScheduled by remember { mutableStateOf(false) }
+    var availableFromDate by remember { mutableStateOf(addDaysToIsoDate(currentLocalIsoDate(), 1)) }
+    var hasActiveLimit by remember { mutableStateOf(false) }
+    var activeUntilDate by remember { mutableStateOf(addDaysToIsoDate(currentLocalIsoDate(), 28)) }
 
     val clientNameMap = remember(allClients) { allClients.associate { it.id to it.name } }
     val existingTitles = remember(clientPlans) {
@@ -483,14 +561,15 @@ private fun AssignExistingPlansDialog(
                     }
                 }
 
-                OutlinedTextField(
-                    value = availableFromDate,
-                    onValueChange = { availableFromDate = it.take(10) },
-                    label = { Text("Disponível a partir de (opcional)") },
-                    placeholder = { Text("AAAA-MM-DD (vazio = imediato)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = darkFieldColors()
+                PlanAccessScheduleSelector(
+                    isScheduled = isScheduled,
+                    onIsScheduledChange = { isScheduled = it },
+                    selectedIsoDate = availableFromDate,
+                    onSelectedIsoDateChange = { availableFromDate = it },
+                    hasActiveLimit = hasActiveLimit,
+                    onHasActiveLimitChange = { hasActiveLimit = it },
+                    activeUntilIsoDate = activeUntilDate,
+                    onActiveUntilIsoDateChange = { activeUntilDate = it }
                 )
             }
         },
@@ -503,7 +582,13 @@ private fun AssignExistingPlansDialog(
                     "Atribuir ${selectedPlans.size} plano${if (selectedPlans.size > 1) "s" else ""}"
                 },
                 enabled = selectedPlans.isNotEmpty(),
-                onClick = { onConfirm(selectedPlans, availableFromDate.trim()) },
+                onClick = {
+                    onConfirm(
+                        selectedPlans,
+                        if (isScheduled) availableFromDate.trim() else "",
+                        if (hasActiveLimit) activeUntilDate.trim() else ""
+                    )
+                },
                 testTag = "confirm_assign_plans_btn"
             )
         },

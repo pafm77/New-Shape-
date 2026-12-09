@@ -152,6 +152,8 @@
         "title": { "type": "string" },
         "splitLabel": { "type": "string" },
         "availableFromDate": { "type": "string" },
+        "activeUntilDate": { "type": "string" },
+        "sourcePlanId": { "type": "string" },
         "createdAtMillis": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

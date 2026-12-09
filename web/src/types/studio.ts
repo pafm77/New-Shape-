@@ -225,7 +225,89 @@ export interface WorkoutPlanRecord {
   title: string;
   splitLabel: string;
   availableFromDate?: string;
+  activeUntilDate?: string;
+  sourcePlanId?: string;
   createdAtMillis: number;
+}
+
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+export function getTodayLocalIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatIsoDatePt(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((iso || '').trim());
+  if (!m) return iso;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+export function addDaysToIsoDate(baseIso: string, days: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((baseIso || '').trim());
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function addMonthsToIsoDate(baseIso: string, months: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((baseIso || '').trim());
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date();
+  d.setMonth(d.getMonth() + months);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function isWorkoutPlanScheduledForFuture(
+  plan: Pick<WorkoutPlanRecord, 'availableFromDate'>,
+  todayIso: string = getTodayLocalIsoDate()
+): boolean {
+  const d = (plan.availableFromDate || '').trim();
+  return ISO_DATE_REGEX.test(d) && d > todayIso;
+}
+
+export function isWorkoutPlanExpired(
+  plan: Pick<WorkoutPlanRecord, 'activeUntilDate'>,
+  todayIso: string = getTodayLocalIsoDate()
+): boolean {
+  const d = (plan.activeUntilDate || '').trim();
+  return ISO_DATE_REGEX.test(d) && d < todayIso;
+}
+
+export function isWorkoutPlanAvailableToStudent(
+  plan: Pick<WorkoutPlanRecord, 'clientId' | 'availableFromDate' | 'activeUntilDate'>,
+  todayIso: string = getTodayLocalIsoDate()
+): boolean {
+  if (!plan.clientId || !plan.clientId.trim()) return false;
+  if (isWorkoutPlanScheduledForFuture(plan, todayIso)) return false;
+  if (isWorkoutPlanExpired(plan, todayIso)) return false;
+  return true;
+}
+
+export function findRelatedWorkoutPlans(
+  targetPlan: WorkoutPlanRecord,
+  allPlans: WorkoutPlanRecord[]
+): WorkoutPlanRecord[] {
+  const rootId = (targetPlan.sourcePlanId || '').trim() || targetPlan.id;
+  const targetTitle = targetPlan.title.trim().toLowerCase();
+  const targetSplit = (targetPlan.splitLabel || '').trim().toLowerCase();
+
+  return allPlans.filter((p) => {
+    if (p.id === targetPlan.id) return true;
+    const pSource = (p.sourcePlanId || '').trim();
+    if (rootId && (p.id === rootId || pSource === rootId || pSource === targetPlan.id)) {
+      return true;
+    }
+    // Legacy fallback for plans created/assigned before sourcePlanId existed
+    const pTitle = p.title.trim().toLowerCase();
+    const pSplit = (p.splitLabel || '').trim().toLowerCase();
+    if (targetTitle && pTitle === targetTitle && pSplit === targetSplit) {
+      return true;
+    }
+    return false;
+  });
 }
 
 export interface WorkoutPlanItemRecord {

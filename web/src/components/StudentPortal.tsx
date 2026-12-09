@@ -34,8 +34,10 @@ import {
   ClientRecord,
   FidelizacaoRecord,
   formatBlockItemLabel,
+  formatIsoDatePt,
   groupWorkoutPlanItems,
   isOtherNonPayingClient,
+  isWorkoutPlanAvailableToStudent,
   PaymentRecord,
   PhysicalAssessmentRecord,
   StudioAnnouncementRecord,
@@ -563,9 +565,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const clientPlans = useMemo(
     () =>
       workoutPlans.filter(
-        (p) =>
-          p.clientId === client.id &&
-          (!p.availableFromDate || p.availableFromDate <= todayIso)
+        (p) => p.clientId === client.id && isWorkoutPlanAvailableToStudent(p, todayIso)
       ),
     [workoutPlans, client.id, todayIso]
   );
@@ -985,6 +985,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                               {[plan.splitLabel, !isExpanded ? `${items.length} exercício(s)` : '']
                                 .filter(Boolean)
                                 .join(' · ')}
+                            </p>
+                          )}
+                          {plan.activeUntilDate && /^\d{4}-\d{2}-\d{2}$/.test(plan.activeUntilDate) && (
+                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#A1A1AA]">
+                              <Clock className="h-3 w-3 text-[#EAB308]" />
+                              Ativo até {formatIsoDatePt(plan.activeUntilDate)}
                             </p>
                           )}
                           {isExecuting && (

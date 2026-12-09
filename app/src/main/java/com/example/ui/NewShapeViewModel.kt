@@ -1640,16 +1640,23 @@ class NewShapeViewModel(
         clientIds: List<String>,
         title: String,
         splitLabel: String,
-        availableFromDate: String = ""
+        availableFromDate: String = "",
+        activeUntilDate: String = ""
     ) {
         if (title.isBlank()) return
         viewModelScope.launch {
-            repository.createWorkoutPlansForClients(clientIds, title, splitLabel, availableFromDate)
+            repository.createWorkoutPlansForClients(clientIds, title, splitLabel, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
                     ensureTrainingLoaded(force = true)
-                    val schedSuffix = if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
-                        " (acesso a partir de ${formatIsoDatePt(availableFromDate)})"
-                    } else ""
+                    val parts = buildList {
+                        if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
+                            add("início ${formatIsoDatePt(availableFromDate)}")
+                        }
+                        if (activeUntilDate.isNotBlank()) {
+                            add("ativo até ${formatIsoDatePt(activeUntilDate)}")
+                        }
+                    }
+                    val schedSuffix = if (parts.isNotEmpty()) " (${parts.joinToString(" · ")})" else ""
                     _statusBanner.value = when {
                         count == 0 -> "Plano guardado em Sem Aluno / Modelos! Adiciona os exercícios e atribui quando quiseres."
                         count > 1 -> "Plano criado para $count alunos$schedSuffix!"
@@ -1663,17 +1670,24 @@ class NewShapeViewModel(
     fun assignWorkoutPlanToClients(
         sourcePlan: WorkoutPlanRecord,
         targetClientIds: List<String>,
-        availableFromDate: String = ""
+        availableFromDate: String = "",
+        activeUntilDate: String = ""
     ) {
         if (targetClientIds.isEmpty()) return
         val items = currentData?.workoutPlanItems?.filter { it.planId == sourcePlan.id }.orEmpty()
         viewModelScope.launch {
-            repository.assignWorkoutPlanToClients(sourcePlan, items, targetClientIds, availableFromDate)
+            repository.assignWorkoutPlanToClients(sourcePlan, items, targetClientIds, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
                     ensureTrainingLoaded(force = true)
-                    val schedSuffix = if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
-                        " · acesso em ${formatIsoDatePt(availableFromDate)}"
-                    } else ""
+                    val parts = buildList {
+                        if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
+                            add("início ${formatIsoDatePt(availableFromDate)}")
+                        }
+                        if (activeUntilDate.isNotBlank()) {
+                            add("ativo até ${formatIsoDatePt(activeUntilDate)}")
+                        }
+                    }
+                    val schedSuffix = if (parts.isNotEmpty()) " · ${parts.joinToString(" · ")}" else ""
                     _statusBanner.value = "Plano \"${sourcePlan.title}\" atribuído a $count aluno(s)$schedSuffix!"
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1683,17 +1697,24 @@ class NewShapeViewModel(
     fun assignWorkoutPlansToClient(
         sourcePlans: List<WorkoutPlanRecord>,
         targetClientId: String,
-        availableFromDate: String = ""
+        availableFromDate: String = "",
+        activeUntilDate: String = ""
     ) {
         if (sourcePlans.isEmpty() || targetClientId.isBlank()) return
         val allItems = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
-            repository.assignWorkoutPlansToClient(sourcePlans, allItems, targetClientId, availableFromDate)
+            repository.assignWorkoutPlansToClient(sourcePlans, allItems, targetClientId, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
                     ensureTrainingLoaded(force = true)
-                    val schedSuffix = if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
-                        " · acesso em ${formatIsoDatePt(availableFromDate)}"
-                    } else ""
+                    val parts = buildList {
+                        if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
+                            add("início ${formatIsoDatePt(availableFromDate)}")
+                        }
+                        if (activeUntilDate.isNotBlank()) {
+                            add("ativo até ${formatIsoDatePt(activeUntilDate)}")
+                        }
+                    }
+                    val schedSuffix = if (parts.isNotEmpty()) " · ${parts.joinToString(" · ")}" else ""
                     _statusBanner.value = if (count == 1) {
                         "1 plano de treino atribuído$schedSuffix!"
                     } else {
@@ -1704,15 +1725,28 @@ class NewShapeViewModel(
         }
     }
 
-    fun updateWorkoutPlanSchedule(planId: String, availableFromDate: String) {
+    fun updateWorkoutPlanSchedule(
+        planId: String,
+        availableFromDate: String,
+        activeUntilDate: String? = null
+    ) {
         viewModelScope.launch {
-            repository.updateWorkoutPlanSchedule(planId, availableFromDate)
+            repository.updateWorkoutPlanSchedule(planId, availableFromDate, activeUntilDate)
                 .onSuccess {
                     ensureTrainingLoaded(force = true)
-                    _statusBanner.value = if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
-                        "Acesso do aluno agendado para ${formatIsoDatePt(availableFromDate)}."
+                    val today = currentLocalIsoDate()
+                    val parts = buildList {
+                        if (availableFromDate.isNotBlank() && availableFromDate > today) {
+                            add("início em ${formatIsoDatePt(availableFromDate)}")
+                        }
+                        if (!activeUntilDate.isNullOrBlank()) {
+                            add("ativo até ${formatIsoDatePt(activeUntilDate)}")
+                        }
+                    }
+                    _statusBanner.value = if (parts.isNotEmpty()) {
+                        "Prazo atualizado: ${parts.joinToString(" · ")}."
                     } else {
-                        "Plano disponível imediatamente para o aluno!"
+                        "Plano disponível imediatamente e sem limite de tempo!"
                     }
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1723,7 +1757,27 @@ class NewShapeViewModel(
         val items = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
             repository.deleteWorkoutPlan(planId, items)
-                .onSuccess { ensureTrainingLoaded(force = true) }
+                .onSuccess {
+                    ensureTrainingLoaded(force = true)
+                    _statusBanner.value = "Plano removido deste aluno."
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun deleteWorkoutPlanFromPlatform(plan: WorkoutPlanRecord) {
+        val knownPlans = currentData?.workoutPlans.orEmpty()
+        val knownItems = currentData?.workoutPlanItems.orEmpty()
+        viewModelScope.launch {
+            repository.deleteWorkoutPlanFromPlatform(plan, knownPlans, knownItems)
+                .onSuccess { affectedCount ->
+                    ensureTrainingLoaded(force = true)
+                    _statusBanner.value = if (affectedCount > 0) {
+                        "Plano \"${plan.title}\" apagado da plataforma e removido de $affectedCount aluno${if (affectedCount > 1) "s" else ""}."
+                    } else {
+                        "Plano \"${plan.title}\" apagado da plataforma."
+                    }
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }

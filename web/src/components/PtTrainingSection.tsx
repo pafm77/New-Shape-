@@ -1,11 +1,16 @@
 import React, { Suspense, lazy, useMemo, useState } from 'react';
-import { Calendar, ChevronDown, ChevronUp, Dumbbell, ExternalLink, Eye, Link2, Maximize2, Minimize2, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Clock, Dumbbell, ExternalLink, Eye, Link2, Maximize2, Minimize2, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
 import {
+  addDaysToIsoDate,
+  addMonthsToIsoDate,
   BookingRecord,
   ClientRecord,
   ExerciseRecord,
+  findRelatedWorkoutPlans,
   formatBlockItemLabel,
   groupWorkoutPlanItems,
+  isWorkoutPlanExpired,
+  isWorkoutPlanScheduledForFuture,
   MessageTemplateRecord,
   StudioSettingsRecord,
   TrainingSessionRecord,
@@ -92,6 +97,8 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
   const [targetPlan, setTargetPlan] = useState<WorkoutPlanRecord | null>(null);
   const [assignPlan, setAssignPlan] = useState<WorkoutPlanRecord | null>(null);
   const [schedulePlan, setSchedulePlan] = useState<WorkoutPlanRecord | null>(null);
+  const [deleteConfirmPlan, setDeleteConfirmPlan] = useState<WorkoutPlanRecord | null>(null);
+  const [deletingPlatformPlan, setDeletingPlatformPlan] = useState(false);
   const [historyItem, setHistoryItem] = useState<{
     item: WorkoutPlanItemRecord;
     clientId: string;
@@ -300,9 +307,18 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                   .sort((a, b) => a.orderIndex - b.orderIndex);
                 const isDraft = !plan.clientId || !plan.clientId.trim();
                 const scheduledDate = (plan.availableFromDate || '').trim();
-                const isScheduledFuture =
-                  !isDraft && /^\d{4}-\d{2}-\d{2}$/.test(scheduledDate) && scheduledDate > todayIso;
+                const activeUntil = (plan.activeUntilDate || '').trim();
+                const isScheduledFuture = !isDraft && isWorkoutPlanScheduledForFuture(plan, todayIso);
+                const isExpired = !isDraft && isWorkoutPlanExpired(plan, todayIso);
+                const hasEndDate = /^\d{4}-\d{2}-\d{2}$/.test(activeUntil);
                 const isExpanded = !collapsedPlanIds.has(plan.id);
+                const assignedStudentsCount = isDraft
+                  ? new Set(
+                      findRelatedWorkoutPlans(plan, workoutPlans)
+                        .map((p) => (p.clientId || '').trim())
+                        .filter(Boolean)
+                    ).size
+                  : 0;
 
                 return (
                   <BrandCard key={plan.id} highlight>
@@ -343,11 +359,9 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={async () => {
-                            await repo.deleteWorkoutPlan(uid, plan.id, workoutPlanItems);
-                            onBanner('Plano apagado.');
-                          }}
-                          aria-label="Apagar plano"
+                          onClick={() => setDeleteConfirmPlan(plan)}
+                          aria-label="Apagar plano da plataforma"
+                          title="Apagar plano da plataforma (desaparece para todos os alunos)"
                           className="rounded-lg p-1.5 text-[#EF4444] hover:bg-[#3B1518]"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -357,40 +371,69 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
 
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                       {isDraft ? (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <StatusPill tone="gold">Sem aluno · Modelo</StatusPill>
                           <span className="text-xs text-[#A1A1AA]">
                             {items.length} exercício(s)
+                            {assignedStudentsCount > 0
+                              ? ` · ativo em ${assignedStudentsCount} aluno${assignedStudentsCount > 1 ? 's' : ''}`
+                              : ''}
+                          </span>
+                        </div>
+                      ) : isExpired ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusPill tone="red">
+                            Expirado · {formatIsoPt(activeUntil)}
+                          </StatusPill>
+                          <span className="text-xs text-[#A1A1AA]">
+                            Oculto para o aluno (tempo ativo terminou)
                           </span>
                         </div>
                       ) : isScheduledFuture ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <StatusPill tone="amber">
                             Agendado · {formatIsoPt(scheduledDate)}
+                            {hasEndDate ? ` até ${formatIsoPt(activeUntil)}` : ''}
                           </StatusPill>
                           <span className="text-xs text-[#A1A1AA]">
                             Oculto para o aluno até {formatIsoPt(scheduledDate)}
                           </span>
                         </div>
+                      ) : hasEndDate ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusPill tone="green">
+                            <Clock className="h-3 w-3" />
+                            Ativo até {formatIsoPt(activeUntil)}
+                          </StatusPill>
+                        </div>
                       ) : (
-                        <StatusPill tone="green">Visível para o aluno</StatusPill>
+                        <StatusPill tone="green">Visível para o aluno · Sem limite</StatusPill>
                       )}
 
                       {!isDraft && (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => setSchedulePlan(plan)}
                             className="inline-flex items-center gap-1 rounded-lg border border-[#323238] bg-[#242429] px-2.5 py-1 text-xs font-semibold text-[#FACC15] hover:border-[#EAB308]"
                           >
                             <Calendar className="h-3.5 w-3.5" />
-                            {isScheduledFuture ? 'Alterar data' : 'Agendar dia'}
+                            {isExpired
+                              ? 'Reativar / Prazo'
+                              : isScheduledFuture || hasEndDate
+                              ? 'Alterar prazo'
+                              : 'Definir prazo'}
                           </button>
                           {isScheduledFuture && (
                             <button
                               type="button"
                               onClick={async () => {
-                                await repo.updateWorkoutPlanSchedule(uid, plan.id, '');
+                                await repo.updateWorkoutPlanSchedule(
+                                  uid,
+                                  plan.id,
+                                  '',
+                                  activeUntil
+                                );
                                 onBanner('Plano disponibilizado imediatamente ao aluno!');
                               }}
                               className="inline-flex items-center gap-1 rounded-lg border border-[#22C55E]/40 bg-[#143521] px-2.5 py-1 text-xs font-semibold text-[#22C55E] hover:bg-[#19452A]"
@@ -615,13 +658,14 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               initialClientId={plansViewMode === 'client' ? effectiveClient?.id || '' : ''}
               defaultUnassigned={plansViewMode === 'drafts' || activeClients.length === 0}
               onClose={() => setShowNewPlan(false)}
-              onCreate={async (selectedIds, title, split, availableFromDate) => {
+              onCreate={async (selectedIds, title, split, availableFromDate, activeUntilDate) => {
                 const count = await repo.createWorkoutPlansForClients(
                   uid,
                   selectedIds,
                   title,
                   split,
-                  availableFromDate
+                  availableFromDate,
+                  activeUntilDate
                 );
                 setShowNewPlan(false);
                 if (selectedIds.length === 0) {
@@ -632,9 +676,10 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                   if (!effectiveClient || !selectedIds.includes(effectiveClient.id)) {
                     setSelectedClientId(selectedIds[0]);
                   }
-                  const schedSuffix = availableFromDate
-                    ? ` (visível a ${formatIsoPt(availableFromDate)})`
-                    : '';
+                  const parts: string[] = [];
+                  if (availableFromDate) parts.push(`início ${formatIsoPt(availableFromDate)}`);
+                  if (activeUntilDate) parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
+                  const schedSuffix = parts.length > 0 ? ` (${parts.join(' · ')})` : '';
                   onBanner(
                     count > 1
                       ? `Plano de treino criado para ${count} alunos${schedSuffix}!`
@@ -655,18 +700,20 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               }
               itemCount={workoutPlanItems.filter((i) => i.planId === assignPlan.id).length}
               onClose={() => setAssignPlan(null)}
-              onAssign={async (targetIds, availableFromDate) => {
+              onAssign={async (targetIds, availableFromDate, activeUntilDate) => {
                 const count = await repo.assignWorkoutPlanToClients(
                   uid,
                   assignPlan,
                   workoutPlanItems,
                   targetIds,
-                  availableFromDate
+                  availableFromDate,
+                  activeUntilDate
                 );
                 setAssignPlan(null);
-                const schedSuffix = availableFromDate
-                  ? ` (visível a ${formatIsoPt(availableFromDate)})`
-                  : '';
+                const parts: string[] = [];
+                if (availableFromDate) parts.push(`início ${formatIsoPt(availableFromDate)}`);
+                if (activeUntilDate) parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
+                const schedSuffix = parts.length > 0 ? ` (${parts.join(' · ')})` : '';
                 onBanner(
                   count === 1
                     ? `Plano atribuído a 1 aluno${schedSuffix}!`
@@ -681,17 +728,113 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               plan={schedulePlan}
               todayIso={todayIso}
               onClose={() => setSchedulePlan(null)}
-              onSave={async (availableFromDate) => {
-                await repo.updateWorkoutPlanSchedule(uid, schedulePlan.id, availableFromDate);
+              onSave={async (availableFromDate, activeUntilDate) => {
+                await repo.updateWorkoutPlanSchedule(
+                  uid,
+                  schedulePlan.id,
+                  availableFromDate,
+                  activeUntilDate
+                );
                 setSchedulePlan(null);
+                const parts: string[] = [];
+                if (availableFromDate && availableFromDate > todayIso) {
+                  parts.push(`início em ${formatIsoPt(availableFromDate)}`);
+                }
+                if (activeUntilDate) {
+                  parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
+                }
                 onBanner(
-                  availableFromDate
-                    ? `Acesso agendado para ${formatIsoPt(availableFromDate)}.`
-                    : 'Plano disponibilizado imediatamente ao aluno!'
+                  parts.length > 0
+                    ? `Prazo atualizado: ${parts.join(' · ')}.`
+                    : 'Plano visível imediatamente e sem limite de tempo!'
                 );
               }}
             />
           )}
+
+          {deleteConfirmPlan && (() => {
+            const relatedPlans = findRelatedWorkoutPlans(deleteConfirmPlan, workoutPlans);
+            const affectedStudentIds = new Set(
+              relatedPlans.map((p) => (p.clientId || '').trim()).filter(Boolean)
+            );
+            const affectedCount = affectedStudentIds.size;
+            return (
+              <Modal
+                open
+                title="Apagar plano da plataforma?"
+                subtitle={deleteConfirmPlan.title}
+                onClose={() => {
+                  if (!deletingPlatformPlan) setDeleteConfirmPlan(null);
+                }}
+              >
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-[#EF4444]/40 bg-[#3B1518]/60 p-3 text-xs text-[#FCA5A5]">
+                    {affectedCount > 0 ? (
+                      <p>
+                        Ao apagar este plano da plataforma, ele{' '}
+                        <strong className="text-white">
+                          desaparecerá automaticamente para todos os {affectedCount} aluno
+                          {affectedCount > 1 ? 's' : ''}
+                        </strong>{' '}
+                        que o têm atribuído (incluindo os modelos associados).
+                      </p>
+                    ) : (
+                      <p>
+                        O plano <strong className="text-white">"{deleteConfirmPlan.title}"</strong>{' '}
+                        será apagado permanentemente da plataforma e deixará de estar disponível
+                        para qualquer aluno.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-2 pt-1">
+                    <SecondaryButton
+                      type="button"
+                      disabled={deletingPlatformPlan}
+                      onClick={() => setDeleteConfirmPlan(null)}
+                    >
+                      Cancelar
+                    </SecondaryButton>
+                    <button
+                      type="button"
+                      disabled={deletingPlatformPlan}
+                      data-testid="confirm_delete_plan_platform_btn"
+                      onClick={async () => {
+                        setDeletingPlatformPlan(true);
+                        try {
+                          const res = await repo.deleteWorkoutPlanFromPlatform(
+                            uid,
+                            deleteConfirmPlan,
+                            workoutPlans,
+                            workoutPlanItems
+                          );
+                          setDeleteConfirmPlan(null);
+                          onBanner(
+                            res.affectedClientCount > 0
+                              ? `Plano "${deleteConfirmPlan.title}" apagado da plataforma e removido de ${res.affectedClientCount} aluno${res.affectedClientCount > 1 ? 's' : ''}.`
+                              : `Plano "${deleteConfirmPlan.title}" apagado da plataforma.`
+                          );
+                        } catch (err) {
+                          onBanner(
+                            err instanceof Error ? err.message : 'Erro ao apagar plano.'
+                          );
+                        } finally {
+                          setDeletingPlatformPlan(false);
+                        }
+                      }}
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#EF4444] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-[#DC2626] disabled:opacity-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      {deletingPlatformPlan
+                        ? 'A apagar...'
+                        : affectedCount > 0
+                        ? `Apagar para todos (${affectedCount})`
+                        : 'Apagar da plataforma'}
+                    </button>
+                  </div>
+                </div>
+              </Modal>
+            );
+          })()}
 
           {targetPlan && (() => {
             const sortedPlanItems = workoutPlanItems
@@ -957,80 +1100,175 @@ const AccessSchedulePicker: React.FC<{
   onIsScheduledChange: (val: boolean) => void;
   selectedDate: string;
   onSelectedDateChange: (val: string) => void;
-}> = ({ isScheduled, onIsScheduledChange, selectedDate, onSelectedDateChange }) => {
+  hasActiveLimit: boolean;
+  onHasActiveLimitChange: (val: boolean) => void;
+  activeUntilDate: string;
+  onActiveUntilDateChange: (val: string) => void;
+}> = ({
+  isScheduled,
+  onIsScheduledChange,
+  selectedDate,
+  onSelectedDateChange,
+  hasActiveLimit,
+  onHasActiveLimitChange,
+  activeUntilDate,
+  onActiveUntilDateChange,
+}) => {
   const todayIso = useMemo(() => getTodayIsoDate(), []);
   const tomorrowIso = useMemo(() => addDaysIsoDate(1), []);
   const nextMonIso = useMemo(() => nextMondayIsoDate(), []);
   const plus7Iso = useMemo(() => addDaysIsoDate(7), []);
 
+  const baseStartIso = isScheduled && selectedDate ? selectedDate : todayIso;
+  const durationPresets = useMemo(
+    () => [
+      { label: '2 semanas', value: addDaysToIsoDate(baseStartIso, 14) },
+      { label: '4 semanas', value: addDaysToIsoDate(baseStartIso, 28) },
+      { label: '6 semanas', value: addDaysToIsoDate(baseStartIso, 42) },
+      { label: '8 semanas', value: addDaysToIsoDate(baseStartIso, 56) },
+      { label: '1 mês', value: addMonthsToIsoDate(baseStartIso, 1) },
+      { label: '3 meses', value: addMonthsToIsoDate(baseStartIso, 3) },
+    ],
+    [baseStartIso]
+  );
+
   return (
-    <div className="space-y-2 rounded-xl border border-[#323238] bg-[#1B1B1E] p-3">
-      <FieldLabel>Acesso do aluno</FieldLabel>
-      <div className="grid grid-cols-2 gap-1.5">
-        <button
-          type="button"
-          onClick={() => onIsScheduledChange(false)}
-          className={`min-h-[36px] rounded-xl border text-xs font-bold transition ${
-            !isScheduled
-              ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
-              : 'border-[#323238] bg-[#242429] text-[#A1A1AA]'
-          }`}
-        >
-          Imediato
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (!selectedDate) onSelectedDateChange(tomorrowIso);
-            onIsScheduledChange(true);
-          }}
-          className={`min-h-[36px] rounded-xl border text-xs font-bold transition ${
-            isScheduled
-              ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
-              : 'border-[#323238] bg-[#242429] text-[#A1A1AA]'
-          }`}
-        >
-          Agendar dia
-        </button>
-      </div>
-      {isScheduled && (
-        <div className="space-y-2 pt-1">
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              { label: 'Amanhã', value: tomorrowIso },
-              { label: 'Próx. Segunda', value: nextMonIso },
-              { label: '+7 dias', value: plus7Iso },
-            ].map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => onSelectedDateChange(preset.value)}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                  selectedDate === preset.value
-                    ? 'border-[#F59E0B] bg-[#F59E0B] text-[#121214]'
-                    : 'border-[#323238] bg-[#242429] text-[#A1A1AA] hover:text-white'
-                }`}
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-          <input
-            type="date"
-            min={todayIso}
-            value={selectedDate || tomorrowIso}
-            onChange={(e) => onSelectedDateChange(e.target.value)}
-            className="w-full rounded-xl border border-[#F59E0B]/50 bg-[#242429] px-3 py-2 text-sm text-[#F4F4F5] outline-none focus:border-[#EAB308]"
-          />
-          <p className="text-[11px] text-[#A1A1AA]">
-            O aluno só verá este plano a partir do dia{' '}
-            <span className="font-semibold text-[#FACC15]">
-              {formatIsoPt(selectedDate || tomorrowIso)}
-            </span>
-            .
-          </p>
+    <div className="space-y-3 rounded-xl border border-[#323238] bg-[#1B1B1E] p-3">
+      <div className="space-y-2">
+        <FieldLabel>Início do acesso do aluno</FieldLabel>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onIsScheduledChange(false)}
+            className={`min-h-[36px] rounded-xl border text-xs font-bold transition ${
+              !isScheduled
+                ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
+                : 'border-[#323238] bg-[#242429] text-[#A1A1AA]'
+            }`}
+          >
+            Imediato
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!selectedDate) onSelectedDateChange(tomorrowIso);
+              onIsScheduledChange(true);
+            }}
+            className={`min-h-[36px] rounded-xl border text-xs font-bold transition ${
+              isScheduled
+                ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
+                : 'border-[#323238] bg-[#242429] text-[#A1A1AA]'
+            }`}
+          >
+            Agendar dia
+          </button>
         </div>
-      )}
+        {isScheduled && (
+          <div className="space-y-2 pt-1">
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { label: 'Amanhã', value: tomorrowIso },
+                { label: 'Próx. Segunda', value: nextMonIso },
+                { label: '+7 dias', value: plus7Iso },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => onSelectedDateChange(preset.value)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                    selectedDate === preset.value
+                      ? 'border-[#F59E0B] bg-[#F59E0B] text-[#121214]'
+                      : 'border-[#323238] bg-[#242429] text-[#A1A1AA] hover:text-white'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="date"
+              min={todayIso}
+              value={selectedDate || tomorrowIso}
+              onChange={(e) => onSelectedDateChange(e.target.value)}
+              className="w-full rounded-xl border border-[#F59E0B]/50 bg-[#242429] px-3 py-2 text-sm text-[#F4F4F5] outline-none focus:border-[#EAB308]"
+            />
+            <p className="text-[11px] text-[#A1A1AA]">
+              O aluno só verá este plano a partir do dia{' '}
+              <span className="font-semibold text-[#FACC15]">
+                {formatIsoPt(selectedDate || tomorrowIso)}
+              </span>
+              .
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-[#323238] pt-3 space-y-2">
+        <FieldLabel>Tempo ativo para o aluno</FieldLabel>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => onHasActiveLimitChange(false)}
+            className={`min-h-[36px] rounded-xl border text-xs font-bold transition ${
+              !hasActiveLimit
+                ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
+                : 'border-[#323238] bg-[#242429] text-[#A1A1AA]'
+            }`}
+          >
+            Sem limite
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!activeUntilDate) {
+                onActiveUntilDateChange(addDaysToIsoDate(baseStartIso, 28));
+              }
+              onHasActiveLimitChange(true);
+            }}
+            className={`min-h-[36px] rounded-xl border text-xs font-bold transition ${
+              hasActiveLimit
+                ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
+                : 'border-[#323238] bg-[#242429] text-[#A1A1AA]'
+            }`}
+          >
+            Definir duração
+          </button>
+        </div>
+        {hasActiveLimit && (
+          <div className="space-y-2 pt-1">
+            <div className="flex flex-wrap gap-1.5">
+              {durationPresets.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => onActiveUntilDateChange(preset.value)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                    activeUntilDate === preset.value
+                      ? 'border-[#22C55E] bg-[#22C55E] text-[#121214]'
+                      : 'border-[#323238] bg-[#242429] text-[#A1A1AA] hover:text-white'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="date"
+              min={baseStartIso}
+              value={activeUntilDate || addDaysToIsoDate(baseStartIso, 28)}
+              onChange={(e) => onActiveUntilDateChange(e.target.value)}
+              className="w-full rounded-xl border border-[#22C55E]/50 bg-[#242429] px-3 py-2 text-sm text-[#F4F4F5] outline-none focus:border-[#EAB308]"
+            />
+            <p className="text-[11px] text-[#A1A1AA]">
+              O plano fica ativo para o aluno até{' '}
+              <span className="font-semibold text-[#22C55E]">
+                {formatIsoPt(activeUntilDate || addDaysToIsoDate(baseStartIso, 28))}
+              </span>{' '}
+              (depois desaparece automaticamente do portal do aluno).
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 };
@@ -1044,7 +1282,8 @@ const NewPlanModal: React.FC<{
     clientIds: string[],
     title: string,
     split: string,
-    availableFromDate: string
+    availableFromDate: string,
+    activeUntilDate: string
   ) => Promise<void>;
 }> = ({ clients, initialClientId, defaultUnassigned = false, onClose, onCreate }) => {
   const [title, setTitle] = useState('');
@@ -1055,6 +1294,8 @@ const NewPlanModal: React.FC<{
   );
   const [isScheduled, setIsScheduled] = useState(false);
   const [scheduledDate, setScheduledDate] = useState(() => addDaysIsoDate(1));
+  const [hasActiveLimit, setHasActiveLimit] = useState(false);
+  const [activeUntilDate, setActiveUntilDate] = useState(() => addDaysIsoDate(28));
 
   const toggleClient = (id: string) => {
     setSelectedIds((prev) =>
@@ -1114,7 +1355,7 @@ const NewPlanModal: React.FC<{
           <div className="rounded-xl border border-[#323238] bg-[#242429] p-3 text-xs text-[#A1A1AA]">
             O plano fica guardado em <strong className="text-[#F4F4F5]">Sem Aluno / Modelos</strong>{' '}
             para adicionares exercícios primeiro e atribuíres aos alunos mais tarde (com data
-            agendada se quiseres).
+            agendada e tempo ativo se quiseres).
           </div>
         ) : (
           <>
@@ -1170,6 +1411,10 @@ const NewPlanModal: React.FC<{
               onIsScheduledChange={setIsScheduled}
               selectedDate={scheduledDate}
               onSelectedDateChange={setScheduledDate}
+              hasActiveLimit={hasActiveLimit}
+              onHasActiveLimitChange={setHasActiveLimit}
+              activeUntilDate={activeUntilDate}
+              onActiveUntilDateChange={setActiveUntilDate}
             />
           </>
         )}
@@ -1183,7 +1428,8 @@ const NewPlanModal: React.FC<{
                 assignNow ? selectedIds : [],
                 title,
                 split,
-                assignNow && isScheduled ? scheduledDate : ''
+                assignNow && isScheduled ? scheduledDate : '',
+                assignNow && hasActiveLimit ? activeUntilDate : ''
               )
             }
           >
@@ -1204,11 +1450,17 @@ const AssignPlanToClientsModal: React.FC<{
   clients: ClientRecord[];
   itemCount: number;
   onClose: () => void;
-  onAssign: (targetClientIds: string[], availableFromDate: string) => Promise<void>;
+  onAssign: (
+    targetClientIds: string[],
+    availableFromDate: string,
+    activeUntilDate: string
+  ) => Promise<void>;
 }> = ({ plan, clients, itemCount, onClose, onAssign }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isScheduled, setIsScheduled] = useState(false);
   const [scheduledDate, setScheduledDate] = useState(() => addDaysIsoDate(1));
+  const [hasActiveLimit, setHasActiveLimit] = useState(false);
+  const [activeUntilDate, setActiveUntilDate] = useState(() => addDaysIsoDate(28));
   const [saving, setSaving] = useState(false);
 
   const toggleClient = (id: string) => {
@@ -1285,6 +1537,10 @@ const AssignPlanToClientsModal: React.FC<{
               onIsScheduledChange={setIsScheduled}
               selectedDate={scheduledDate}
               onSelectedDateChange={setScheduledDate}
+              hasActiveLimit={hasActiveLimit}
+              onHasActiveLimitChange={setHasActiveLimit}
+              activeUntilDate={activeUntilDate}
+              onActiveUntilDateChange={setActiveUntilDate}
             />
           </>
         )}
@@ -1295,7 +1551,11 @@ const AssignPlanToClientsModal: React.FC<{
             onClick={async () => {
               setSaving(true);
               try {
-                await onAssign(selectedIds, isScheduled ? scheduledDate : '');
+                await onAssign(
+                  selectedIds,
+                  isScheduled ? scheduledDate : '',
+                  hasActiveLimit ? activeUntilDate : ''
+                );
               } finally {
                 setSaving(false);
               }
@@ -1315,28 +1575,40 @@ const SchedulePlanModal: React.FC<{
   plan: WorkoutPlanRecord;
   todayIso: string;
   onClose: () => void;
-  onSave: (availableFromDate: string) => Promise<void>;
+  onSave: (availableFromDate: string, activeUntilDate: string) => Promise<void>;
 }> = ({ plan, todayIso, onClose, onSave }) => {
-  const existingDate = (plan.availableFromDate || '').trim();
+  const existingFrom = (plan.availableFromDate || '').trim();
   const initialScheduled =
-    /^\d{4}-\d{2}-\d{2}$/.test(existingDate) && existingDate > todayIso;
+    /^\d{4}-\d{2}-\d{2}$/.test(existingFrom) && existingFrom > todayIso;
+  const existingUntil = (plan.activeUntilDate || '').trim();
+  const initialHasLimit = /^\d{4}-\d{2}-\d{2}$/.test(existingUntil);
+
   const [isScheduled, setIsScheduled] = useState(initialScheduled);
   const [scheduledDate, setScheduledDate] = useState(
-    initialScheduled ? existingDate : addDaysIsoDate(1)
+    initialScheduled ? existingFrom : addDaysIsoDate(1)
+  );
+  const [hasActiveLimit, setHasActiveLimit] = useState(initialHasLimit);
+  const [activeUntilDate, setActiveUntilDate] = useState(
+    initialHasLimit ? existingUntil : addDaysIsoDate(28)
   );
   const [saving, setSaving] = useState(false);
 
   return (
-    <Modal open title="Agendar Acesso do Aluno" subtitle={plan.title} onClose={onClose}>
+    <Modal open title="Prazo e Acesso do Aluno" subtitle={plan.title} onClose={onClose}>
       <div className="space-y-3">
         <p className="text-xs text-[#A1A1AA]">
-          Escolhe se este plano fica visível de imediato ou apenas a partir de uma data específica.
+          Define quando este plano fica disponível e durante quanto tempo permanece ativo para o
+          aluno.
         </p>
         <AccessSchedulePicker
           isScheduled={isScheduled}
           onIsScheduledChange={setIsScheduled}
           selectedDate={scheduledDate}
           onSelectedDateChange={setScheduledDate}
+          hasActiveLimit={hasActiveLimit}
+          onHasActiveLimitChange={setHasActiveLimit}
+          activeUntilDate={activeUntilDate}
+          onActiveUntilDateChange={setActiveUntilDate}
         />
         <div className="flex justify-end gap-2 pt-2">
           <SecondaryButton onClick={onClose}>Cancelar</SecondaryButton>
@@ -1345,13 +1617,16 @@ const SchedulePlanModal: React.FC<{
             onClick={async () => {
               setSaving(true);
               try {
-                await onSave(isScheduled ? scheduledDate : '');
+                await onSave(
+                  isScheduled ? scheduledDate : '',
+                  hasActiveLimit ? activeUntilDate : ''
+                );
               } finally {
                 setSaving(false);
               }
             }}
           >
-            {saving ? 'A guardar...' : isScheduled ? 'Guardar data' : 'Libertar agora'}
+            {saving ? 'A guardar...' : 'Guardar prazo'}
           </GoldButton>
         </div>
       </div>

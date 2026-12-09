@@ -2804,10 +2804,12 @@ class FirestoreStudioRepository(
         clientId: String,
         title: String,
         splitLabel: String,
-        availableFromDate: String = ""
+        availableFromDate: String = "",
+        activeUntilDate: String = ""
     ): Result<Unit> = try {
         val uid = requireUserId()
         val cleanDate = if (clientId.isBlank()) "" else normalizeAvailableFromDate(availableFromDate)
+        val cleanUntil = if (clientId.isBlank()) "" else normalizeAvailableFromDate(activeUntilDate)
         userDoc(uid).collection("workout_plans").document().set(
             mapOf(
                 "userId" to uid,
@@ -2815,6 +2817,8 @@ class FirestoreStudioRepository(
                 "title" to title.trim().take(120),
                 "splitLabel" to splitLabel.trim().take(120),
                 "availableFromDate" to cleanDate,
+                "activeUntilDate" to cleanUntil,
+                "sourcePlanId" to "",
                 "createdAtMillis" to System.currentTimeMillis(),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -2832,7 +2836,8 @@ class FirestoreStudioRepository(
         clientIds: List<String>,
         title: String,
         splitLabel: String,
-        availableFromDate: String = ""
+        availableFromDate: String = "",
+        activeUntilDate: String = ""
     ): Result<Int> = try {
         val uid = requireUserId()
         val uniqueIds = clientIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -2848,6 +2853,8 @@ class FirestoreStudioRepository(
                     "title" to cleanTitle,
                     "splitLabel" to cleanSplit,
                     "availableFromDate" to "",
+                    "activeUntilDate" to "",
+                    "sourcePlanId" to "",
                     "createdAtMillis" to now,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -2856,6 +2863,8 @@ class FirestoreStudioRepository(
             Result.success(0)
         } else {
             val cleanDate = normalizeAvailableFromDate(availableFromDate)
+            val cleanUntil = normalizeAvailableFromDate(activeUntilDate)
+            val sharedSourceId = if (uniqueIds.size > 1) "grp_$now" else ""
             uniqueIds.chunked(400).forEach { chunk ->
                 val batch = db.batch()
                 chunk.forEach { cid ->
@@ -2868,6 +2877,8 @@ class FirestoreStudioRepository(
                             "title" to cleanTitle,
                             "splitLabel" to cleanSplit,
                             "availableFromDate" to cleanDate,
+                            "activeUntilDate" to cleanUntil,
+                            "sourcePlanId" to sharedSourceId,
                             "createdAtMillis" to now,
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
@@ -2889,7 +2900,8 @@ class FirestoreStudioRepository(
         sourcePlan: WorkoutPlanRecord,
         sourceItems: List<WorkoutPlanItemRecord>,
         targetClientIds: List<String>,
-        availableFromDate: String = ""
+        availableFromDate: String = "",
+        activeUntilDate: String = ""
     ): Result<Int> = try {
         val uid = requireUserId()
         val uniqueIds = targetClientIds
@@ -2899,6 +2911,8 @@ class FirestoreStudioRepository(
         require(uniqueIds.isNotEmpty()) { "Seleciona pelo menos um aluno." }
         val sortedItems = sourceItems.sortedBy { it.orderIndex }
         val cleanDate = normalizeAvailableFromDate(availableFromDate)
+        val cleanUntil = normalizeAvailableFromDate(activeUntilDate)
+        val lineageId = sourcePlan.sourcePlanId.trim().ifBlank { sourcePlan.id }.take(128)
         val now = System.currentTimeMillis()
         val writes = mutableListOf<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>()
         uniqueIds.forEach { cid ->
@@ -2909,6 +2923,8 @@ class FirestoreStudioRepository(
                 "title" to sourcePlan.title.trim().take(120),
                 "splitLabel" to sourcePlan.splitLabel.trim().take(120),
                 "availableFromDate" to cleanDate,
+                "activeUntilDate" to cleanUntil,
+                "sourcePlanId" to lineageId,
                 "createdAtMillis" to now,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -2950,7 +2966,8 @@ class FirestoreStudioRepository(
         sourcePlans: List<WorkoutPlanRecord>,
         allPlanItems: List<WorkoutPlanItemRecord>,
         targetClientId: String,
-        availableFromDate: String = ""
+        availableFromDate: String = "",
+        activeUntilDate: String = ""
     ): Result<Int> = try {
         val uid = requireUserId()
         val cleanTargetId = targetClientId.trim()
@@ -2967,17 +2984,21 @@ class FirestoreStudioRepository(
             .groupBy { it.planId }
 
         val cleanDate = normalizeAvailableFromDate(availableFromDate)
+        val cleanUntil = normalizeAvailableFromDate(activeUntilDate)
         val now = System.currentTimeMillis()
         val writes = mutableListOf<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>()
 
         uniquePlans.forEachIndexed { planIdx, sourcePlan ->
             val newPlanRef = userDoc(uid).collection("workout_plans").document()
+            val lineageId = sourcePlan.sourcePlanId.trim().ifBlank { sourcePlan.id }.take(128)
             writes += newPlanRef to mapOf(
                 "userId" to uid,
                 "clientId" to cleanTargetId,
                 "title" to sourcePlan.title.trim().take(120),
                 "splitLabel" to sourcePlan.splitLabel.trim().take(120),
                 "availableFromDate" to cleanDate,
+                "activeUntilDate" to cleanUntil,
+                "sourcePlanId" to lineageId,
                 "createdAtMillis" to (now + planIdx),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -3019,16 +3040,19 @@ class FirestoreStudioRepository(
 
     suspend fun updateWorkoutPlanSchedule(
         planId: String,
-        availableFromDate: String
+        availableFromDate: String,
+        activeUntilDate: String? = null
     ): Result<Unit> = try {
         val uid = requireUserId()
         val cleanDate = normalizeAvailableFromDate(availableFromDate)
-        userDoc(uid).collection("workout_plans").document(planId).update(
-            mapOf(
-                "availableFromDate" to cleanDate,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+        val payload = mutableMapOf<String, Any>(
+            "availableFromDate" to cleanDate,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (activeUntilDate != null) {
+            payload["activeUntilDate"] = normalizeAvailableFromDate(activeUntilDate)
+        }
+        userDoc(uid).collection("workout_plans").document(planId).update(payload).await()
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -3039,17 +3063,77 @@ class FirestoreStudioRepository(
 
     suspend fun deleteWorkoutPlan(planId: String, planItems: List<WorkoutPlanItemRecord>): Result<Unit> = try {
         val uid = requireUserId()
-        val batch = db.batch()
+        val refs = mutableListOf<com.google.firebase.firestore.DocumentReference>()
         planItems.filter { it.planId == planId }.forEach { item ->
-            batch.delete(userDoc(uid).collection("workout_plan_items").document(item.id))
+            refs += userDoc(uid).collection("workout_plan_items").document(item.id)
         }
-        batch.delete(userDoc(uid).collection("workout_plans").document(planId))
-        batch.commit().await()
+        refs += userDoc(uid).collection("workout_plans").document(planId)
+        refs.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { batch.delete(it) }
+            batch.commit().await()
+        }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         handleFirestoreError(e, OperationType.DELETE, "users/$uidOrUnknown/workout_plans/$planId")
+        Result.failure(e)
+    }
+
+    /**
+     * Deletes a workout plan from the entire platform: removes the target plan
+     * AND every linked/matching copy across all students (plus all their exercises)
+     * so the deleted plan disappears for all students immediately.
+     * Returns the number of distinct students affected.
+     */
+    suspend fun deleteWorkoutPlanFromPlatform(
+        targetPlan: WorkoutPlanRecord,
+        knownPlans: List<WorkoutPlanRecord>,
+        knownItems: List<WorkoutPlanItemRecord>
+    ): Result<Int> = try {
+        val uid = requireUserId()
+        val freshPlansSnap = userDoc(uid).collection("workout_plans").get().await()
+        val allPlansMap = LinkedHashMap<String, WorkoutPlanRecord>()
+        knownPlans.forEach { if (it.id.isNotBlank()) allPlansMap[it.id] = it }
+        freshPlansSnap.toObjects(WorkoutPlanRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            .forEach { if (it.id.isNotBlank()) allPlansMap[it.id] = it }
+
+        val plansToDelete = findRelatedWorkoutPlans(targetPlan, allPlansMap.values.toList())
+            .ifEmpty { listOf(targetPlan) }
+        val planIds = plansToDelete.map { it.id }.filter { it.isNotBlank() }.distinct()
+
+        val itemIds = mutableSetOf<String>()
+        knownItems.filter { it.planId in planIds && it.id.isNotBlank() }.forEach { itemIds += it.id }
+
+        planIds.chunked(30).forEach { chunk ->
+            val snap = userDoc(uid).collection("workout_plan_items")
+                .whereIn("planId", chunk)
+                .get()
+                .await()
+            snap.documents.forEach { doc -> itemIds += doc.id }
+        }
+
+        val refs = mutableListOf<com.google.firebase.firestore.DocumentReference>()
+        itemIds.forEach { itemId ->
+            refs += userDoc(uid).collection("workout_plan_items").document(itemId)
+        }
+        planIds.forEach { pid ->
+            refs += userDoc(uid).collection("workout_plans").document(pid)
+        }
+
+        refs.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { batch.delete(it) }
+            batch.commit().await()
+        }
+
+        val affectedClients = plansToDelete.map { it.clientId.trim() }.filter { it.isNotEmpty() }.toSet().size
+        Result.success(affectedClients)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, "users/$uidOrUnknown/workout_plans/${targetPlan.id}")
         Result.failure(e)
     }
 
