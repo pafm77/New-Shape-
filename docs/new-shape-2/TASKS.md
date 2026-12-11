@@ -44,3 +44,5 @@ CI 48878146060 aprovado; resta validação Android dinâmica. Adicionado teste i
 ## NS-TASK-003 — correção de localização AVD
 
 CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou antes do arranque (Unknown AVD name; ns_sandbox.ini não encontrado). Definido ANDROID_AVD_HOME persistente entre etapas, criação com caminho explícito e validação de existência/listagem antes de arrancar. Reforçada falha segura da configuração de rede do dispositivo virtual. Novo CI necessário; teste Android ainda pendente. NS-TASK-007: primeira implementação UX compila nas duas plataformas; QA visual e funcional pendente.
+
+- NS-TASK-006: adicionados testes de regressão unitários de compatibilidade PIN em Android e web (vetor independente idêntico, três casos por plataforma). Resultados CI pendentes. Não alterados formatos, algoritmos nem dados reais.

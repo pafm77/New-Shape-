@@ -47,3 +47,7 @@ Web, Firestore, Android build/manifest e web-runtime aprovados. Android-runtime 
 ## CI 48881520500 — evidência
 
 SHA 9835f60eda26e9210b5defabcfe2a37438861094: web, firestore, web-runtime e android aprovados. Android-runtime falhou antes da execução instrumentada: Unknown AVD name, ficheiro ns_sandbox.ini ausente da localização pesquisada. Novo candidato fixa ANDROID_AVD_HOME e verifica ficheiros e listagem; mantém e reforça a restrição de saída IPv4/IPv6 antes de instalar. Resultado por confirmar. NS-TEST-001 aberto.
+
+## Regressão de PIN Android/web
+
+Adicionados três casos em cada plataforma para verificar o mesmo vetor PBKDF2 sintético, zeros iniciais, PIN incorreto, formato inválido e geração de hash compatível. Vetor calculado independentemente com Python hashlib; algoritmos de produção não alterados. Execução das suites em CI pendente; não prova preservação de todos os registos reais. O teste de escrita/leitura de telefone fictício anterior permanece. A validação de atualização sem perda de dados integra NS-TEST-009.

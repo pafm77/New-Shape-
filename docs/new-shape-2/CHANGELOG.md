@@ -42,3 +42,5 @@
 - Compilação e QA do candidato por confirmar. Sem alterações a main, produção ou dados reais.
 
 - Correção CI Android: localização AVD explícita e persistente, verificações antes do arranque e reforço da falha segura das regras de rede. Sem alterações funcionais ou publicação; validação CI pendente.
+
+- Testes unitários de compatibilidade PIN nas duas plataformas; sem alteração funcional nem acesso a dados reais. Execução pendente.
