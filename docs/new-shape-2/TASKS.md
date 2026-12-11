@@ -40,3 +40,7 @@ CI 48878146060 aprovado; resta validação Android dinâmica. Adicionado teste i
 
 - NS-TASK-007: conceito aprovado pelo proprietário; primeira implementação parcial web/Android no painel PT, pesquisa de alunos e portal web. Restantes ecrãs e QA por concluir.
 - NS-TASK-003: CI 48879607697 teve quatro jobs aprovados, mas android-runtime falhou no arranque do emulador (timeout, ligação recusada à porta 5554). Teste instrumentado não confirmado. Adicionado diagnóstico de arranque e ajustado modo gráfico para nova tentativa; proteção de rede preservada. NS-TEST-001 permanece aberto e segurança P0 continua prioritária. Não publicar.
+
+## NS-TASK-003 — correção de localização AVD
+
+CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou antes do arranque (Unknown AVD name; ns_sandbox.ini não encontrado). Definido ANDROID_AVD_HOME persistente entre etapas, criação com caminho explícito e validação de existência/listagem antes de arrancar. Reforçada falha segura da configuração de rede do dispositivo virtual. Novo CI necessário; teste Android ainda pendente. NS-TASK-007: primeira implementação UX compila nas duas plataformas; QA visual e funcional pendente.

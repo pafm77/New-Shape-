@@ -43,3 +43,7 @@ CI 48878146060, SHA acc23467f363924641a0e0c7f5637a6260b064de: quatro jobs aprova
 ## CI 48879607697 — 2026-12-11
 
 Web, Firestore, Android build/manifest e web-runtime aprovados. Android-runtime falhou antes do teste instrumentado: timeout do arranque e ligação recusada. Nova tentativa com diagnóstico e modo gráfico software; resultados pendentes. Alterações UX exigem builds e testes de navegação, pesquisa, pedidos, acessibilidade e regressão; não foram ainda validadas.
+
+## CI 48881520500 — evidência
+
+SHA 9835f60eda26e9210b5defabcfe2a37438861094: web, firestore, web-runtime e android aprovados. Android-runtime falhou antes da execução instrumentada: Unknown AVD name, ficheiro ns_sandbox.ini ausente da localização pesquisada. Novo candidato fixa ANDROID_AVD_HOME e verifica ficheiros e listagem; mantém e reforça a restrição de saída IPv4/IPv6 antes de instalar. Resultado por confirmar. NS-TEST-001 aberto.

@@ -40,3 +40,5 @@
 - Registo NS-DEC-007; início do painel PT e pesquisa de alunos em web/Android, saudação do portal web e foco visível. Sem novas consultas Firebase ou remoção de funcionalidades.
 - Diagnóstico do arranque do emulador Android reforçado; execução isolada ainda pendente.
 - Compilação e QA do candidato por confirmar. Sem alterações a main, produção ou dados reais.
+
+- Correção CI Android: localização AVD explícita e persistente, verificações antes do arranque e reforço da falha segura das regras de rede. Sem alterações funcionais ou publicação; validação CI pendente.
