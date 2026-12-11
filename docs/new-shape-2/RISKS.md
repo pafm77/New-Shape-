@@ -21,3 +21,7 @@ Mitigação web implementada em candidato; validação dinâmica em falta. Andro
 ## NS-RISK-002 — candidato Android
 
 Proteções Android propostas no código; risco permanece aberto até confirmação da compilação, do manifest, inicialização e tráfego de execução. Não instalar nem executar em dispositivos reais. Não usar dados, contas ou serviços externos reais.
+
+## NS-RISK-002 — evidência adicional
+
+Smoke test web e manifest APK aprovados no CI 48878146060. Risco Android de execução permanece aberto; teste em dispositivo virtual com restrição de rede preparado. Não usar dispositivo real ou produção. A alteração visual permanece sujeita a aprovação.

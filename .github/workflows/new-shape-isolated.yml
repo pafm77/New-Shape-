@@ -12,6 +12,7 @@ on:
       - 'firestore.rules'
       - 'firebase.test.json'
       - 'scripts/verify-sandbox-apk.py'
+      - 'scripts/android-emulator-smoke.sh'
       - '.github/workflows/new-shape-isolated.yml'
 permissions:
   contents: read
@@ -97,3 +98,38 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           export NS_TOOLS="$RUNNER_TEMP/ns-runtime"
           "$NS_TOOLS/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node web/tests/browser-smoke.mjs"
+  android-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      GCP_PROJECT: demo-new-shape
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Prepare disposable emulator and local Firebase tools
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager "platforms;android-36.1" "emulator" "system-images;android-34;google_apis;x86_64"
+          echo no | avdmanager create avd --force --name ns_sandbox --package "system-images;android-34;google_apis;x86_64"
+          npm install --prefix "$RUNNER_TEMP/ns-android" --no-audit --no-fund --save-exact firebase-tools@14.27.0
+          bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/ns-android-manifest.xml"
+          python3 scripts/verify-sandbox-apk.py "$RUNNER_TEMP/ns-android-manifest.xml"
+      - name: Test Android SDK on local emulators only
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          emulator -avd ns_sandbox -port 5554 -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect > "$RUNNER_TEMP/ns-emulator.log" 2>&1 &
+          trap 'adb -s emulator-5554 emu kill || true' EXIT
+          export ANDROID_SERIAL=emulator-5554
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'
+          "$RUNNER_TEMP/ns-android/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "bash scripts/android-emulator-smoke.sh"

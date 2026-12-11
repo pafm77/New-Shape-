@@ -31,3 +31,7 @@ Preparada variante Android de teste e CI de compilação debug. Workflow 4887527
 ## NS-TASK-003 — builds validados
 
 CI 48876019306 concluído com sucesso nos três jobs. Próximos critérios: smoke test web real com Auth/Firestore local, PIN sintético e ecrã de entrada; manifest do APK e execução Android em emulador. Sem aprovação final de isolamento.
+
+## NS-TASK-003 — execução web e APK aprovados
+
+CI 48878146060 aprovado; resta validação Android dinâmica. Adicionado teste instrumentado com emulador e restrição de saída de rede. NS-TASK-007: proposta UX preparada sem alteração visual; aprovação do proprietário necessária antes de implementar design. NS-TASK-004 permanece seguinte prioridade de implementação.

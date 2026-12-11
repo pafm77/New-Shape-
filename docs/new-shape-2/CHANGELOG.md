@@ -28,3 +28,9 @@
 - Adicionados smoke test de browser com SDK real, dados e PIN fictícios, rede HTTP local e inspeção do APK. Novos testes por executar; nenhuma alteração à produção.
 
 - Corrigida incompatibilidade do runner Playwright; nenhum teste de execução web confirmado na tentativa inicial.
+
+## 2026-12-11 — execução web validada e teste Android instrumentado
+
+- Registada aprovação dos quatro jobs e evidências do SDK web e do APK.
+- Adicionado teste Android de Auth, Firestore, telefone/PIN sintéticos em emulador descartável com regras de saída de rede. Execução por confirmar.
+- Proposta UX sem alterações à interface; identidade existente preservada. Sem publicação ou despesas adicionais.

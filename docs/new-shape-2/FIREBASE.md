@@ -33,3 +33,7 @@ Variante debug exclusiva com sufixo .sandbox, assinatura debug padrão, release 
 ### Validação seguinte — 2026-12-11
 
 O workflow 48876019306 (SHA 7b44d528a63403ca146d766c90d6e02d5d6af866) confirmou build web, 10 testes de configuração, 15 testes de regras em emulador, build Android debug e execução dos testes unitários Android. Adicionados testes de execução web com Auth/Firestore local e dados sintéticos e verificação do manifest do APK compilado. O teste de browser limita pedidos HTTP observados a origens locais e bloqueia service workers; não prova isolamento de todo o sistema operativo. Execução dos novos testes pendente. Android em emulador e NS-TEST-001 integral permanecem por validar.
+
+### Evidência de execução web e APK — 2026-12-11
+
+CI 48878146060 no SHA acc23467f363924641a0e0c7f5637a6260b064de: quatro jobs aprovados; logs confirmam Auth/Firestore local, escrita/leitura de aluno e PIN fictícios, ecrã de entrada e ausência de pedidos HTTP não locais encaminhados no browser. Manifest do APK confirma identificador sandbox, Application, backup desativado, debug, política de rede e ausência do FirebaseInitProvider. Novo teste Android instrumentado preparado para dispositivo virtual descartável com saída IPv4/IPv6 restringida antes da execução. Resultado pendente; não instalar em dispositivo real. Isolamento integral ainda não concluído.

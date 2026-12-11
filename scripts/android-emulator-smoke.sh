@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# CI-only; fresh virtual Android device; no host firewall changes.
+set -euo pipefail
+export ANDROID_SERIAL=emulator-5554
+adb root
+adb wait-for-device
+test "$(adb shell id -u | tr -d '\r')" = "0"
+# Install dedicated egress gate before application installation or execution.
+# Fail closed: no remote IPv4 or IPv6 traffic permitted from the virtual device.
+adb shell 'iptables -N NS_TEST_EGRESS; iptables -A NS_TEST_EGRESS -o lo -j ACCEPT; iptables -A NS_TEST_EGRESS -d 10.0.2.2 -p tcp -m multiport --dports 8085,9099 -j ACCEPT; iptables -A NS_TEST_EGRESS -j REJECT; iptables -I OUTPUT 1 -j NS_TEST_EGRESS'
+adb shell 'ip6tables -N NS_TEST_EGRESS; ip6tables -A NS_TEST_EGRESS -o lo -j ACCEPT; ip6tables -A NS_TEST_EGRESS -j REJECT; ip6tables -I OUTPUT 1 -j NS_TEST_EGRESS'
+adb shell 'iptables -C OUTPUT -j NS_TEST_EGRESS && ip6tables -C OUTPUT -j NS_TEST_EGRESS'
+adb shell 'iptables -S NS_TEST_EGRESS && ip6tables -S NS_TEST_EGRESS'
+# Restrict to the known test package and single synthetic instrumentation test.
+bash ./gradlew :app:connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=com.example.SandboxFirebaseInstrumentedTest

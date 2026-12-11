@@ -35,3 +35,7 @@ SHA 7b44d528a63403ca146d766c90d6e02d5d6af866, workflow 48876019306: jobs web, fi
 ## Ajuste CI — 2026-12-11
 
 Workflow 48877966120: job web-runtime falhou na preparação das ferramentas: Playwright 1.56.1 não suporta o runner Ubuntu 26.04; teste SDK não executado. Job web aprovado. Corrigido runner do browser para ubuntu-24.04 e argumento de timeout do teste. Reexecução necessária; não considerar o teste aprovado.
+
+## 2026-12-11 — execução web e inspeção APK
+
+CI 48878146060, SHA acc23467f363924641a0e0c7f5637a6260b064de: quatro jobs aprovados. Logs confirmam smoke test real de Auth/Firestore e PIN/telefone fictícios, ecrã de entrada, ausência de pedidos HTTP não locais encaminhados e manifest APK conforme. Novo teste Android instrumentado em preparação/CI; sem resultado nesta anotação. Não equivale a teste integral de regressão ou segurança. Não houve acesso a produção.
