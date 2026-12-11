@@ -16,3 +16,8 @@
 
 - Configuração exclusivamente local da aplicação web na branch, emuladores independentes, guardas de execução dos testes Firestore e CI limitado à branch sem publicação.
 - Testes de configuração 10/10; restantes testes pendentes. Não executar Android nem publicar. Sem dados reais ou faturação.
+
+## 2026-12-11 — candidato Android isolado
+
+- Preparados identificador separado, inicialização Firebase local explícita, login sintético, cache em memória, proteção de backup e bloqueio de release.
+- CI Android adicionado sem publicação. Build e validação de execução por confirmar. Sem dados reais ou custos adicionais.

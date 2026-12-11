@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sandbox_app_name">New Shape TESTE</string>
+    <!-- Compile-time placeholder for legacy Google sign-in code, not used by the sandbox. -->
+    <string name="default_web_client_id" translatable="false">000000000000-demo.apps.googleusercontent.com</string>
+</resources>

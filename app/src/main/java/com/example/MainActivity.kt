@@ -14,12 +14,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -41,8 +39,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreSettings
-import com.google.firebase.firestore.PersistentCacheSettings
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 
@@ -60,9 +56,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppNavigation() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val authUserFlow = remember {
         callbackFlow {
@@ -79,28 +72,16 @@ private fun AppNavigation() {
 
     val user = currentUser
     if (user == null) {
-        GoogleSignInScreen(onAuthSuccess = {})
+        SandboxSignInScreen()
         return
     }
 
     key(user.uid) {
-        val databaseId = remember(context) {
-            context.getString(R.string.firestore_database_id)
-        }
         val studioViewModel: NewShapeViewModel = viewModel(
             key = user.uid,
             factory = viewModelFactory {
                 initializer {
-                    val db = FirebaseFirestore.getInstance(databaseId)
-                    runCatching {
-                        db.firestoreSettings = FirebaseFirestoreSettings.Builder()
-                            .setLocalCacheSettings(
-                                PersistentCacheSettings.newBuilder()
-                                    .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
-                                    .build()
-                            )
-                            .build()
-                    }
+                    val db = FirebaseFirestore.getInstance()
                     val repository = FirestoreStudioRepository(db = db, auth = Firebase.auth)
                     NewShapeViewModel(
                         repository = repository,
@@ -115,10 +96,7 @@ private fun AppNavigation() {
         val streamState by studioViewModel.streamState.collectAsStateWithLifecycle()
 
         val performSignOut: () -> Unit = {
-            signOutFromGoogle(
-                credentialManager = credentialManager,
-                scope = scope
-            )
+            Firebase.auth.signOut()
         }
 
         when (val current = streamState) {

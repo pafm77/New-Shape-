@@ -17,3 +17,7 @@ NS-RISK-001: mitigação configurada em duas camadas; ver RELEASE.md. Risco resi
 ## NS-RISK-002 — 2026-12-11
 
 Mitigação web implementada em candidato; validação dinâmica em falta. Android ainda não isolado; execução proibida. Não utilizar contas reais ou integrações externas durante testes. Risco aberto.
+
+## NS-RISK-002 — candidato Android
+
+Proteções Android propostas no código; risco permanece aberto até confirmação da compilação, do manifest, inicialização e tráfego de execução. Não instalar nem executar em dispositivos reais. Não usar dados, contas ou serviços externos reais.

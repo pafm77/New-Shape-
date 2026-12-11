@@ -23,3 +23,7 @@ Teste de shell local, sem rede e sem credenciais, do comando fornecido pelo prop
 ## 2026-12-11 — testes unitários de configuração web
 
 Node 22.16.0: 10/10 testes da configuração pura de origens e projeto fictício. Não inicializam SDK, não usam rede, não demonstram isolamento de execução. Repetir no CI com o SHA publicado. Build web, suite Firestore, Android e NS-TEST-001 ainda sem resultado. O teste shell de quatro cenários da Vercel foi também repetido localmente nesta intervenção.
+
+## 2026-12-11 — CI web e Firestore
+
+Workflow 48875270333, SHA 0354ed44c7cdfdcc8f0cfc0bb439c95a8a344000: execução concluída com sucesso. Job web inclui testes de configuração, npm ci e build; job firestore inclui os testes existentes das regras no emulador. Candidato Android: compilação debug e testes unitários configurados no CI; ainda sem evidência de execução. Nenhum teste dinâmico da aplicação Android/web foi confirmado.

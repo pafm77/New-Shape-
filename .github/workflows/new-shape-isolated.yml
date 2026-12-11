@@ -5,6 +5,9 @@ on:
       - development/new-shape-2
     paths:
       - 'web/**'
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
       - 'firestore.test.js'
       - 'firestore.rules'
       - 'firebase.test.json'
@@ -50,3 +53,16 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
           "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test firestore.test.js"
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build sandbox debug only
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager "platforms;android-36.1"
+          bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon

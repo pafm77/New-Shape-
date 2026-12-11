@@ -23,3 +23,7 @@ IDs iniciais propostos; reconciliar com os IDs já usados pelo Control Center an
 ## NS-TASK-003 — execução parcial (2026-12-11)
 
 Candidato de isolamento web e configuração independente de emuladores preparados. Testes locais de configuração 10/10; execução real e compilação por validar. Android continua bloqueado para execução até variante isolada. Não considerar NS-TEST-001 concluído. Acompanhar CI e validar ausência de publicação.
+
+## NS-TASK-003 — candidato Android (2026-12-11)
+
+Preparada variante Android de teste e CI de compilação debug. Workflow 48875270333, SHA 0354ed44c7cdfdcc8f0cfc0bb439c95a8a344000 concluído com sucesso nos jobs web e firestore. Android por compilar e validar; NS-TEST-001 continua aberto.
