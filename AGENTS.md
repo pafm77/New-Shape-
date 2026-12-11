@@ -1,0 +1,12 @@
+# New Shape 2.0 — instruções de engenharia
+
+- Repositório: pafm77/New-Shape-. Produção: main. Desenvolvimento autorizado: development/new-shape-2.
+- Consultar docs/new-shape-2/ antes de trabalhar; identificar tarefa, branch, SHA e critérios de aceitação.
+- Prioridades: P0 segurança, integridade e continuidade; P1 consumo Firestore e desempenho; P2 funcionalidades; P3 design opcional.
+- Orçamento adicional: 0 €. Não ativar faturação nem serviços pagos.
+- Não alterar main, promover releases, efetuar merges, alterar regras ou dados reais sem autorização expressa. Trabalhar apenas em branch autorizada. Preservar o bloqueio de deploy automático de vercel.json.
+- Usar emulador ou projeto Firebase de testes, contas e dados fictícios; bloquear acesso a produção em builds de desenvolvimento. Não confiar apenas em variáveis opcionais ou proteção de URL. Não executar a aplicação até o isolamento de dados ser validado.
+- Preservar compatibilidade Android/web e formatos de dados. Não remover funcionalidades para reduzir consumo. Alterações pequenas, reversíveis e com testes.
+- Não expor credenciais, dados pessoais, informação clínica ou financeira. O repositório é público na verificação inicial: não registar detalhes sensíveis de vulnerabilidades nem segredos; usar canal privado autorizado.
+- Não executar testes contra produção, nem operações destrutivas. Não declarar resultados sem evidência.
+- Documentar alterações, ficheiros, testes realizados/não realizados, riscos, custos, branch e SHA. Comunicar bloqueios; não simular comunicação autónoma entre agentes.
