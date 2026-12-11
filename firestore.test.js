@@ -7,7 +7,8 @@ const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
 
 let testEnv;
-const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-new-shape";
+if (PROJECT_ID !== "demo-new-shape") throw new Error("Synthetic project required.");
 const ALICE_UID = "alice_pt_123";
 const ADMIN_EMAIL = "pafm77pedrinho77@gmail.com";
 const BOB_UID = "bob_pt_456";
@@ -17,6 +18,7 @@ const [emulatorHost, emulatorPortStr] = (
   process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
 ).split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
+if (emulatorHost !== "127.0.0.1" || emulatorPortStr !== "8085") throw new Error("Local Firestore emulator required.");
 
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");

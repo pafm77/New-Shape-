@@ -19,3 +19,7 @@ Registar SHA, ambiente, execução, evidência, resultado e falhas. Não inventa
 ## Evidência de 2026-12-11 — proteção de compilação (NS-TASK-001)
 
 Teste de shell local, sem rede e sem credenciais, do comando fornecido pelo proprietário: main=1, development/new-shape-2=0, outra branch=1, variável vazia=1. Resultado: 4/4 comportamentos esperados. SHA de referência da branch: 5dcad7c94741ef495e1013d2b5380080fcd427cb. Não constitui execução de NS-TEST-001 (isolamento Firebase) nem prova de publicação bloqueada de ponta a ponta. Restantes testes por executar.
+
+## 2026-12-11 — testes unitários de configuração web
+
+Node 22.16.0: 10/10 testes da configuração pura de origens e projeto fictício. Não inicializam SDK, não usam rede, não demonstram isolamento de execução. Repetir no CI com o SHA publicado. Build web, suite Firestore, Android e NS-TEST-001 ainda sem resultado. O teste shell de quatro cenários da Vercel foi também repetido localmente nesta intervenção.

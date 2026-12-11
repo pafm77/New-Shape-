@@ -19,3 +19,9 @@ Proposta técnica a implementar exclusivamente na branch de desenvolvimento:
 5. Critérios: configuração inválida bloqueia execução; nenhuma ligação a produção; fluxos essenciais e testes de regras em emulador; testes e evidências por SHA. Impedir acessos externos durante testes. Ambiente local observado com Node, npm e Java; Firebase CLI e Android SDK ainda por validar/provisionar. Sem faturação ou serviços pagos.
 
 Estado: plano preparado; implementação, builds e teste NS-TEST-001 não executados.
+
+### Implementação parcial — ambiente web (2026-12-11)
+
+- Bootstrap da branch passa a usar exclusivamente o projeto fictício demo-new-shape, Auth/Firestore em loopback, base (default) e cache em memória. Sem fallback para produção. Apenas origens locais fixas aceites. CSP restringe ligações do browser; não constitui isolamento de todo o sistema operativo. Google real, integrações externas e PWA ficam fora dos testes locais. Este bootstrap não deve ser levado para produção.
+- firebase.test.json é independente da configuração de produção. Testes existentes das regras passam a recusar projeto ou endereço não fictício/local. Configuração Android ainda não isolada: não compilar/instalar/executar a app Android desta branch. Próxima etapa: variante dedicada, autenticação fictícia e validação no emulador.
+- Testes locais de configuração: 10/10 em Node 22.16.0. Compilação web e testes do SDK/emuladores ainda por confirmar. Ambiente local sem DNS externo, Firebase CLI e Android SDK; proposto workflow de CI sem deploy nem segredos. Não foi iniciada a aplicação.

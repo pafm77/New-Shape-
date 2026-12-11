@@ -11,3 +11,8 @@
 
 - Confirmados branch e 12 documentos iniciais; registo do comando Ignored Build Step fornecido pelo proprietário e dos resultados do teste local.
 - Preparados critérios da tarefa NS-TASK-003 e registadas limitações. Sem alteração funcional, regras de produção, deploy manual ou acesso a dados reais. Despesa adicional: 0 €.
+
+## 2026-12-11 — candidato web isolado
+
+- Configuração exclusivamente local da aplicação web na branch, emuladores independentes, guardas de execução dos testes Firestore e CI limitado à branch sem publicação.
+- Testes de configuração 10/10; restantes testes pendentes. Não executar Android nem publicar. Sem dados reais ou faturação.

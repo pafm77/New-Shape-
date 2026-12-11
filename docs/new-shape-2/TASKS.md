@@ -19,3 +19,7 @@ IDs iniciais propostos; reconciliar com os IDs já usados pelo Control Center an
 - NS-TASK-002: branch e 12 ficheiros documentais confirmados no SHA 5dcad7c94741ef495e1013d2b5380080fcd427cb. Concluída quanto à criação.
 - NS-TASK-003: próxima prioridade P0; preparação técnica descrita em FIREBASE.md. Execução e testes ainda pendentes; não iniciar aplicações de desenvolvimento antes do isolamento.
 - Utilizar os IDs deste registo para as operações seguintes; eventuais referências históricas divergentes devem ser reconciliadas sem apagar informação.
+
+## NS-TASK-003 — execução parcial (2026-12-11)
+
+Candidato de isolamento web e configuração independente de emuladores preparados. Testes locais de configuração 10/10; execução real e compilação por validar. Android continua bloqueado para execução até variante isolada. Não considerar NS-TEST-001 concluído. Acompanhar CI e validar ausência de publicação.

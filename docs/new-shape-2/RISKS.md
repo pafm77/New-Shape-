@@ -13,3 +13,7 @@ Não incluir detalhes sensíveis num repositório público. Usar registo privado
 ## Atualização de 2026-12-11
 
 NS-RISK-001: mitigação configurada em duas camadas; ver RELEASE.md. Risco residual de configuração alterada, eventos externos ou deploy manual. Não considerar a proteção uma autorização de publicação. NS-RISK-002 permanece aberto e bloqueia a execução das aplicações de desenvolvimento.
+
+## NS-RISK-002 — 2026-12-11
+
+Mitigação web implementada em candidato; validação dinâmica em falta. Android ainda não isolado; execução proibida. Não utilizar contas reais ou integrações externas durante testes. Risco aberto.
