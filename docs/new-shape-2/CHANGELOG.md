@@ -34,3 +34,9 @@
 - Registada aprovação dos quatro jobs e evidências do SDK web e do APK.
 - Adicionado teste Android de Auth, Firestore, telefone/PIN sintéticos em emulador descartável com regras de saída de rede. Execução por confirmar.
 - Proposta UX sem alterações à interface; identidade existente preservada. Sem publicação ou despesas adicionais.
+
+## 2026-12-11 — primeira etapa UX aprovada
+
+- Registo NS-DEC-007; início do painel PT e pesquisa de alunos em web/Android, saudação do portal web e foco visível. Sem novas consultas Firebase ou remoção de funcionalidades.
+- Diagnóstico do arranque do emulador Android reforçado; execução isolada ainda pendente.
+- Compilação e QA do candidato por confirmar. Sem alterações a main, produção ou dados reais.

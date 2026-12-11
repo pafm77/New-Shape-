@@ -172,6 +172,12 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
     }
   }, [requestedSubTab]);
 
+  // Display only already-loaded sessions; no additional Firestore query.
+  const day = new Date();
+  const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const dayEnd = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+  const todayCount = sessions.filter((s) => s.startMillis >= dayStart && s.startMillis < dayEnd).length;
+
   const openWa = (phone: string | null, message: string, lock: boolean) => {
     const url = buildWhatsAppUrl(phone, message, settings.whatsappWebMode);
     if (lock) onWhatsAppOpened();
@@ -180,6 +186,26 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
 
   return (
     <div className="space-y-4">
+      <section aria-label="Resumo do painel PT" className="space-y-3">
+        <div>
+          <h2 className="text-2xl font-extrabold tracking-tight text-[#F4F4F5]">Início</h2>
+          <p className="text-sm text-[#A1A1AA]">{day.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <button type="button" onClick={() => setSubTab('marcacoes')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left hover:border-[#EAB308]">
+            <Calendar aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums">{todayCount}</span>
+            <span className="block text-sm font-semibold">Sessões de hoje</span>
+            <span className="block text-xs text-[#A1A1AA]">Na agenda carregada</span>
+          </button>
+          <button type="button" onClick={() => setSubTab('confirm')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left hover:border-[#EAB308]">
+            <Clock aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums">{pendingQueue.length}</span>
+            <span className="block text-sm font-semibold">Por confirmar</span>
+            <span className="block text-xs text-[#A1A1AA]">Ver pedidos</span>
+          </button>
+        </div>
+      </section>
       {/* Sub-navigation: Por confirmar / Marcações / Semanas / Respostas / Mensagens / Definições */}
       <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-[#323238] bg-[#1B1B1E] p-1.5">
         {[
@@ -197,7 +223,8 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
             key={tab.id}
             type="button"
             onClick={() => setSubTab(tab.id)}
-            className={`min-h-[40px] flex-1 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold transition ${
+            aria-pressed={subTab === tab.id}
+            className={`min-h-[44px] flex-1 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold transition ${
               subTab === tab.id
                 ? 'bg-[#EAB308] text-[#121214]'
                 : 'text-[#A1A1AA] hover:bg-[#242429] hover:text-white'

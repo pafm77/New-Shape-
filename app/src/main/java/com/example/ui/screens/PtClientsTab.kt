@@ -179,7 +179,7 @@ fun PtClientsTab(
                     )
                 }
                 GoldPrimaryButton(
-                    text = "+ Novo Cliente",
+                    text = "+ Novo aluno",
                     onClick = { showNewClientDialog = true },
                     testTag = "add_client_button"
                 )
@@ -191,7 +191,8 @@ fun PtClientsTab(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Procurar nome ou telemóvel...") },
+                    label = { Text("Pesquisar aluno") },
+                    placeholder = { Text("Nome ou telemóvel") },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondaryDark) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),

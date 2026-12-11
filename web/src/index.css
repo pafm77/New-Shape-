@@ -34,3 +34,16 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #EAB308;
 }
+
+/* Keyboard access and reduced motion; preserve New Shape palette. */
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid #FACC15;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

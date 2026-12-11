@@ -54,7 +54,24 @@ fun PtHomeTab(
         }
     }
 
+    // Use the current loaded agenda, not a new database subscription.
+    val today = java.util.Calendar.getInstance()
+    val startOfDay = (today.clone() as java.util.Calendar).apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }
+    val endOfDay = (startOfDay.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, 1) }
+    val todayCount = state.sessions.count { it.startMillis >= startOfDay.timeInMillis && it.startMillis < endOfDay.timeInMillis }
     Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text("Início", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = TextPrimaryDark)
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeOverviewMetric(todayCount, "Sessões de hoje", "Agenda carregada", Modifier.weight(1f)) { selectedSubTab = 1 }
+                HomeOverviewMetric(state.pendingQueue.size, "Por confirmar", "Ver pedidos", Modifier.weight(1f)) { selectedSubTab = 0 }
+            }
+        }
         ScrollableTabRow(
             selectedTabIndex = selectedSubTab,
             containerColor = CharcoalSurface,
@@ -95,6 +112,22 @@ fun PtHomeTab(
             3 -> RespostasSection(state = state, viewModel = viewModel)
             4 -> MensagensOnlySection(state = state, viewModel = viewModel)
             5 -> PtSettingsSection(state = state, viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun HomeOverviewMetric(count: Int, label: String, hint: String, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        color = CharcoalSurface,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, HairlineBorder)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(count.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = NewShapeGoldBright)
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = TextPrimaryDark)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = TextSecondaryDark)
         }
     }
 }

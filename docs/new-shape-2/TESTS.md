@@ -39,3 +39,7 @@ Workflow 48877966120: job web-runtime falhou na preparação das ferramentas: Pl
 ## 2026-12-11 — execução web e inspeção APK
 
 CI 48878146060, SHA acc23467f363924641a0e0c7f5637a6260b064de: quatro jobs aprovados. Logs confirmam smoke test real de Auth/Firestore e PIN/telefone fictícios, ecrã de entrada, ausência de pedidos HTTP não locais encaminhados e manifest APK conforme. Novo teste Android instrumentado em preparação/CI; sem resultado nesta anotação. Não equivale a teste integral de regressão ou segurança. Não houve acesso a produção.
+
+## CI 48879607697 — 2026-12-11
+
+Web, Firestore, Android build/manifest e web-runtime aprovados. Android-runtime falhou antes do teste instrumentado: timeout do arranque e ligação recusada. Nova tentativa com diagnóstico e modo gráfico software; resultados pendentes. Alterações UX exigem builds e testes de navegação, pesquisa, pedidos, acessibilidade e regressão; não foram ainda validadas.

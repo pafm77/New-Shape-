@@ -35,3 +35,8 @@ CI 48876019306 concluído com sucesso nos três jobs. Próximos critérios: smok
 ## NS-TASK-003 — execução web e APK aprovados
 
 CI 48878146060 aprovado; resta validação Android dinâmica. Adicionado teste instrumentado com emulador e restrição de saída de rede. NS-TASK-007: proposta UX preparada sem alteração visual; aprovação do proprietário necessária antes de implementar design. NS-TASK-004 permanece seguinte prioridade de implementação.
+
+## Atualização — 2026-12-11
+
+- NS-TASK-007: conceito aprovado pelo proprietário; primeira implementação parcial web/Android no painel PT, pesquisa de alunos e portal web. Restantes ecrãs e QA por concluir.
+- NS-TASK-003: CI 48879607697 teve quatro jobs aprovados, mas android-runtime falhou no arranque do emulador (timeout, ligação recusada à porta 5554). Teste instrumentado não confirmado. Adicionado diagnóstico de arranque e ajustado modo gráfico para nova tentativa; proteção de rede preservada. NS-TEST-001 permanece aberto e segurança P0 continua prioritária. Não publicar.

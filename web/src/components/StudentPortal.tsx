@@ -649,6 +649,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
+              aria-current={tab === item.id ? "page" : undefined}
               className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-bold transition ${
                 tab === item.id
                   ? 'bg-[#EAB308] text-[#121214]'
@@ -780,6 +781,15 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         </header>
 
         <main className="mx-auto max-w-5xl px-4 py-5 space-y-4">
+          <section aria-label="Área do aluno" className="flex items-center gap-3">
+            <div aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#323238] bg-[#242429] text-lg font-bold text-[#FACC15]">
+              {firstName.slice(0, 1).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <h1 className="break-words text-2xl font-extrabold tracking-tight">Olá, {firstName}!</h1>
+              <p className="text-sm text-[#A1A1AA]">O teu treino, num só lugar.</p>
+            </div>
+          </section>
           {showInstallPrompt && (
             <StudentInstallBanner
               onInstalled={() =>

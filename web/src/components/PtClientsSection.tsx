@@ -236,14 +236,14 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
             {outrosCount > 0 ? ` · ${outrosCount} Outros` : ''}) · {clients.length} total
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <SecondaryButton onClick={() => setShowImportModal(true)}>
             <Upload className="h-4 w-4" />
             Importar CSV
           </SecondaryButton>
-          <GoldButton onClick={() => setShowNewModal(true)}>
+          <GoldButton className="flex-1 sm:flex-none" onClick={() => setShowNewModal(true)}>
             <Plus className="h-4 w-4" />
-            Novo Cliente
+            Novo aluno
           </GoldButton>
         </div>
       </div>
@@ -254,8 +254,9 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Procurar por nome ou telemóvel..."
-            className="pl-9"
+            placeholder="Pesquisar aluno por nome ou telemóvel"
+            aria-label="Pesquisar aluno por nome ou telemóvel"
+            className="min-h-[44px] pl-9"
           />
         </div>
         <label className="flex cursor-pointer items-center gap-2 text-xs text-[#A1A1AA]">
