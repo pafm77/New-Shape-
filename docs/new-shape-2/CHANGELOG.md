@@ -6,3 +6,8 @@
 - Preparados AGENTS.md e onze documentos iniciais; configuração de bloqueio de deploy automático acrescentada ao vercel.json da branch de desenvolvimento, por autorização expressa.
 - A confirmação da criação da branch, do diff e da ausência de publicação será registada no relatório de execução após escrita.
 - Nenhuma alteração funcional, deploy manual, acesso a dados reais ou despesa autorizada.
+
+## 2026-12-11 — validação documental do isolamento de publicação
+
+- Confirmados branch e 12 documentos iniciais; registo do comando Ignored Build Step fornecido pelo proprietário e dos resultados do teste local.
+- Preparados critérios da tarefa NS-TASK-003 e registadas limitações. Sem alteração funcional, regras de produção, deploy manual ou acesso a dados reais. Despesa adicional: 0 €.

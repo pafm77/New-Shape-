@@ -9,3 +9,7 @@ Não incluir detalhes sensíveis num repositório público. Usar registo privado
 | NS-RISK-003 | P0 | Perda ou incompatibilidade de dados | Backup viável, validação e teste de recuperação; aberto |
 | NS-RISK-004 | P0 | Exposição de informação sensível | Não incluir dados pessoais, segredos ou detalhes de falhas; aberto |
 | NS-RISK-005 | P1 | Esgotamento de quota Firestore | Medir baseline, otimizar e testar; aberto |
+
+## Atualização de 2026-12-11
+
+NS-RISK-001: mitigação configurada em duas camadas; ver RELEASE.md. Risco residual de configuração alterada, eventos externos ou deploy manual. Não considerar a proteção uma autorização de publicação. NS-RISK-002 permanece aberto e bloqueia a execução das aplicações de desenvolvimento.

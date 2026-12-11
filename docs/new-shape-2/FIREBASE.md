@@ -7,3 +7,15 @@ Ficheiros iniciais: web/src/services/firestoreRepository.ts, app/src/main/java/c
 Observações de código: existem consultas abrangentes de planos e itens, subscrições em tempo real, históricos sem limite em alguns fluxos, filtros por aluno e cache prevista/implementada em partes. O ficheiro firebase.json prevê emulador Firestore; o isolamento efetivo não foi validado. Não executar a app de desenvolvimento até validar o isolamento.
 
 Plano: obter métricas agregadas reais, mapear fluxos de alto consumo, medir leituras/escritas por cenário, aplicar paginação, filtros, carregamento seletivo, deduplicação e cache por utilizador com invalidação adequada; preservar sincronização crítica. Testar com dados sintéticos, estimar e medir separadamente. Não alterar regras nem faturação de produção.
+
+## NS-TASK-003 — plano de isolamento (P0)
+
+Proposta técnica a implementar exclusivamente na branch de desenvolvimento:
+
+1. Usar projeto local fictício demo-new-shape e configuração de emuladores Auth e Firestore independente; comandos com projeto explícito, sem credenciais reais. Garantir regras e identificador da base de teste compatíveis com o código.
+2. Web: configuração de teste explícita, sem fallback para produção; ligar ambos os emuladores antes das operações de autenticação ou dados; falhar de forma segura se a configuração for inválida. Isolar cache e integrações externas, incluindo Sheets e notificações.
+3. Android: variante de teste com applicationId distinto, assinatura de teste e inicialização de Firebase local antes de qualquer acesso; manter identificador e assinatura de produção. Validar emulador Android e autenticação fictícia, sem contas reais.
+4. Fixtures sintéticas com dois alunos e dois treinadores, incluindo PINs fictícios e formatos existentes. Não copiar dados reais nem alterar telefones, PINs, IDs ou históricos de produção.
+5. Critérios: configuração inválida bloqueia execução; nenhuma ligação a produção; fluxos essenciais e testes de regras em emulador; testes e evidências por SHA. Impedir acessos externos durante testes. Ambiente local observado com Node, npm e Java; Firebase CLI e Android SDK ainda por validar/provisionar. Sem faturação ou serviços pagos.
+
+Estado: plano preparado; implementação, builds e teste NS-TEST-001 não executados.

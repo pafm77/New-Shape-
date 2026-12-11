@@ -12,3 +12,10 @@ IDs iniciais propostos; reconciliar com os IDs já usados pelo Control Center an
 | NS-TASK-006 | P1 | QA | Criar matriz de regressão Android/web | Pendente |
 | NS-TASK-007 | P2 | DESIGN | Inventário de ecrãs e proposta de UX | Pendente |
 | NS-TASK-008 | P0 | DEVOPS/QA | Preparar backup e ensaiar recuperação | Pendente |
+
+## Atualização de 2026-12-11
+
+- NS-TASK-001: proteções confirmadas por leitura de vercel.json e configuração Custom fornecida pelo proprietário; teste local do comando aprovado. Produção READY no SHA de referência; nenhum deployment listado para a branch antes deste registo. Validação de eventos reais futuros ainda pendente; não provocar deployment de teste.
+- NS-TASK-002: branch e 12 ficheiros documentais confirmados no SHA 5dcad7c94741ef495e1013d2b5380080fcd427cb. Concluída quanto à criação.
+- NS-TASK-003: próxima prioridade P0; preparação técnica descrita em FIREBASE.md. Execução e testes ainda pendentes; não iniciar aplicações de desenvolvimento antes do isolamento.
+- Utilizar os IDs deste registo para as operações seguintes; eventuais referências históricas divergentes devem ser reconciliadas sem apagar informação.
