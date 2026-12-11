@@ -73,7 +73,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$APK" > "$RUNNER_TEMP/ns-manifest.xml"
           python3 scripts/verify-sandbox-apk.py "$RUNNER_TEMP/ns-manifest.xml"
   web-runtime:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       CI: 'true'

@@ -30,7 +30,7 @@ try {
   });
   const page = await context.newPage();
   await page.goto(origin + '/tests/sdk-smoke.html');
-  await page.waitForFunction(() => document.getElementById('result')?.textContent !== 'Pendente', { timeout: 60000 });
+  await page.waitForFunction(() => document.getElementById('result')?.textContent !== 'Pendente', undefined, { timeout: 60000 });
   assert.equal(await page.locator('#result').textContent(), 'PASS');
   assert.ok(observed.has('http://127.0.0.1:9099'), 'Auth emulator traffic missing');
   assert.ok(observed.has('http://127.0.0.1:8085'), 'Firestore emulator traffic missing');

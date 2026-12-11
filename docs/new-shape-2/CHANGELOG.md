@@ -26,3 +26,5 @@
 
 - Registada aprovação da compilação Android e web e testes existentes.
 - Adicionados smoke test de browser com SDK real, dados e PIN fictícios, rede HTTP local e inspeção do APK. Novos testes por executar; nenhuma alteração à produção.
+
+- Corrigida incompatibilidade do runner Playwright; nenhum teste de execução web confirmado na tentativa inicial.
