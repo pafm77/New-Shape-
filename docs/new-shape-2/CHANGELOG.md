@@ -21,3 +21,8 @@
 
 - Preparados identificador separado, inicialização Firebase local explícita, login sintético, cache em memória, proteção de backup e bloqueio de release.
 - CI Android adicionado sem publicação. Build e validação de execução por confirmar. Sem dados reais ou custos adicionais.
+
+## 2026-12-11 — reforço dos testes de isolamento
+
+- Registada aprovação da compilação Android e web e testes existentes.
+- Adicionados smoke test de browser com SDK real, dados e PIN fictícios, rede HTTP local e inspeção do APK. Novos testes por executar; nenhuma alteração à produção.

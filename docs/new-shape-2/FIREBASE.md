@@ -29,3 +29,7 @@ Estado: plano preparado; implementação, builds e teste NS-TEST-001 não execut
 ### Candidato Android isolado — 2026-12-11
 
 Variante debug exclusiva com sufixo .sandbox, assinatura debug padrão, release desativada, remoção da inicialização Firebase automática e configuração manual do projeto fictício. Auth e Firestore são ligados aos emuladores pelo alias fixo 10.0.2.2. Entrada apenas com duas identidades de teste predefinidas; cache Firestore em memória; backup Android desativado na variante. Alterações específicas da branch, não transportar para release. Não instalar/executar antes de validar build, manifest final, tráfego e testes de integração. Aprovação dos PT de teste e fixtures completos ainda pendentes.
+
+### Validação seguinte — 2026-12-11
+
+O workflow 48876019306 (SHA 7b44d528a63403ca146d766c90d6e02d5d6af866) confirmou build web, 10 testes de configuração, 15 testes de regras em emulador, build Android debug e execução dos testes unitários Android. Adicionados testes de execução web com Auth/Firestore local e dados sintéticos e verificação do manifest do APK compilado. O teste de browser limita pedidos HTTP observados a origens locais e bloqueia service workers; não prova isolamento de todo o sistema operativo. Execução dos novos testes pendente. Android em emulador e NS-TEST-001 integral permanecem por validar.

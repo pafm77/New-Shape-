@@ -27,3 +27,7 @@ Node 22.16.0: 10/10 testes da configuração pura de origens e projeto fictício
 ## 2026-12-11 — CI web e Firestore
 
 Workflow 48875270333, SHA 0354ed44c7cdfdcc8f0cfc0bb439c95a8a344000: execução concluída com sucesso. Job web inclui testes de configuração, npm ci e build; job firestore inclui os testes existentes das regras no emulador. Candidato Android: compilação debug e testes unitários configurados no CI; ainda sem evidência de execução. Nenhum teste dinâmico da aplicação Android/web foi confirmado.
+
+## 2026-12-11 — segunda execução CI
+
+SHA 7b44d528a63403ca146d766c90d6e02d5d6af866, workflow 48876019306: jobs web, firestore e android concluídos com sucesso. Logs confirmam 10/10 testes configuração, 15/15 regras, build web e BUILD SUCCESSFUL para assembleDebug/testDebugUnitTest. Novos testes de browser/SDK e manifest APK ainda pendentes; não contar como aprovados. Não executar Android em dispositivo real.
