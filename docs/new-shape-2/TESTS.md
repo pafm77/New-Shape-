@@ -91,3 +91,7 @@ SHA a1a42c1fbf1d65679d888c2152911f2b91356821: cinco jobs aprovados. Logs confirm
 ## CI 48954799515 — 2026-12-12
 
 Logs confirmam 6/6 primitivas PIN, 5/5 guardas, 17/17 regras existentes, 9/9 política experimental e recuperação de oito registos. Jobs web, firestore, web-runtime e android aprovados; android-runtime em curso na verificação. Quatro novos testes transacionais preparados para execução exclusivamente local, ainda sem resultado. Não representam autenticação integral.
+
+## CI 48955290820 e candidato seguinte
+
+Firestore aprovado: 5/5 guardas, 6/6 primitivas PIN, 17/17 regras existentes, 9/9 leitura experimental, 4/4 reserva transacional e recuperação de oito registos. Web, web-runtime e android aprovados. Android-runtime falhou antes de executar a app na resolução do plugin Compose 2.4.21. Candidato acrescenta cinco testes de associação e quatro testes de refrescamento de módulos, e repete uma vez o build de instrumentação somente perante falha de resolução de plugin. Resultado pendente. Não confundir protótipo com integração real.

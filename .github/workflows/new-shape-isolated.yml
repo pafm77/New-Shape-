@@ -13,6 +13,7 @@ on:
       - 'security/student-read-policy*'
       - 'security/pin-verification-prototype*'
       - 'security/pin-attempt-store-prototype*'
+      - 'security/student-binding-prototype*'
       - 'scripts/firestore-test-target*.cjs'
       - 'scripts/synthetic-recovery.cjs'
       - 'firestore.rules'
@@ -77,6 +78,12 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
           "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test security/pin-attempt-store-prototype.test.cjs"
+      - name: Verify experimental student binding
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test security/student-binding-prototype.test.cjs"
       - name: Rehearse synthetic Firestore backup and restore
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
@@ -159,7 +166,16 @@ jobs:
           test -f "$ANDROID_AVD_HOME/ns_sandbox.avd/config.ini"
           emulator -list-avds | grep -Fx ns_sandbox
           npm install --prefix "$RUNNER_TEMP/ns-android" --no-audit --no-fund --save-exact firebase-tools@14.27.0
-          bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+          set -o pipefail
+          build_log="$RUNNER_TEMP/ns-gradle-build.log"
+          if bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon 2>&1 | tee "$build_log"; then
+            echo "Android build succeeded"
+          elif grep -Eq 'Plugin .* was not found in any of the following sources:' "$build_log"; then
+            echo "::warning::Dependency resolution failed; retrying the same build once"
+            bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+          else
+            exit 1
+          fi
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/ns-android-manifest.xml"
           python3 scripts/verify-sandbox-apk.py "$RUNNER_TEMP/ns-android-manifest.xml"
       - name: Test Android SDK on local emulators only

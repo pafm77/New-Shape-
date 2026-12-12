@@ -31,3 +31,7 @@ Preparadas primitivas Node independentes para verificar formato PBKDF2 existente
 ## NS-TASK-004 — armazenamento experimental de tentativas
 
 CI 48954799515: seis testes de primitivas PIN aprovados; quatro jobs aprovados, android-runtime em curso na verificação. Preparado protótipo independente de reserva transacional por identidade estável e estúdio, com quatro testes Firestore em emulador descartável: concorrência, separação, estado inválido e negação de acesso direto na política experimental. Sem endpoint, sem SDK privilegiado de produção, sem integração ou mudança de regras atuais. A verificação de identidade, serviço de confiança, proteção contra abuso global, controlo de custos, revogação e recuperação permanecem pendentes. Não publicar.
+
+## 2026-12-12 — associação experimental de identidade
+
+CI 48955290820: quatro testes de reserva transacional aprovados. Candidato de associação experimental combina reserva, validação do PIN e transação de associação; evita reatribuição ou reativação automática. Cinco testes sintéticos adicionais, incluindo concorrência e leitura autorizada. Sem endpoint, validação real de token, resolução real de identidade, emissão de token, controlo global de abuso ou integração no portal. A identidade fornecida deve ser verificada pelo serviço de confiança, nunca pelo cliente. Revogação, recuperação, compatibilidade e infraestrutura/custo ainda por validar. Não publicar.

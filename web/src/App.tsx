@@ -761,7 +761,7 @@ export function App() {
     !(isExternalStudentPortal && !externalScopedClientId);
 
   const loadSecondaryBundle = useCallback(
-    async (bundle: repo.SecondaryBundleKey, force = false) => {
+    async function loadBundle(bundle: repo.SecondaryBundleKey, force = false): Promise<void> {
       if (!canFetchSecondary || !studioUid || auth.currentUser?.uid !== authUser?.uid) return;
       if (!force && (loadedBundlesRef.current[bundle] || secondaryGate.has(bundle))) {
         return;
@@ -770,7 +770,8 @@ export function App() {
       if (bundle === 'announcements' && !isStudioOwner) return;
       if (bundle === 'payments' && !externalScopedClientId && !isSuperAdmin) return;
 
-      const token = secondaryGate.begin(bundle, force);
+      if (force && !secondaryGate.queueRefresh(bundle)) return;
+      const token = secondaryGate.begin(bundle);
       if (!token) return;
       const current = () => secondaryGate.isCurrent(bundle, token) && auth.currentUser?.uid === authUser?.uid;
       try {
@@ -816,7 +817,9 @@ export function App() {
       } catch (err) {
         if (current()) handleFirestoreError(err);
       } finally {
-        secondaryGate.finish(bundle, token);
+        if (secondaryGate.finish(bundle, token)) {
+          void loadBundle(bundle, true);
+        }
       }
     },
     [canFetchSecondary, studioUid, externalScopedClientId, isStudioOwner, isSuperAdmin, secondaryGate, authUser?.uid]
@@ -825,11 +828,11 @@ export function App() {
   // Auto-refresh a one-time secondary bundle right after local writes mutate its collections
   useEffect(() => {
     return repo.onSecondaryBundleDirty((bundle) => {
-      if (loadedBundlesRef.current[bundle]) {
+      if (loadedBundlesRef.current[bundle] || secondaryGate.has(bundle)) {
         void loadSecondaryBundle(bundle, true);
       }
     });
-  }, [loadSecondaryBundle]);
+  }, [loadSecondaryBundle, secondaryGate]);
 
   // One-time load of PT message templates (only ~5 docs, no permanent realtime listener)
   useEffect(() => {

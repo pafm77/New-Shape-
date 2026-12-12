@@ -2,9 +2,10 @@
 export function createRequestGate<K>() {
   let active = false;
   const requests = new Map<K, symbol>();
+  const pending = new Set<K>();
   return {
     activate() { active = true; },
-    invalidate() { active = false; requests.clear(); },
+    invalidate() { active = false; requests.clear(); pending.clear(); },
     has(key: K) { return active && requests.has(key); },
     begin(key: K, force = false): symbol | null {
       if (!active || (!force && requests.has(key))) return null;
@@ -15,8 +16,17 @@ export function createRequestGate<K>() {
     isCurrent(key: K, token: symbol) {
       return active && requests.get(key) === token;
     },
-    finish(key: K, token: symbol) {
-      if (requests.get(key) === token) requests.delete(key);
+    // A burst during a fetch needs at most one trailing refresh.
+    queueRefresh(key: K): boolean {
+      if (!active) return false;
+      if (!requests.has(key)) return true;
+      pending.add(key);
+      return false;
+    },
+    finish(key: K, token: symbol): boolean {
+      if (!active || requests.get(key) !== token) return false;
+      requests.delete(key);
+      return pending.delete(key);
     },
   };
 }

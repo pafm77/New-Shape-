@@ -67,3 +67,7 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-004: protótipo independente de validação PIN compatível e transição de limite de tentativas; seis testes novos. Integração, armazenamento atómico, serviço de confiança e custos pendentes; CI por confirmar.
 
 - NS-TASK-004: 6/6 testes PIN do CI 48954799515 aprovados. Preparado protótipo transacional e quatro testes isolados adicionais; resultado pendente. Sem alteração do login existente. NS-TASK-008: recuperação sintética voltou a passar.
+
+- NS-TASK-004: quatro testes de concorrência aprovados no CI 48955290820; candidato de associação de identidade com cinco testes novos. Sem integração de produção.
+- NS-TASK-005: primeira otimização de refrescamentos web implementada com quatro testes de agendamento. Medição real ainda pendente.
+- NS-TASK-003: falha Android-runtime em 48955290820 na resolução do plugin Compose 2.4.21; quatro outros jobs aprovados. Mantida versão de dependência; repetição única e condicionada à mensagem de resolução, sem ignorar erros de build ou testes. CI novo pendente.

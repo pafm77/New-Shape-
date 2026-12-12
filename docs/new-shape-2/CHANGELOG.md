@@ -62,3 +62,5 @@
 - Registada recuperação sintética aprovada; preparadas primitivas independentes de verificação PIN e limite de tentativas, com seis testes. Sem serviço publicado, alterações de regras ou dados reais.
 
 - Preparado armazenamento transacional experimental de tentativas e quatro testes de concorrência, separação e falha segura. Sem integração de produção ou alterações de regras.
+
+- Associação de identidade experimental, redução de refrescamentos web redundantes e nove novos testes. Retry Android condicionado a falha de resolução do plugin, sem modificar versões. Nenhuma publicação, regra atual ou dado real alterado.
