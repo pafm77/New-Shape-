@@ -8,6 +8,7 @@ on:
       - 'app/**'
       - 'gradle/**'
       - 'build.gradle.kts'
+      - 'settings.gradle.kts'
       - 'firestore.test.js'
       - 'security/student-read-policy*'
       - 'scripts/firestore-test-target*.cjs'

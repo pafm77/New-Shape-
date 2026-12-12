@@ -12,7 +12,7 @@ const memberA = 'synthetic-member-a';
 const memberB = 'synthetic-member-b';
 const collections = ['payments', 'physical_assessments', 'workout_plans'];
 let env;
-const dbFor = uid => env.authenticatedContext(uid).firestore();
+const dbFor = (uid, claims = {}) => env.authenticatedContext(uid, claims).firestore();
 const records = (db, kind, studioId = studio) => db.collection(`users/${studioId}/${kind}`);
 const grant = (db, uid) => records(db, 'student_access').doc(uid);
 
@@ -79,7 +79,7 @@ test('client SDK cannot provision or reassign a grant', async () => {
   }
 });
 test('owner can list own records but prototype grants no writes', async () => {
-  const db = dbFor(studio);
+  const db = dbFor(studio, { billingAdmin: true });
   for (const kind of collections) {
     const col = records(db,kind);
     const snapshot = await assertSucceeds(col.get());
@@ -88,4 +88,14 @@ test('owner can list own records but prototype grants no writes', async () => {
     await assertFails(col.doc('a').update({synthetic:false}));
     await assertFails(records(db,kind,otherStudio).doc('a').get());
   }
+});
+
+test('trainer without billing privilege cannot read payments', async () => {
+  const ordinary = dbFor(studio);
+  await assertFails(records(ordinary, 'payments').doc('a').get());
+  await assertFails(records(ordinary, 'payments').get());
+  await assertSucceeds(records(ordinary, 'physical_assessments').doc('a').get());
+  await assertSucceeds(records(ordinary, 'workout_plans').get());
+  // A billing privilege never grants access to another studio.
+  await assertFails(records(dbFor(otherStudio, { billingAdmin: true }), 'payments').get());
 });

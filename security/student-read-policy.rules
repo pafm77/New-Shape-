@@ -21,7 +21,7 @@ service cloud.firestore {
     // Read-only policy prototype for private records. Writes and all other
     // collections intentionally remain denied, including for the owner.
     match /users/{studio}/payments/{record} {
-      allow read: if owner(studio) || student(studio, resource.data.clientId);
+      allow read: if (owner(studio) && request.auth.token.get('billingAdmin', false) == true) || student(studio, resource.data.clientId);
     }
     match /users/{studio}/physical_assessments/{record} {
       allow read: if owner(studio) || student(studio, resource.data.clientId);

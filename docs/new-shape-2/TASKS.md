@@ -56,3 +56,5 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-004: CI 48904331675 (cde92bf) confirmou 18/18 testes web e build; quatro jobs aprovados, android-runtime ainda em curso no momento da verificação. Candidato seguinte reforça estado PT e subscrições principais; CI e regressão por validar.
 
 - NS-TASK-004: candidato independente de política de leitura individual e seis testes de autorização sintética preparados. Sem integração na aplicação, sem mudança das regras atuais. Próximos critérios: CI, desenho do provisionamento autenticado, compatibilidade, cobertura de escrita, migração/reversão e validação de custo zero.
+
+- NS-TASK-004: primeira suite experimental 6/6 aprovada em CI 48906060329. Acrescentado critério de separação de faturação e teste; candidato parcial, não integrado. NS-TASK-003: duas execuções recentes de android-runtime falharam na resolução do plugin Foojay, antes de executar a app; removida dependência do resolvedor automático apenas da branch sandbox, que usa JDK 21 já instalado. Compilação e execução Android a confirmar.

@@ -52,3 +52,5 @@
 - Reforço da vinculação de estado PT e ciclo de vida das subscrições principais web, quatro testes unitários associados; CI pendente. Sem alteração a produção ou regras Firebase.
 
 - Candidato independente de política de leitura individual e seis testes de autorização; apenas emulador. Regras existentes e aplicação não modificadas. CI pendente.
+
+- Confirmados 6/6 testes da política experimental de leitura. Reforço da distinção de acesso à faturação e remoção do resolvedor JDK automático desnecessário no sandbox, devido a falha recorrente do CI. Novo resultado pendente. Sem publicação ou alteração de dados reais.

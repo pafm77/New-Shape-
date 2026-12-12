@@ -71,3 +71,7 @@ CI 48904331675: 18/18 unitários web e build aprovados; web-runtime, firestore e
 ## Política experimental de leitura individual (2026-12-12)
 
 Seis testes de autorização em emulador descartável, usando dois alunos e dois estúdios fictícios. Regras experimentais carregadas apenas pela suite independente, após a suite de regressão existente em execução separada do emulador. Validação CI pendente. Não equivale à validação do portal atual ou de uma atualização de produção.
+
+## CI 48906060329 e ajuste Android
+
+Job firestore aprovado: 5/5 testes da configuração de alvo, 17/17 testes de regras existentes, 6/6 testes do protótipo de leitura individual. Job web aprovado. Android-runtime de 48905181522 e 48905398237 falhou ao resolver plugin org.gradle.toolchains.foojay-resolver-convention 1.0.0 antes de executar instrumentação. Candidato remove o resolvedor automático JDK apenas da branch sandbox; os jobs fornecem JAVA_HOME do JDK 21 e o módulo não declara toolchain. Nova execução por confirmar. Acrescentado teste sintético de separação de faturação (7.º do protótipo), ainda pendente.
