@@ -65,3 +65,5 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 
 - NS-TASK-008: CI 48953225141 aprovou os cinco jobs e o ensaio de recuperação de oito registos sintéticos. Backup real e Auth ainda pendentes.
 - NS-TASK-004: protótipo independente de validação PIN compatível e transição de limite de tentativas; seis testes novos. Integração, armazenamento atómico, serviço de confiança e custos pendentes; CI por confirmar.
+
+- NS-TASK-004: 6/6 testes PIN do CI 48954799515 aprovados. Preparado protótipo transacional e quatro testes isolados adicionais; resultado pendente. Sem alteração do login existente. NS-TASK-008: recuperação sintética voltou a passar.

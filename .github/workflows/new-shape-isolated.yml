@@ -12,6 +12,7 @@ on:
       - 'firestore.test.js'
       - 'security/student-read-policy*'
       - 'security/pin-verification-prototype*'
+      - 'security/pin-attempt-store-prototype*'
       - 'scripts/firestore-test-target*.cjs'
       - 'scripts/synthetic-recovery.cjs'
       - 'firestore.rules'
@@ -70,6 +71,12 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
           "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test security/student-read-policy.test.cjs"
+      - name: Verify experimental atomic PIN attempt reservations
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test security/pin-attempt-store-prototype.test.cjs"
       - name: Rehearse synthetic Firestore backup and restore
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"

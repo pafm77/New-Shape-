@@ -87,3 +87,7 @@ Novo teste de exportação/importação do emulador Firestore entre duas instân
 ## CI 48953225141 — recuperação sintética aprovada
 
 SHA a1a42c1fbf1d65679d888c2152911f2b91356821: cinco jobs aprovados. Logs confirmam 5/5 guardas, 17/17 regras existentes, 9/9 política experimental; exportação e importação em instâncias separadas e oito registos recuperados com valores e tipos coincidentes. Sem dados reais. Acrescentados seis testes de primitivas PIN no lado de confiança, sem rede; resultado do novo CI pendente.
+
+## CI 48954799515 — 2026-12-12
+
+Logs confirmam 6/6 primitivas PIN, 5/5 guardas, 17/17 regras existentes, 9/9 política experimental e recuperação de oito registos. Jobs web, firestore, web-runtime e android aprovados; android-runtime em curso na verificação. Quatro novos testes transacionais preparados para execução exclusivamente local, ainda sem resultado. Não representam autenticação integral.

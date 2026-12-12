@@ -60,3 +60,5 @@
 - Preparado ensaio de recuperação Firestore exclusivamente sintético, integrado no CI. Documentados limites e critérios de recuperação real. Sem alterações funcionais, de regras ou publicação.
 
 - Registada recuperação sintética aprovada; preparadas primitivas independentes de verificação PIN e limite de tentativas, com seis testes. Sem serviço publicado, alterações de regras ou dados reais.
+
+- Preparado armazenamento transacional experimental de tentativas e quatro testes de concorrência, separação e falha segura. Sem integração de produção ou alterações de regras.
