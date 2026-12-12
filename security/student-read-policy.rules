@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(studio) { return signedIn() && request.auth.uid == studio; }
+    function grantPath(studio) {
+      return /databases/$(database)/documents/users/$(studio)/student_access/$(request.auth.uid);
+    }
+    function student(studio, client) {
+      return signedIn() && client is string && client.size() > 0 &&
+        exists(grantPath(studio)) &&
+        get(grantPath(studio)).data.active == true &&
+        get(grantPath(studio)).data.clientId == client;
+    }
+    match /users/{studio}/student_access/{member} {
+      // Only a trusted provisioning service can assign or revoke this binding.
+      allow get: if owner(studio) || (signedIn() && request.auth.uid == member);
+      allow list: if owner(studio);
+      allow write: if false;
+    }
+    // Read-only policy prototype for private records. Writes and all other
+    // collections intentionally remain denied, including for the owner.
+    match /users/{studio}/payments/{record} {
+      allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
+    match /users/{studio}/physical_assessments/{record} {
+      allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
+    match /users/{studio}/workout_plans/{record} {
+      allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

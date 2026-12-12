@@ -54,3 +54,5 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-004: primeira alteração defensiva da sincronização web e cinco testes de ciclo de vida preparados. Revisão das permissões continua aberta; regras, autenticação e formatos de dados não alterados. CI pendente.
 
 - NS-TASK-004: CI 48904331675 (cde92bf) confirmou 18/18 testes web e build; quatro jobs aprovados, android-runtime ainda em curso no momento da verificação. Candidato seguinte reforça estado PT e subscrições principais; CI e regressão por validar.
+
+- NS-TASK-004: candidato independente de política de leitura individual e seis testes de autorização sintética preparados. Sem integração na aplicação, sem mudança das regras atuais. Próximos critérios: CI, desenho do provisionamento autenticado, compatibilidade, cobertura de escrita, migração/reversão e validação de custo zero.

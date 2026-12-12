@@ -9,6 +9,7 @@ on:
       - 'gradle/**'
       - 'build.gradle.kts'
       - 'firestore.test.js'
+      - 'security/student-read-policy*'
       - 'scripts/firestore-test-target*.cjs'
       - 'firestore.rules'
       - 'firebase.test.json'
@@ -58,6 +59,12 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
           "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test firestore.test.js"
+      - name: Validate independent student read-policy prototype
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test security/student-read-policy.test.cjs"
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 20

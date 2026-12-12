@@ -13,3 +13,7 @@ Revisão de autorização e ciclo de vida da sessão iniciada. Candidato de melh
 ## NS-TASK-004 — identidade e subscrições
 
 Reforço do ciclo de vida da sessão web: validação do estado PT vinculada à identidade ativa, fonte de estado por subscrição e limpeza/encerramento das subscrições principais ao mudar de contexto. Quatro testes unitários de resolução do estado PT. Sem alteração de formatos, permissões Firebase ou login de produção. Regressão integral e autorização no servidor permanecem pendentes. Não publicar.
+
+## NS-TASK-004 — candidato independente de autorização individual (2026-12-12)
+
+Política experimental, somente de leitura, para três categorias de registos privados, com associação de identidade provisionada por serviço de confiança e negação por omissão. Seis testes com dados fictícios verificam acesso próprio, consultas filtradas, separação entre alunos/estúdios, revogação e negação de escritas. O ficheiro experimental não substitui firestore.rules nem é referenciado por configuração de publicação. O CI carrega-o exclusivamente num emulador descartável separado da execução de regressão existente. Não representa a política completa da app. A implementação do serviço de associação, autenticação compatível com PINs existentes, autorização de escrita, outros perfis, migração e custos ainda requer análise e validação. Nenhum dado real foi consultado ou alterado; não publicar.

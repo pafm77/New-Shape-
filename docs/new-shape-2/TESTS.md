@@ -67,3 +67,7 @@ Candidato: validação independente e estrita do alvo fictício e endpoints loca
 ## Estado PT e subscrições web
 
 CI 48904331675: 18/18 unitários web e build aprovados; web-runtime, firestore e android concluídos com sucesso, android-runtime ainda em curso na verificação. Acrescentados quatro casos de estado PT por identidade; ainda sem resultado no novo commit. Teste funcional de troca de sessão, aprovação/revogação e carregamento de histórico por executar. Não substitui autorização de servidor.
+
+## Política experimental de leitura individual (2026-12-12)
+
+Seis testes de autorização em emulador descartável, usando dois alunos e dois estúdios fictícios. Regras experimentais carregadas apenas pela suite independente, após a suite de regressão existente em execução separada do emulador. Validação CI pendente. Não equivale à validação do portal atual ou de uma atualização de produção.

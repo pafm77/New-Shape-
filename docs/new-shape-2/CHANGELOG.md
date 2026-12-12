@@ -50,3 +50,5 @@
 - Primeira melhoria defensiva da sincronização web e testes unitários associados; sem alteração de regras, PINs, dados, publicação ou faturação. CI pendente.
 
 - Reforço da vinculação de estado PT e ciclo de vida das subscrições principais web, quatro testes unitários associados; CI pendente. Sem alteração a produção ou regras Firebase.
+
+- Candidato independente de política de leitura individual e seis testes de autorização; apenas emulador. Regras existentes e aplicação não modificadas. CI pendente.
