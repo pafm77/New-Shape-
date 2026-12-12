@@ -83,3 +83,7 @@ SHA af31658391129f5d273d00dfec160e57fb75d598: cinco jobs concluídos com sucesso
 ## NS-TEST-009 — ensaio de recuperação sintética
 
 Novo teste de exportação/importação do emulador Firestore entre duas instâncias descartáveis. Oito documentos fictícios em sete caminhos de coleção, comparação integral dos valores, IDs e contagens; preservação de hash PIN e strings de telefone. CI pendente. Não prova backup da produção, recuperação de Auth ou compatibilidade de uma migração real.
+
+## CI 48953225141 — recuperação sintética aprovada
+
+SHA a1a42c1fbf1d65679d888c2152911f2b91356821: cinco jobs aprovados. Logs confirmam 5/5 guardas, 17/17 regras existentes, 9/9 política experimental; exportação e importação em instâncias separadas e oito registos recuperados com valores e tipos coincidentes. Sem dados reais. Acrescentados seis testes de primitivas PIN no lado de confiança, sem rede; resultado do novo CI pendente.

@@ -62,3 +62,6 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-004: CI 48906296809 aprovou cinco jobs. Candidato de leitura individual ampliado a cinco categorias de registos, com dois casos adicionais. Sem alteração às regras atuais; CI novo pendente. Autorização integral, provisionamento e compatibilidade da atualização ainda pendentes.
 
 - NS-TASK-008: ensaio automatizado de exportação/importação Firestore fictícia preparado. Oito documentos de teste e comparação pós-recuperação; CI pendente. Backup real, Auth e plano de recuperação integral ainda não validados. Sem acesso a dados reais.
+
+- NS-TASK-008: CI 48953225141 aprovou os cinco jobs e o ensaio de recuperação de oito registos sintéticos. Backup real e Auth ainda pendentes.
+- NS-TASK-004: protótipo independente de validação PIN compatível e transição de limite de tentativas; seis testes novos. Integração, armazenamento atómico, serviço de confiança e custos pendentes; CI por confirmar.

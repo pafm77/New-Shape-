@@ -11,6 +11,7 @@ on:
       - 'settings.gradle.kts'
       - 'firestore.test.js'
       - 'security/student-read-policy*'
+      - 'security/pin-verification-prototype*'
       - 'scripts/firestore-test-target*.cjs'
       - 'scripts/synthetic-recovery.cjs'
       - 'firestore.rules'
@@ -53,6 +54,8 @@ jobs:
           node-version: '22'
       - name: Verify synthetic test target without SDK or network
         run: node --test scripts/firestore-test-target.test.cjs
+      - name: Test trusted PIN verification primitives without network
+        run: node --test security/pin-verification-prototype.test.cjs
       - name: Install test dependencies
         run: npm install --prefix "$RUNNER_TEMP/ns-tools" --no-audit --no-fund --save-exact firebase-tools@14.27.0 firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
       - name: Run existing rules tests on loopback only

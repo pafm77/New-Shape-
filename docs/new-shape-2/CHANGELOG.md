@@ -58,3 +58,5 @@
 - Ampliação da política independente de leitura individual e dois novos casos de regressão, apenas em emulador. Registado CI 48906296809 aprovado. Nenhuma alteração às regras de publicação ou dados reais.
 
 - Preparado ensaio de recuperação Firestore exclusivamente sintético, integrado no CI. Documentados limites e critérios de recuperação real. Sem alterações funcionais, de regras ou publicação.
+
+- Registada recuperação sintética aprovada; preparadas primitivas independentes de verificação PIN e limite de tentativas, com seis testes. Sem serviço publicado, alterações de regras ou dados reais.
