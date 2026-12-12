@@ -9,6 +9,7 @@ on:
       - 'gradle/**'
       - 'build.gradle.kts'
       - 'firestore.test.js'
+      - 'scripts/firestore-test-target*.cjs'
       - 'firestore.rules'
       - 'firebase.test.json'
       - 'scripts/verify-sandbox-apk.py'
@@ -47,6 +48,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Verify synthetic test target without SDK or network
+        run: node --test scripts/firestore-test-target.test.cjs
       - name: Install test dependencies
         run: npm install --prefix "$RUNNER_TEMP/ns-tools" --no-audit --no-fund --save-exact firebase-tools@14.27.0 firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
       - name: Run existing rules tests on loopback only

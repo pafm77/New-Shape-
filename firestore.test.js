@@ -1,3 +1,5 @@
+const { requireSyntheticTestTarget } = require("./scripts/firestore-test-target.cjs");
+const { projectId: PROJECT_ID, host: emulatorHost, port: emulatorPort } = requireSyntheticTestTarget();
 const {
   initializeTestEnvironment,
   assertFails,
@@ -7,18 +9,11 @@ const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
 
 let testEnv;
-const PROJECT_ID = process.env.GCP_PROJECT || "demo-new-shape";
-if (PROJECT_ID !== "demo-new-shape") throw new Error("Synthetic project required.");
 const ALICE_UID = "alice_pt_123";
 const ADMIN_EMAIL = "pafm77pedrinho77@gmail.com";
 const BOB_UID = "bob_pt_456";
 const BOB_EMAIL = "outro.pt@newshape.pt";
 
-const [emulatorHost, emulatorPortStr] = (
-  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
-).split(":");
-const emulatorPort = parseInt(emulatorPortStr, 10);
-if (emulatorHost !== "127.0.0.1" || emulatorPortStr !== "8085") throw new Error("Local Firestore emulator required.");
 
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
@@ -1692,4 +1687,42 @@ test("WorkoutPlan supports activeUntilDate and sourcePlanId with strict date val
   );
 });
 
+test("Revoked membership denies further studio document and collection reads", async () => {
+  const memberUid = "synthetic_revoked_member";
+  const studio = "users/" + ALICE_UID;
+  const otherStudio = "users/" + BOB_UID;
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await db.doc(studio + "/portal_members/" + memberUid).set({ memberUid });
+    await db.doc(otherStudio + "/portal_members/" + memberUid).set({ memberUid });
+    for (const collection of ["clients", "physical_assessments", "workout_plans"]) {
+      await db.doc(studio + "/" + collection + "/synthetic_record").set({ synthetic: true });
+    }
+    await db.doc(otherStudio + "/clients/synthetic_record").set({ synthetic: true });
+  });
+  const member = testEnv.authenticatedContext(memberUid).firestore();
+  const owner = testEnv.authenticatedContext(ALICE_UID).firestore();
+  for (const collection of ["clients", "physical_assessments", "workout_plans"]) {
+    await assertSucceeds(member.doc(studio + "/" + collection + "/synthetic_record").get());
+    await assertSucceeds(member.collection(studio + "/" + collection).get());
+  }
+  await assertSucceeds(owner.doc(studio + "/portal_members/" + memberUid).delete());
+  for (const collection of ["clients", "physical_assessments", "workout_plans"]) {
+    await assertFails(member.doc(studio + "/" + collection + "/synthetic_record").get());
+    await assertFails(member.collection(studio + "/" + collection).get());
+  }
+  await assertSucceeds(member.doc(otherStudio + "/clients/synthetic_record").get());
+  await assertSucceeds(owner.doc(studio + "/clients/synthetic_record").get());
+});
 
+test("Unrecognized paths remain denied even to authenticated owners", async () => {
+  const path = "users/" + ALICE_UID + "/synthetic_unknown_collection/record";
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await context.firestore().doc(path).set({ synthetic: true });
+  });
+  for (const db of [testEnv.unauthenticatedContext().firestore(), testEnv.authenticatedContext(ALICE_UID).firestore()]) {
+    await assertFails(db.doc(path).get());
+    await assertFails(db.doc(path).set({ synthetic: false }));
+    await assertFails(db.doc(path).delete());
+  }
+});

@@ -59,3 +59,7 @@ CI 48902120768, SHA c8a9dd80801748a267aac823708e110138c0a5ad: cinco jobs conclu�
 ## Testes de ciclo de vida de pedidos web
 
 Cinco novos testes unitários: estado inativo, deduplicação por módulo, atualização concorrente, invalidação e separação de ciclos de vida. Incluídos no job web. Execução ainda por confirmar. Não substituem teste funcional de mudança de sessão nem testes de autorização de servidor.
+
+## NS-DEVOPS-003 — proteção adicional dos testes (2026-12-12)
+
+Candidato: validação independente e estrita do alvo fictício e endpoints locais antes de importar o SDK; cinco testes unitários sem rede e dois testes de regras sobre revogação de associação e negação por omissão, apenas com dados sintéticos. Nenhuma regra Firebase alterada. Resultados desta alteração pendentes de CI. A autorização individual por aluno continua em auditoria P0; não publicar detalhes sensíveis neste repositório público.
