@@ -12,6 +12,7 @@ on:
       - 'firestore.test.js'
       - 'security/student-read-policy*'
       - 'scripts/firestore-test-target*.cjs'
+      - 'scripts/synthetic-recovery.cjs'
       - 'firestore.rules'
       - 'firebase.test.json'
       - 'scripts/verify-sandbox-apk.py'
@@ -66,6 +67,17 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
           "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test security/student-read-policy.test.cjs"
+      - name: Rehearse synthetic Firestore backup and restore
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          CLI="$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase"
+          work="$(mktemp -d "$RUNNER_TEMP/ns-recovery.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore --export-on-exit="$work/backup" "node scripts/synthetic-recovery.cjs seed"
+          test -s "$work/backup/firebase-export-metadata.json"
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore --import="$work/backup" "node scripts/synthetic-recovery.cjs verify"
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 20

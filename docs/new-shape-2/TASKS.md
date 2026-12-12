@@ -60,3 +60,5 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-004: primeira suite experimental 6/6 aprovada em CI 48906060329. Acrescentado critério de separação de faturação e teste; candidato parcial, não integrado. NS-TASK-003: duas execuções recentes de android-runtime falharam na resolução do plugin Foojay, antes de executar a app; removida dependência do resolvedor automático apenas da branch sandbox, que usa JDK 21 já instalado. Compilação e execução Android a confirmar.
 
 - NS-TASK-004: CI 48906296809 aprovou cinco jobs. Candidato de leitura individual ampliado a cinco categorias de registos, com dois casos adicionais. Sem alteração às regras atuais; CI novo pendente. Autorização integral, provisionamento e compatibilidade da atualização ainda pendentes.
+
+- NS-TASK-008: ensaio automatizado de exportação/importação Firestore fictícia preparado. Oito documentos de teste e comparação pós-recuperação; CI pendente. Backup real, Auth e plano de recuperação integral ainda não validados. Sem acesso a dados reais.

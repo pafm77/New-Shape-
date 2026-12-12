@@ -79,3 +79,7 @@ Job firestore aprovado: 5/5 testes da configuração de alvo, 17/17 testes de re
 ## CI 48906296809 — 2026-12-12
 
 SHA af31658391129f5d273d00dfec160e57fb75d598: cinco jobs concluídos com sucesso. Logs: web 22/22, guarda alvo 5/5, regras existentes 17/17, política experimental 7/7. Android-runtime aprovado. Candidato seguinte amplia os testes da política de leitura a cinco categorias e acrescenta dois casos, incluindo negação de escrita e dados sem associação. Resultados novos ainda pendentes. Não confundir a suite experimental com regras em produção.
+
+## NS-TEST-009 — ensaio de recuperação sintética
+
+Novo teste de exportação/importação do emulador Firestore entre duas instâncias descartáveis. Oito documentos fictícios em sete caminhos de coleção, comparação integral dos valores, IDs e contagens; preservação de hash PIN e strings de telefone. CI pendente. Não prova backup da produção, recuperação de Auth ou compatibilidade de uma migração real.

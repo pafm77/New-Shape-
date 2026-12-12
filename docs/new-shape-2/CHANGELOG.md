@@ -56,3 +56,5 @@
 - Confirmados 6/6 testes da política experimental de leitura. Reforço da distinção de acesso à faturação e remoção do resolvedor JDK automático desnecessário no sandbox, devido a falha recorrente do CI. Novo resultado pendente. Sem publicação ou alteração de dados reais.
 
 - Ampliação da política independente de leitura individual e dois novos casos de regressão, apenas em emulador. Registado CI 48906296809 aprovado. Nenhuma alteração às regras de publicação ou dados reais.
+
+- Preparado ensaio de recuperação Firestore exclusivamente sintético, integrado no CI. Documentados limites e critérios de recuperação real. Sem alterações funcionais, de regras ou publicação.
