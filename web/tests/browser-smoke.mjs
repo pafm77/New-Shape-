@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { seedPtBrowserFixtures, approvedEmail, pendingEmail, password, clientName, planTitle } from './pt-browser-fixtures.mjs';
+import { seedPtBrowserFixtures, approvedEmail, pendingEmail, password, clientName, planTitle, otherApprovedEmail, otherClientName, otherPlanTitle } from './pt-browser-fixtures.mjs';
 const tools = process.env.NS_TOOLS;
 if (!tools) throw Error('NS_TOOLS missing');
 const require = createRequire(join(tools, 'package.json'));
@@ -67,6 +67,24 @@ try {
   assert.equal(await page.getByText(clientName,{exact:true}).count(),0);
   assert.equal(await page.getByText(planTitle,{exact:true}).count(),0);
   console.log('PASS: pending and approved PT login, profile and plan navigation, report readiness, sign-out and pending account separation');
+  await signOut();
+  async function checkTrainer(email, ownClient, ownPlan, foreignClient, foreignPlan) {
+    await signIn(email);
+    await page.locator('aside').getByRole('button',{name:'Alunos',exact:true}).click({timeout:30000});
+    await page.getByRole('heading',{name:ownClient,exact:true}).waitFor({timeout:30000});
+    assert.equal(await page.getByText(foreignClient,{exact:true}).count(),0);
+    await page.getByRole('heading',{name:ownClient,exact:true}).click({timeout:30000});
+    await page.getByText(ownPlan,{exact:true}).waitFor({timeout:30000});
+    assert.equal(await page.getByText(foreignClient,{exact:true}).count(),0);
+    assert.equal(await page.getByText(foreignPlan,{exact:true}).count(),0);
+    await page.getByRole('button',{name:'Treino',exact:true}).filter({visible:true}).last().click();
+    await page.getByText(ownPlan,{exact:true}).first().waitFor({timeout:30000});
+    assert.equal(await page.getByText(foreignPlan,{exact:true}).count(),0);
+    await signOut();
+  }
+  await checkTrainer(otherApprovedEmail,otherClientName,otherPlanTitle,clientName,planTitle);
+  await checkTrainer(approvedEmail,clientName,planTitle,otherClientName,otherPlanTitle);
+  console.log('PASS: two approved synthetic trainers, same document IDs in separate namespaces, profile and training isolation after account switching');
   assert.deepEqual(blocked, [], 'External HTTP requests blocked');
   console.log('PASS: local Auth, Firestore, synthetic student/PIN, login screen; no nonlocal routed HTTP requests');
 } finally {

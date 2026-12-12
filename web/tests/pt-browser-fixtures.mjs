@@ -8,6 +8,9 @@ export const approvedEmail = 'ui-approved@example.invalid';
 export const pendingEmail = 'ui-pending@example.invalid';
 export const clientName = 'Aluno Fictício UI';
 export const planTitle = 'Plano Fictício UI';
+export const otherApprovedEmail = 'ui-other-approved@example.invalid';
+export const otherClientName = 'Outro Aluno Fictício UI';
+export const otherPlanTitle = 'Outro Plano Fictício UI';
 
 export async function seedPtBrowserFixtures(tools) {
   const { projectId, host, port } = guard.requireSyntheticTestTarget();
@@ -28,12 +31,13 @@ export async function seedPtBrowserFixtures(tools) {
   }
   const approved = await create(approvedEmail);
   const pending = await create(pendingEmail);
+  const otherApproved = await create(otherApprovedEmail);
   const env = await initializeTestEnvironment({projectId,firestore:{host,port}});
   try {
     await env.withSecurityRulesDisabled(async context => {
       const db = context.firestore();
       const batch = db.batch();
-      for (const [uid,email,status] of [[approved,approvedEmail,'APPROVED'],[pending,pendingEmail,'PENDING']]) {
+      for (const [uid,email,status] of [[approved,approvedEmail,'APPROVED'],[pending,pendingEmail,'PENDING'],[otherApproved,otherApprovedEmail,'APPROVED']]) {
         batch.set(db.doc('pt_accounts/'+uid),{uid,email,status,isAdmin:false,displayName:'PT Fictício',requestedAtMillis:1,reviewedAtMillis:status==='APPROVED'?1:0});
       }
       const root = 'users/'+approved+'/';
@@ -41,6 +45,12 @@ export async function seedPtBrowserFixtures(tools) {
       batch.set(db.doc(root+'clients/ui-client'),{userId:approved,name:clientName,phone:'000000001',notes:'',active:true,newClient:false,monthlyFeeEur:0,fidelizacaoMonths:0,fidelizacaoStartMillis:0,trainingType:'PERSONALIZADO',birthDate:'2000-01-01',createdAtMillis:1});
       batch.set(db.doc(root+'workout_plans/ui-plan'),{userId:approved,clientId:'ui-client',title:planTitle,splitLabel:'',createdAtMillis:1});
       batch.set(db.doc(root+'workout_plan_items/ui-item'),{userId:approved,planId:'ui-plan',exerciseName:'Exercício Fictício',orderIndex:0,sets:3,reps:'10'});
+      // Same document IDs in a different trainer namespace exercise stale-cache isolation.
+      const otherRoot = 'users/'+otherApproved+'/';
+      batch.set(db.doc(otherRoot+'settings/studio'),{userId:otherApproved,seeded:true,studentPortalCode:'other-synthetic-local-only',cutoffMinutes:15,reminderLeadMinutes:60,siteBaseUrl:'http://127.0.0.1:5173'});
+      batch.set(db.doc(otherRoot+'clients/ui-client'),{userId:otherApproved,name:otherClientName,phone:'000000002',notes:'',active:true,newClient:false,monthlyFeeEur:0,fidelizacaoMonths:0,fidelizacaoStartMillis:0,trainingType:'PERSONALIZADO',birthDate:'2000-01-02',createdAtMillis:1});
+      batch.set(db.doc(otherRoot+'workout_plans/ui-plan'),{userId:otherApproved,clientId:'ui-client',title:otherPlanTitle,splitLabel:'',createdAtMillis:1});
+      batch.set(db.doc(otherRoot+'workout_plan_items/ui-item'),{userId:otherApproved,planId:'ui-plan',exerciseName:'Outro Exercício Fictício',orderIndex:0,sets:3,reps:'10'});
       await batch.commit();
     });
   } finally { await env.cleanup(); }
