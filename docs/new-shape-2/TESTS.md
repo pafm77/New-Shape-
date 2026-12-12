@@ -127,3 +127,6 @@ CI 48968422526: android, web, web-runtime e firestore aprovados; android-runtime
 ## CI 48969076966 e regressão funcional web
 
 Cinco jobs aprovados, 82/82 testes Node e build/testes Android. Novo cenário Playwright na app real: autenticação PT pendente, aprovação previamente semeada apenas no emulador para outro PT, abertura de ficha, plano fictício, disponibilidade do botão PDF (não gera PDF), atalho treino e nova sessão pendente sem dados do PT anterior. Fixtures exclusivamente locais e bloqueio de rede não local mantido. CI pendente. Não comprova autorização de produção, contagens de consultas, relatório completo ou todos os fluxos.
+
+
+- 2026-12-12 — NS-TASK-006/P0: CI 48997229991 do SHA 56c44df00da63f55cc14364b7c3983144d1687c8 concluiu cinco jobs com sucesso na reexecução. SHA bd1d40bc2e99067e30c6080f86cc54d0b3efb51c sem CI próprio: comparação direta, um commit à frente, zero atrás, cinco ficheiros exclusivamente Markdown autorizados; equivalência técnica, não execução CI nesse SHA. Novo cenário browser verifica conta PT fictícia rejeitada após sessões aprovadas, ausência de navegação e dados anteriores, e saída. CI próprio pendente. Não comprova autorização integral no servidor. Sem alterações funcionais, estéticas, regras ou dados reais.

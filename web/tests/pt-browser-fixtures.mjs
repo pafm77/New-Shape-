@@ -6,6 +6,7 @@ import guard from '../../scripts/firestore-test-target.cjs';
 export const password = 'SyntheticOnly-123456!';
 export const approvedEmail = 'ui-approved@example.invalid';
 export const pendingEmail = 'ui-pending@example.invalid';
+export const rejectedEmail = 'ui-rejected@example.invalid';
 export const clientName = 'Aluno Fictício UI';
 export const planTitle = 'Plano Fictício UI';
 export const otherApprovedEmail = 'ui-other-approved@example.invalid';
@@ -31,13 +32,14 @@ export async function seedPtBrowserFixtures(tools) {
   }
   const approved = await create(approvedEmail);
   const pending = await create(pendingEmail);
+  const rejected = await create(rejectedEmail);
   const otherApproved = await create(otherApprovedEmail);
   const env = await initializeTestEnvironment({projectId,firestore:{host,port}});
   try {
     await env.withSecurityRulesDisabled(async context => {
       const db = context.firestore();
       const batch = db.batch();
-      for (const [uid,email,status] of [[approved,approvedEmail,'APPROVED'],[pending,pendingEmail,'PENDING'],[otherApproved,otherApprovedEmail,'APPROVED']]) {
+      for (const [uid,email,status] of [[approved,approvedEmail,'APPROVED'],[pending,pendingEmail,'PENDING'],[rejected,rejectedEmail,'REJECTED'],[otherApproved,otherApprovedEmail,'APPROVED']]) {
         batch.set(db.doc('pt_accounts/'+uid),{uid,email,status,isAdmin:false,displayName:'PT Fictício',requestedAtMillis:1,reviewedAtMillis:status==='APPROVED'?1:0});
       }
       const root = 'users/'+approved+'/';

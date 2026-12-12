@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { seedPtBrowserFixtures, approvedEmail, pendingEmail, password, clientName, planTitle, otherApprovedEmail, otherClientName, otherPlanTitle } from './pt-browser-fixtures.mjs';
+import { seedPtBrowserFixtures, approvedEmail, pendingEmail, rejectedEmail, password, clientName, planTitle, otherApprovedEmail, otherClientName, otherPlanTitle } from './pt-browser-fixtures.mjs';
 const tools = process.env.NS_TOOLS;
 if (!tools) throw Error('NS_TOOLS missing');
 const require = createRequire(join(tools, 'package.json'));
@@ -85,6 +85,14 @@ try {
   await checkTrainer(otherApprovedEmail,otherClientName,otherPlanTitle,clientName,planTitle);
   await checkTrainer(approvedEmail,clientName,planTitle,otherClientName,otherPlanTitle);
   console.log('PASS: two approved synthetic trainers, same document IDs in separate namespaces, profile and training isolation after account switching');
+  await signIn(rejectedEmail);
+  await page.getByRole('heading',{name:'Registo não autorizado'}).waitFor({timeout:30000});
+  assert.equal(await page.getByRole('button',{name:'Alunos',exact:true}).filter({visible:true}).count(),0);
+  for (const name of [clientName,planTitle,otherClientName,otherPlanTitle]) {
+    assert.equal(await page.getByText(name,{exact:true}).count(),0);
+  }
+  await signOut();
+  console.log('PASS: rejected synthetic PT cannot enter panel after approved sessions');
   assert.deepEqual(blocked, [], 'External HTTP requests blocked');
   console.log('PASS: local Auth, Firestore, synthetic student/PIN, login screen; no nonlocal routed HTTP requests');
 } finally {
