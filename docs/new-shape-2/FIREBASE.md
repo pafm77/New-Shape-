@@ -61,3 +61,7 @@ Preparado benchmark em emulador, perfil PT sintético, 12 alunos fictícios, tr�
 ## NS-TASK-005 — carregamento diferido da ficha PT
 
 CI 48964168430: cinco jobs aprovados; benchmark sintético confirmou igualdade dos resultados do aluno selecionado, 252 vs 21 documentos (dois pedidos em ambos) e 252 vs 0 sem planos (dois pedidos vs um). Não são leituras faturadas. Implementação web incremental: abrir apenas a lista de alunos não desencadeia consultas de treino/avaliações; abrir ficha solicita os módulos existentes, preservando todos os planos globais necessários a cópias/atribuições e relatórios. PDF indisponível até carregamento inicial bem-sucedido de ambos, com nova tentativa disponível. Pagamentos, marcações, historial, dados e regras atuais inalterados. Quatro testes unitários de critérios de carregamento; CI e regressão UI pendentes. Não integrar consulta seletiva global sem rever dependências dos fluxos.
+
+## NS-TASK-005 — carregamento diferido Android
+
+CI 48967347637: cinco jobs aprovados, 30/30 testes unitários web e build. Candidato Android adia avaliações até abrir ficha, solicita treino e avaliações nesse contexto e distingue carregamento inicial/falha de coleção vazia. A exportação PDF fica indisponível até ambos concluírem com sucesso; permite nova tentativa, e mostra estado de carregamento dos planos. Pagamentos, agenda, planos globais, cópias e atribuições preservados. Três testes JUnit de disponibilidade do relatório. CI e regressão UI pendentes; não há medição de poupança faturada.

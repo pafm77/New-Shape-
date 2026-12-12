@@ -81,7 +81,8 @@ data class StudioUiState(
     val undoSnapshot: UndoConfirmationSnapshot? = null,
     val statusBannerMessage: String? = null,
     val includeFullHistory: Boolean = false,
-    val paymentsLoaded: Boolean = false
+    val paymentsLoaded: Boolean = false,
+    val profileDataReadiness: ProfileDataReadiness = ProfileDataReadiness()
 ) {
     val isPtApproved: Boolean
         get() = isSuperAdmin || ownPtAccount?.status == "APPROVED"
@@ -220,6 +221,8 @@ class NewShapeViewModel(
     // One-time fetched secondary collections (no permanent realtime listeners)
     private val _payments = MutableStateFlow<List<PaymentRecord>>(emptyList())
     private val _paymentsLoaded = MutableStateFlow(!isSuperAdmin)
+    private val _trainingReady = MutableStateFlow(false)
+    private val _assessmentsReady = MutableStateFlow(false)
     private val _exercises = MutableStateFlow(
         SeedCatalog.defaultExercises
             .map { it.copy(userId = currentUserId, custom = false) }
@@ -342,6 +345,7 @@ class NewShapeViewModel(
 
     fun ensureTrainingLoaded(force: Boolean = false) {
         launchSecondaryRefresh(trainingGate, force, "ensureTrainingLoaded failed") {
+            _trainingReady.value = false
             coroutineScope {
                 val exDef = async { repository.fetchExercisesOnce(currentUserId) }
                 val plansDef = async { repository.fetchWorkoutPlansOnce(currentUserId) }
@@ -360,6 +364,7 @@ class NewShapeViewModel(
                 itemsDef.await().onSuccess { _workoutPlanItems.value = it }.onFailure(::markFailure)
                 logsDef.await().onSuccess { _workoutLoadLogs.value = it }.onFailure(::markFailure)
                 fbDef.await().onSuccess { _workoutFeedback.value = it }.onFailure(::markFailure)
+                _trainingReady.value = complete
                 complete
             }
         }
@@ -367,10 +372,11 @@ class NewShapeViewModel(
 
     fun ensureAssessmentsLoaded(force: Boolean = false) {
         launchSecondaryRefresh(assessmentsGate, force, "fetchPhysicalAssessmentsOnce failed") {
+            _assessmentsReady.value = false
             repository.fetchPhysicalAssessmentsOnce(currentUserId)
                 .onSuccess { _physicalAssessments.value = it }
                 .onFailure { Log.w(TAG, "fetchPhysicalAssessmentsOnce failed", it) }
-                .isSuccess
+                .isSuccess.also { _assessmentsReady.value = it }
         }
     }
 
@@ -486,8 +492,10 @@ class NewShapeViewModel(
         mgmtDataFlow,
         extraDataFlow,
         combine(controlFlow, ptAdminFlow) { ctrl, admin -> ctrl to admin },
-        _statusBanner
-    ) { base, mgmt, extra, (ctrl, admin), banner ->
+        combine(_statusBanner, _trainingReady, _assessmentsReady) { banner, training, assessments ->
+            banner to ProfileDataReadiness(training, assessments)
+        }
+    ) { base, mgmt, extra, (ctrl, admin), (banner, readiness) ->
         val uiState = StudioUiState(
             currentUserId = currentUserId,
             currentUserEmail = currentUserEmail,
@@ -524,7 +532,8 @@ class NewShapeViewModel(
             undoSnapshot = ctrl.undoSnapshot,
             statusBannerMessage = banner,
             includeFullHistory = ctrl.includeFullHistory,
-            paymentsLoaded = ctrl.paymentsLoaded
+            paymentsLoaded = ctrl.paymentsLoaded,
+            profileDataReadiness = readiness
         )
         StudioStreamState.Ready(uiState) as StudioStreamState
     }

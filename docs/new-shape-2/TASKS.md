@@ -85,3 +85,5 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-005: job android em 48963420884 aprovou build e testDebugUnitTest; 48963564061 voltou a falhar na resolução Compose 2.4.21 mesmo após retry. Preparado benchmark comparativo de consultas PT, dois testes novos. Resultado pendente; sem alteração funcional.
 
 - NS-TASK-005: CI 48964168430 cinco jobs aprovados e benchmark seletivo 252 vs 21 documentos com igualdade de resultados. Candidato web evita treino/avaliações na mera navegação da lista PT, carrega na ficha e protege relatório PDF contra dados iniciais incompletos. Quatro novos testes unitários; CI/UI pendentes. Cópias e atribuições continuam a usar dados globais; nenhuma alteração a dados ou produção.
+
+- NS-TASK-005: CI 48967347637 concluiu os cinco jobs com sucesso (30/30 testes web). Candidato Android de carregamento diferido de avaliações e treino na ficha, com proteção do PDF e três testes JUnit. CI e regressão funcional pendentes. Sem mudanças de regras, dados ou produção.

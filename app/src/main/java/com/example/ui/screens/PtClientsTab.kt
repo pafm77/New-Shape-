@@ -68,6 +68,10 @@ fun PtClientsTab(
 
     val selectedClient = selectedClientId?.let { id -> state.clients.find { it.id == id } }
     if (selectedClient != null) {
+        LaunchedEffect(viewModel, selectedClient.id) {
+            viewModel.ensureTrainingLoaded()
+            viewModel.ensureAssessmentsLoaded()
+        }
         PtClientProfileScreen(
             client = selectedClient,
             state = state,
@@ -807,6 +811,7 @@ fun PtClientProfileScreen(
                         DarkSecondaryButton(
                             text = "Exportar Relatório PDF de Evolução",
                             icon = Icons.Default.PictureAsPdf,
+                            enabled = state.profileDataReadiness.canExportReport,
                             onClick = {
                                 val ok = ReportExporter.shareStudentEvolutionPdf(
                                     context = context,
@@ -825,6 +830,21 @@ fun PtClientProfileScreen(
                                 .fillMaxWidth()
                                 .testTag("profile_export_pdf_btn")
                         )
+                        if (!state.profileDataReadiness.canExportReport) {
+                            Text(
+                                "A aguardar os dados de treino e avaliações para o relatório.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondaryDark
+                            )
+                            DarkSecondaryButton(
+                                text = "Carregar dados",
+                                onClick = {
+                                    viewModel.ensureTrainingLoaded()
+                                    viewModel.ensureAssessmentsLoaded()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 
@@ -913,14 +933,21 @@ fun PtClientProfileScreen(
 
                 // Client Workout Plans Card (view assigned + pick 1 or more existing plans to assign)
                 item {
-                    ClientWorkoutPlansCard(
-                        client = client,
-                        allClients = state.clients,
-                        workoutPlans = state.workoutPlans,
-                        workoutPlanItems = state.workoutPlanItems,
-                        viewModel = viewModel,
-                        onJumpToWorkout = onJumpToWorkout
-                    )
+                    if (state.profileDataReadiness.training) {
+                        ClientWorkoutPlansCard(
+                            client = client,
+                            allClients = state.clients,
+                            workoutPlans = state.workoutPlans,
+                            workoutPlanItems = state.workoutPlanItems,
+                            viewModel = viewModel,
+                            onJumpToWorkout = onJumpToWorkout
+                        )
+                    } else {
+                        BrandCard {
+                            Text("Planos de Treino", style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
+                            Text("A aguardar os planos deste aluno.", style = MaterialTheme.typography.bodySmall, color = TextSecondaryDark)
+                        }
+                    }
                 }
 
                 // Admin Fixed Weekly Schedule Card

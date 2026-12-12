@@ -74,3 +74,5 @@
 - Registada recuperação Auth+Firestore aprovada e extensão de leitura experimental aprovada. Preparado benchmark de consultas seletivas de treino e atualização do roadmap. Sem alteração funcional ou produção.
 
 - Benchmark seletivo aprovado. Implementado carregamento diferido de treino/avaliações na ficha PT web e proteção do relatório até carregamento inicial; quatro testes de critérios. Sem mudança a consultas globais da ficha, pagamentos, regras ou produção.
+
+- Carregamento diferido Android na ficha, disponibilidade dos dados de relatório PDF, estado de espera dos planos e três testes JUnit. Registado CI web anterior aprovado. Sem publicação ou alteração de dados reais.

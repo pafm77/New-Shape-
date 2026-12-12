@@ -115,3 +115,7 @@ Logs confirmam recuperação Auth+Firestore, oito documentos e uma conta fictíc
 ## CI 48964168430 e candidato de carregamento diferido
 
 Cinco jobs aprovados; benchmark confirmou 252/21 documentos, dois pedidos em ambos, e 252/0 documentos com dois/um pedidos para aluno sem planos. Recuperação Auth+Firestore aprovada. 26 testes web e 52 Node no job firestore, total 78 Node. Candidato acrescenta quatro testes de critérios de carregamento treino/avaliações web. Necessário testar em UI: lista sem carregamento, abertura de ficha, nova tentativa, relatório, cópia/atribuição e navegação entre alunos. Resultado pendente; não equiparar documentos a leituras faturadas.
+
+## CI 48967347637 e candidato Android
+
+Cinco jobs aprovados, 30/30 testes web e build confirmados. Candidato acrescenta três testes JUnit de disponibilidade do relatório (estado inicial, parcial, completo e perda de disponibilidade), adia avaliações da lista Android e carrega treino/avaliações na ficha. Necessário testar UI de abertura, falha/repetição e relatório, incluindo cópia/atribuição. Novo CI pendente.

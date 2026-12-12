@@ -68,8 +68,7 @@ fun PtMainScaffold(
     // One-time lazy loading of secondary collections only when entering each tab
     LaunchedEffect(selectedTab) {
         when (selectedTab) {
-            1 -> { // Alunos
-                viewModel.ensureAssessmentsLoaded()
+            1 -> { // Alunos: profile-specific modules load only when a profile opens.
                 viewModel.ensurePaymentsLoaded()
             }
             2 -> { // Treino
