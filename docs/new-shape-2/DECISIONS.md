@@ -12,3 +12,5 @@ Registo inicial; identificadores propostos a reconciliar com o Control Center.
 | NS-DEC-006 | Criar branch com proteção vercel.json contra deploy automático desde o primeiro commit | Aprovado em 2026-12-11; verificar após escrita |
 
 | NS-DEC-007 | Aprovação pelo Pedro do conceito visual New Shape 2.0; implementar incrementalmente mantendo identidade e funcionalidades existentes | Aprovado em 2026-12-11; não autoriza publicação |
+
+| NS-DEC-008 | Pedro determinou manter o tema atual, sem implementar as propostas visuais alternativas; não efetuar novas alterações estéticas sem autorização | Aprovado em 2026-12-12; desenvolvimento técnico prossegue |

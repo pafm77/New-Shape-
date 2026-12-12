@@ -17,3 +17,7 @@ Pedro aprovou a proposta visual de três ecrãs (painel PT, alunos, portal aluno
 ## NS-TASK-007 — navegação ficha/treino Android
 
 Candidato preserva o aluno ativo selecionado ao navegar da ficha para Treino e ao atualizar a lista; mantém escolha entre subabas e regressos ao ecrã. Para ficha de aluno inativo, mantém as operações existentes na ficha e impede que o atalho abra silenciosamente outro aluno, com aviso explicativo. Sem novas consultas, alteração de identidade ou permissões. Quatro testes JUnit de seleção; CI e aceitação UI pendentes.
+
+## Decisão do proprietário — 2026-12-12
+
+Manter o tema atual da aplicação. As 20 propostas alternativas não são aprovadas para implementação. Suspender alterações estéticas adicionais; conservar logótipo, paleta, tipografia, menus e composição visual. Não reverter automaticamente trabalho anterior nem remover funcionalidades. Qualquer alteração estética futura requer autorização expressa. Prosseguir segurança, desempenho e funcionalidades.

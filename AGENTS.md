@@ -10,3 +10,5 @@
 - Não expor credenciais, dados pessoais, informação clínica ou financeira. O repositório é público na verificação inicial: não registar detalhes sensíveis de vulnerabilidades nem segredos; usar canal privado autorizado.
 - Não executar testes contra produção, nem operações destrutivas. Não declarar resultados sem evidência.
 - Documentar alterações, ficheiros, testes realizados/não realizados, riscos, custos, branch e SHA. Comunicar bloqueios; não simular comunicação autónoma entre agentes.
+
+- Decisão de 2026-12-12: manter o tema atual. Não alterar logótipo, paleta, tipografia, estilos, menus ou disposição visual sem nova autorização expressa. Preservar trabalho anterior; alterações estritamente funcionais continuam sujeitas aos critérios de segurança e regressão.
