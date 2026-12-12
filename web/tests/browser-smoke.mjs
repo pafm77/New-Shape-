@@ -77,6 +77,25 @@ try {
     await page.getByText(ownPlan,{exact:true}).waitFor({timeout:30000});
     assert.equal(await page.getByText(foreignClient,{exact:true}).count(),0);
     assert.equal(await page.getByText(foreignPlan,{exact:true}).count(),0);
+    // Inspect the actual report in each synthetic trainer session.
+    const reportButton = page.getByRole('button',{name:'Relatório PDF',exact:true});
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b=>b.textContent?.trim()==='Relatório PDF'&&!b.disabled),undefined,{timeout:30000});
+    const [reportPage] = await Promise.all([
+      page.waitForEvent('popup',{timeout:30000}),
+      reportButton.click()
+    ]);
+    try {
+      await reportPage.locator('.client-name').waitFor({timeout:30000});
+      assert.equal(await reportPage.locator('.client-name').textContent(),ownClient);
+      assert.ok((await reportPage.title()).includes(ownClient));
+      assert.equal(await reportPage.getByText(foreignClient,{exact:true}).count(),0);
+      assert.equal(await reportPage.getByText(foreignPlan,{exact:true}).count(),0);
+      assert.equal(await reportPage.locator('.section h2').count(),3);
+      await reportPage.getByText('Ainda não existem avaliações físicas registadas para este aluno.',{exact:true}).waitFor();
+      const pdf = await reportPage.pdf({format:'A4',printBackground:true});
+      assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+      assert.ok(pdf.length>1000,'Generated PDF unexpectedly small');
+    } finally { await reportPage.close(); }
     await page.getByRole('button',{name:'Treino',exact:true}).filter({visible:true}).last().click();
     await page.getByText(ownPlan,{exact:true}).first().waitFor({timeout:30000});
     assert.equal(await page.getByText(foreignPlan,{exact:true}).count(),0);
