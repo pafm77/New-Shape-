@@ -39,3 +39,7 @@ CI 48955290820: quatro testes de reserva transacional aprovados. Candidato de as
 ## Infraestrutura de autenticação — restrição de custo
 
 Consultadas fontes oficiais em 2026-12-12: Cloud Functions requer plano Blaze para publicar (https://firebase.google.com/docs/functions/); emissão de tokens e validação de identidade requerem ambiente de confiança com credenciais protegidas (https://firebase.google.com/docs/auth/admin); Vercel Hobby limita-se a uso pessoal não comercial (https://vercel.com/docs/plans/hobby). Não ativar faturação nem assumir adequação comercial do plano atual. Avaliar serviço com quota gratuita e limite rígido, termos, RGPD, residência e segurança de credenciais, e comparar com provisionamento individual por treinador sem servidor próprio. Não armazenar segredos no repositório, não publicar endpoint, não mudar login existente. Decisão de arquitetura de produção pendente; implementação em emulador continua permitida.
+
+## Política experimental — itens de plano de treino
+
+Ampliado o protótipo de leitura individual aos itens de planos de treino por relação com o documento pai. Quatro novos testes sintéticos: leitura/consulta própria, pequenas listas de IDs, separação, revogação, relações ausentes e negação de escrita. CI pendente. Não alterar regras atuais, esquema ou consultas da app; é necessário validar o limite de consultas dependentes das regras (incluindo os agrupamentos atuais de 30 IDs), custos e compatibilidade antes de qualquer integração. Sem publicação.

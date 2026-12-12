@@ -12,6 +12,14 @@ service cloud.firestore {
         get(grantPath(studio)).data.active == true &&
         get(grantPath(studio)).data.clientId == client;
     }
+    function planPath(studio, plan) {
+      return /databases/$(database)/documents/users/$(studio)/workout_plans/$(plan);
+    }
+    function studentPlan(studio, plan) {
+      return signedIn() && plan is string && plan.size() > 0 &&
+        exists(planPath(studio, plan)) &&
+        student(studio, get(planPath(studio, plan)).data.clientId);
+    }
     match /users/{studio}/student_access/{member} {
       // Only a trusted provisioning service can assign or revoke this binding.
       allow get: if owner(studio) || (signedIn() && request.auth.uid == member);
@@ -28,6 +36,9 @@ service cloud.firestore {
     }
     match /users/{studio}/workout_plans/{record} {
       allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
+    match /users/{studio}/workout_plan_items/{record} {
+      allow read: if owner(studio) || studentPlan(studio, resource.data.planId);
     }
     match /users/{studio}/workout_load_logs/{record} {
       allow read: if owner(studio) || student(studio, resource.data.clientId);

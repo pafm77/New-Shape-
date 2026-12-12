@@ -68,3 +68,5 @@
 - Candidato Android de serialização de refrescamentos por módulo e cinco testes JUnit. Registado build web anterior aprovado e restrição de infraestrutura de autenticação. Sem alteração a produção ou faturação.
 
 - Extensão do ensaio de recuperação a conta Auth fictícia, UID e verificação de credenciais; retry Android condicionado a erros de resolução e HTTP 429. Nenhuma alteração de dependências, produção ou dados reais.
+
+- Política independente de leitura dos itens de plano por relação com plano pai; quatro casos adicionais. Sem alteração de regras atuais, aplicação ou dados reais.

@@ -103,3 +103,7 @@ CI 48956148857: job web 26/26 e build aprovado; restantes jobs ainda em curso no
 ## CI 48956148857 e 48956426672 — evidência
 
 Primeiro CI: cinco jobs aprovados, 26/26 unitários web e 46/46 Node no job firestore, incluindo 5/5 associação experimental. Segundo CI: web, firestore, web-runtime e android-runtime aprovados; android falhou antes de executar unitários devido a HTTP 429 Maven (nativeruntime-dist-compat 1.0.18). Não contar os cinco novos unitários Android como aprovados. Candidato seguinte amplia ensaio Auth+Firestore e acrescenta repetição única de build perante falha de resolução/429. Resultados pendentes.
+
+## Extensão de autorização dos itens de plano
+
+Quatro casos adicionais no protótipo independente: acesso herdado, consulta de dois planos próprios, negação de grupo misto, relação ausente/revogação e negação de escrita. CI pendente. Não demonstra compatibilidade com agrupamentos maiores nem valida a política completa.

@@ -30,6 +30,12 @@ beforeEach(async () => {
     await Promise.all([
       grant(db, memberA).set({ clientId: 'client-a', active: true }),
       grant(db, memberB).set({ clientId: 'client-b', active: true }),
+      records(db,'workout_plan_items').doc('a-item').set({planId:'a', synthetic:true}),
+      records(db,'workout_plan_items').doc('a-second-item').set({planId:'a-second', synthetic:true}),
+      records(db,'workout_plan_items').doc('b-item').set({planId:'b', synthetic:true}),
+      records(db,'workout_plan_items').doc('orphan-item').set({planId:'missing', synthetic:true}),
+      records(db,'workout_plan_items').doc('unlinked-item').set({synthetic:true}),
+      records(db,'workout_plan_items',otherStudio).doc('a-item').set({planId:'a', synthetic:true}),
       ...collections.flatMap(kind => [
         records(db, kind).doc('a').set({ clientId: 'client-a', synthetic: true }),
         records(db, kind).doc('b').set({ clientId: 'client-b', synthetic: true }),
@@ -126,5 +132,47 @@ test('records without an individual assignment remain private', async () => {
       await assertFails(records(dbFor(member),kind).doc('unassigned').get());
       await assertFails(records(dbFor(member),kind).doc('legacy').get());
     }
+  }
+});
+
+test('plan items inherit their parent plan authorization', async () => {
+  for (const [member, own, other] of [[memberA,'a','b'],[memberB,'b','a']]) {
+    const db = dbFor(member);
+    const items = records(db,'workout_plan_items');
+    await assertSucceeds(items.doc(own+'-item').get());
+    await assertFails(items.doc(other+'-item').get());
+    await assertFails(items.get());
+    const list = await assertSucceeds(items.where('planId','==',own).get());
+    assert.equal(list.size,1);
+    assert.equal(list.docs[0].id,own+'-item');
+    await assertFails(records(db,'workout_plan_items',otherStudio).doc('a-item').get());
+  }
+});
+test('small batches of owned plan IDs are permitted and mixed assignments denied', async () => {
+  await env.withSecurityRulesDisabled(async context => {
+    await records(context.firestore(),'workout_plans').doc('a-second').set({clientId:'client-a'});
+  });
+  const items = records(dbFor(memberA),'workout_plan_items');
+  const list = await assertSucceeds(items.where('planId','in',['a','a-second']).get());
+  assert.deepEqual(list.docs.map(d=>d.id).sort(),['a-item','a-second-item']);
+  await assertFails(items.where('planId','in',['a','b']).get());
+});
+test('missing plans or links and revoked assignments deny item reads', async () => {
+  const items = records(dbFor(memberA),'workout_plan_items');
+  for(const id of ['orphan-item','unlinked-item','a-second-item']) await assertFails(items.doc(id).get());
+  await env.withSecurityRulesDisabled(async context => {
+    await grant(context.firestore(),memberA).update({active:false});
+  });
+  await assertFails(items.doc('a-item').get());
+  await assertFails(items.where('planId','==','a').get());
+});
+test('plan item access is read only in this experimental policy', async () => {
+  const ownerItems=records(dbFor(studio),'workout_plan_items');
+  const studentItems=records(dbFor(memberA),'workout_plan_items');
+  assert.equal((await assertSucceeds(ownerItems.get())).size,5);
+  for(const items of [ownerItems,studentItems]){
+    await assertFails(items.doc('a-item').update({synthetic:false}));
+    await assertFails(items.doc('a-item').delete());
+    await assertFails(items.doc('new').set({planId:'a'}));
   }
 });
