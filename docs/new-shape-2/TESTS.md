@@ -99,3 +99,7 @@ Firestore aprovado: 5/5 guardas, 6/6 primitivas PIN, 17/17 regras existentes, 9/
 ## Candidato Android — refrescamentos de módulos
 
 CI 48956148857: job web 26/26 e build aprovado; restantes jobs ainda em curso no momento da verificação. Cinco novos testes JUnit de agendamento Android: cache, dez eventos concorrentes, recuperação após falha, preservação de pedido pendente e módulos independentes. CI novo pendente. Não representa medição de consumo faturado nem teste de UI integral.
+
+## CI 48956148857 e 48956426672 — evidência
+
+Primeiro CI: cinco jobs aprovados, 26/26 unitários web e 46/46 Node no job firestore, incluindo 5/5 associação experimental. Segundo CI: web, firestore, web-runtime e android-runtime aprovados; android falhou antes de executar unitários devido a HTTP 429 Maven (nativeruntime-dist-compat 1.0.18). Não contar os cinco novos unitários Android como aprovados. Candidato seguinte amplia ensaio Auth+Firestore e acrescenta repetição única de build perante falha de resolução/429. Resultados pendentes.

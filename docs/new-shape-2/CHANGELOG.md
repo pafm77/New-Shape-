@@ -66,3 +66,5 @@
 - Associação de identidade experimental, redução de refrescamentos web redundantes e nove novos testes. Retry Android condicionado a falha de resolução do plugin, sem modificar versões. Nenhuma publicação, regra atual ou dado real alterado.
 
 - Candidato Android de serialização de refrescamentos por módulo e cinco testes JUnit. Registado build web anterior aprovado e restrição de infraestrutura de autenticação. Sem alteração a produção ou faturação.
+
+- Extensão do ensaio de recuperação a conta Auth fictícia, UID e verificação de credenciais; retry Android condicionado a erros de resolução e HTTP 429. Nenhuma alteração de dependências, produção ou dados reais.

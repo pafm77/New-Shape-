@@ -74,3 +74,6 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 
 - NS-TASK-005: CI 48956148857 confirmou quatro testes novos web (26/26) e build. Candidato Android estende agendamento a cinco módulos, corrige estado após falha parcial e acrescenta cinco testes JUnit; CI pendente. Medição faturada e regressão funcional por fazer.
 - NS-TASK-004: restrição de custo e termos do serviço de confiança documentada. Não escolher/publicar infraestrutura sem validar custo, segurança, termos e obter autorização quando necessária.
+
+- NS-TASK-005: CI 48956148857 concluiu cinco jobs com sucesso. CI 48956426672: quatro jobs aprovados, incluindo execução Android; job android falhou antes dos unitários por HTTP 429 Maven ao obter dependência Robolectric. Adicionada repetição única após 20 s condicionada à resolução/429 nos dois builds Android, sem alterar dependências ou ignorar falhas. Novo CI pendente.
+- NS-TASK-008: extensão do ensaio de recuperação para Auth+Firestore, conta fictícia e verificação de UID e credenciais após importação. CI pendente. Backup real continua por validar.

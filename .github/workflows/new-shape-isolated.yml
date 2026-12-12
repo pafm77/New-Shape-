@@ -16,6 +16,7 @@ on:
       - 'security/student-binding-prototype*'
       - 'scripts/firestore-test-target*.cjs'
       - 'scripts/synthetic-recovery.cjs'
+      - 'scripts/synthetic-auth-recovery.cjs'
       - 'firestore.rules'
       - 'firebase.test.json'
       - 'scripts/verify-sandbox-apk.py'
@@ -92,9 +93,11 @@ jobs:
           CLI="$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase"
           work="$(mktemp -d "$RUNNER_TEMP/ns-recovery.XXXXXX")"
           trap 'rm -rf -- "$work"' EXIT
-          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore --export-on-exit="$work/backup" "node scripts/synthetic-recovery.cjs seed"
+          export NS_RECOVERY_IDENTITY="$work/identity.json"
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --export-on-exit="$work/backup" 'node scripts/synthetic-recovery.cjs seed && node scripts/synthetic-auth-recovery.cjs seed "$NS_RECOVERY_IDENTITY"'
           test -s "$work/backup/firebase-export-metadata.json"
-          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore --import="$work/backup" "node scripts/synthetic-recovery.cjs verify"
+          test -s "$NS_RECOVERY_IDENTITY"
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --import="$work/backup" 'node scripts/synthetic-recovery.cjs verify && node scripts/synthetic-auth-recovery.cjs verify "$NS_RECOVERY_IDENTITY"'
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -107,7 +110,17 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sdkmanager "platforms;android-36.1"
-          bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon
+          set -o pipefail
+          build_log="$RUNNER_TEMP/ns-gradle-unit-build.log"
+          if bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon 2>&1 | tee "$build_log"; then
+            echo "Android build and unit tests succeeded"
+          elif grep -Eq 'Received status code 429 from server|Plugin .* was not found in any of the following sources:' "$build_log"; then
+            echo "::warning::Dependency resolution failed; retrying the same tasks once after 20 seconds"
+            sleep 20
+            bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon
+          else
+            exit 1
+          fi
       - name: Verify packaged Android manifest
         run: |
           APK=app/build/outputs/apk/debug/app-debug.apk
@@ -170,8 +183,9 @@ jobs:
           build_log="$RUNNER_TEMP/ns-gradle-build.log"
           if bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon 2>&1 | tee "$build_log"; then
             echo "Android build succeeded"
-          elif grep -Eq 'Plugin .* was not found in any of the following sources:' "$build_log"; then
-            echo "::warning::Dependency resolution failed; retrying the same build once"
+          elif grep -Eq 'Received status code 429 from server|Plugin .* was not found in any of the following sources:' "$build_log"; then
+            echo "::warning::Dependency resolution failed; retrying the same build once after 20 seconds"
+            sleep 20
             bash ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
           else
             exit 1
