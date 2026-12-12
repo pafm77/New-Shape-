@@ -63,6 +63,7 @@ import {
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
 import { createRequestGate } from './services/requestGate';
+import { resolvePtApproval } from './services/ptApprovalState';
 import {
   dispatchLocalPushNotification,
   getNotificationPermission,
@@ -314,7 +315,7 @@ export function App() {
   const [templates, setTemplates] = useState<MessageTemplateRecord[]>([]);
   const [ptNotifications, setPtNotifications] = useState<PtNotificationRecord[]>([]);
   const [ownPtAccount, setOwnPtAccount] = useState<PtAccountRecord | null>(null);
-  const [ptAccountReady, setPtAccountReady] = useState(false);
+  const [ptAccountReadyUid, setPtAccountReadyUid] = useState<string | null>(null);
   const [allPtAccounts, setAllPtAccounts] = useState<PtAccountRecord[]>([]);
   const [settingsState, setSettingsState] = useState<StudioSettingsRecord | null>(null);
   const [dataLoaded, setDataLoaded] = useState(false);
@@ -542,7 +543,7 @@ export function App() {
   useEffect(() => {
     if (isExternalStudentPortal || !authUser) {
       setOwnPtAccount(null);
-      setPtAccountReady(true);
+      setPtAccountReadyUid(null);
       setAllPtAccounts([]);
       return;
     }
@@ -550,39 +551,43 @@ export function App() {
     const email = authUser.email || '';
     if (email.endsWith('@portal.newshape.local')) {
       setOwnPtAccount(null);
-      setPtAccountReady(true);
+      setPtAccountReadyUid(null);
+      setAllPtAccounts([]);
       return;
     }
 
     let cancelled = false;
-    setPtAccountReady(false);
+    const uid = authUser.uid;
+    const current = () => !cancelled && auth.currentUser?.uid === uid;
+    setOwnPtAccount(null);
+    setAllPtAccounts([]);
+    setPtAccountReadyUid(null);
     repo
       .ensurePtAccount(authUser.uid, email, authUser.displayName || '')
-      .then((acc) => {
-        if (!cancelled) {
-          setOwnPtAccount(acc);
-          setPtAccountReady(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setPtAccountReady(true);
+      .catch((err) => {
+        if (current()) handleFirestoreError(err);
       });
 
     const unsubOwn = repo.subscribeOwnPtAccount(
       authUser.uid,
       (acc) => {
-        if (!cancelled) {
+        if (current()) {
           setOwnPtAccount(acc);
-          setPtAccountReady(true);
+          setPtAccountReadyUid(uid);
         }
       },
-      () => {}
+      (err) => {
+        if (!current()) return;
+        setOwnPtAccount(null);
+        setPtAccountReadyUid(uid);
+        handleFirestoreError(err);
+      }
     );
 
     const unsubAll = isSuperAdmin
       ? repo.subscribeAllPtAccounts(
           (list) => {
-            if (!cancelled) setAllPtAccounts(list);
+            if (current()) setAllPtAccounts(list);
           },
           () => {}
         )
@@ -595,7 +600,8 @@ export function App() {
     };
   }, [isExternalStudentPortal, authUser, isSuperAdmin]);
 
-  const isPtApproved = isSuperAdmin || ownPtAccount?.status === 'APPROVED';
+  const ptApproval = resolvePtApproval(authUser?.uid, ptAccountReadyUid, ownPtAccount);
+  const isPtApproved = isSuperAdmin || (ptApproval.ready && ptApproval.status === 'APPROVED');
   const externalScopedClientId = isExternalStudentPortal ? studentId : null;
   const [pinCheckTick, setPinCheckTick] = useState(0);
 
@@ -617,21 +623,42 @@ export function App() {
     repo.updatePortalMemberClientId(studioUid, authUser.uid, activeStudent.id).catch(() => {});
   }, [studioUid, authUser, isStudioOwner, activeStudent, activeStudentPinOk, pinCheckTick]);
 
-  useEffect(() => {
-    if (!studioUid) {
-      setDataLoaded(false);
-      return;
-    }
+  // Clear the primary data when the authenticated context changes, not on history navigation.
+  useLayoutEffect(() => {
+    setDataLoaded(false);
+    setClients([]);
+    setWeeks([]);
+    setSessions([]);
+    setBookings([]);
+    setWeekResponses([]);
+    setFidelizacoes([]);
+    setWaitlistEntries([]);
+    setStudioAnnouncements([]);
+    setAnnouncementReads([]);
+    setPtNotifications([]);
+    setSettingsState(null);
+    seenNotifIdsRef.current = null;
+  }, [authUser?.uid, studioUid, isStudioOwner, isPtApproved, isSuperAdmin, isExternalStudentPortal, externalScopedClientId]);
+
+  // Bind primary subscriptions to the active identity and dispose before paint.
+  useLayoutEffect(() => {
+    if (!studioUid || !authUser) return;
     if (isStudioOwner && !isPtApproved) {
       setDataLoaded(false);
       return;
     }
 
+    let disposed = false;
+    const uid = authUser.uid;
+    const current = () => !disposed && auth.currentUser?.uid === uid;
+    const scoped = <T,>(setter: (value: T) => void) => (value: T) => {
+      if (current()) setter(value);
+    };
     if (isStudioOwner && !seededUidsRef.current.has(studioUid)) {
       seededUidsRef.current.add(studioUid);
       repo.ensureSeeded(studioUid, isSuperAdmin).catch((e) => {
         seededUidsRef.current.delete(studioUid);
-        handleFirestoreError(e);
+        if (current()) handleFirestoreError(e);
       });
     }
 
@@ -640,19 +667,21 @@ export function App() {
       studioUid,
       {
         clients: (list) => {
+          if (!current()) return;
           setClients(list);
           setDataLoaded(true);
           setQuotaExceeded(false);
         },
-        weeks: setWeeks,
-        sessions: setSessions,
-        bookings: setBookings,
-        weekResponses: setWeekResponses,
-        fidelizacoes: setFidelizacoes,
-        waitlistEntries: setWaitlistEntries,
-        studioAnnouncements: setStudioAnnouncements,
-        announcementReads: setAnnouncementReads,
+        weeks: scoped(setWeeks),
+        sessions: scoped(setSessions),
+        bookings: scoped(setBookings),
+        weekResponses: scoped(setWeekResponses),
+        fidelizacoes: scoped(setFidelizacoes),
+        waitlistEntries: scoped(setWaitlistEntries),
+        studioAnnouncements: scoped(setStudioAnnouncements),
+        announcementReads: scoped(setAnnouncementReads),
         ptNotifications: (list) => {
+          if (!current()) return;
           setPtNotifications(list);
           if (seenNotifIdsRef.current === null) {
             seenNotifIdsRef.current = new Set(list.map((n) => n.id));
@@ -677,8 +706,8 @@ export function App() {
             void dispatchLocalPushNotification(title, first.summary, first.id, '/painel');
           }
         },
-        settings: setSettingsState,
-        onError: (err) => handleFirestoreError(err),
+        settings: scoped(setSettingsState),
+        onError: (err) => { if (current()) handleFirestoreError(err); },
       },
       {
         includePtNotifications: isStudioOwner,
@@ -688,8 +717,9 @@ export function App() {
       }
     );
 
-    return unsub;
+    return () => { disposed = true; unsub(); };
   }, [
+    authUser?.uid,
     studioUid,
     isStudioOwner,
     isPtApproved,
@@ -1195,14 +1225,14 @@ export function App() {
   }
 
   if (!isExternalStudentPortal && authUser && !isSuperAdmin) {
-    if (!ptAccountReady) {
+    if (!ptApproval.ready) {
       return (
         <div className="min-h-screen bg-[#121214] flex items-center justify-center text-sm text-[#A1A1AA]">
           A verificar estado da conta PT...
         </div>
       );
     }
-    const ptStatus = ownPtAccount?.status || 'PENDING';
+    const ptStatus = ptApproval.status;
     if (ptStatus !== 'APPROVED') {
       const isRejected = ptStatus === 'REJECTED';
       return (

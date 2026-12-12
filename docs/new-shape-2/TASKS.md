@@ -52,3 +52,5 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-003: correção do arranque AVD e testes de execução Android/web aprovados em CI 48902120768 (cinco jobs). Ambiente validado para os cenários executados; conservar proteções, aprofundar cobertura e prosseguir para NS-TASK-004. NS-TASK-006: suite PIN web aprovada e tarefa de testes unitários Android concluída; regressão integral ainda pendente.
 
 - NS-TASK-004: primeira alteração defensiva da sincronização web e cinco testes de ciclo de vida preparados. Revisão das permissões continua aberta; regras, autenticação e formatos de dados não alterados. CI pendente.
+
+- NS-TASK-004: CI 48904331675 (cde92bf) confirmou 18/18 testes web e build; quatro jobs aprovados, android-runtime ainda em curso no momento da verificação. Candidato seguinte reforça estado PT e subscrições principais; CI e regressão por validar.

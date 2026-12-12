@@ -63,3 +63,7 @@ Cinco novos testes unitários: estado inativo, deduplicação por módulo, atual
 ## NS-DEVOPS-003 — proteção adicional dos testes (2026-12-12)
 
 Candidato: validação independente e estrita do alvo fictício e endpoints locais antes de importar o SDK; cinco testes unitários sem rede e dois testes de regras sobre revogação de associação e negação por omissão, apenas com dados sintéticos. Nenhuma regra Firebase alterada. Resultados desta alteração pendentes de CI. A autorização individual por aluno continua em auditoria P0; não publicar detalhes sensíveis neste repositório público.
+
+## Estado PT e subscrições web
+
+CI 48904331675: 18/18 unitários web e build aprovados; web-runtime, firestore e android concluídos com sucesso, android-runtime ainda em curso na verificação. Acrescentados quatro casos de estado PT por identidade; ainda sem resultado no novo commit. Teste funcional de troca de sessão, aprovação/revogação e carregamento de histórico por executar. Não substitui autorização de servidor.
