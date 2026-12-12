@@ -25,3 +25,7 @@ Proteções Android propostas no código; risco permanece aberto até confirmaç
 ## NS-RISK-002 — evidência adicional
 
 Smoke test web e manifest APK aprovados no CI 48878146060. Risco Android de execução permanece aberto; teste em dispositivo virtual com restrição de rede preparado. Não usar dispositivo real ou produção. A alteração visual permanece sujeita a aprovação.
+
+## NS-RISK-002 — evidência de 2026-12-12
+
+CI 48902120768 confirma os testes de execução isolados web e Android. Risco mitigado para os cenários testados; não generalizar a todos os fluxos. Manter a restrição de rede, a configuração fictícia e o bloqueio de release até revisão final. Segurança de autorização e preservação de dados continuam por validar.

@@ -44,3 +44,5 @@
 - Correção CI Android: localização AVD explícita e persistente, verificações antes do arranque e reforço da falha segura das regras de rede. Sem alterações funcionais ou publicação; validação CI pendente.
 
 - Testes unitários de compatibilidade PIN nas duas plataformas; sem alteração funcional nem acesso a dados reais. Execução pendente.
+
+- Registada aprovação dos cinco jobs CI 48902120768 e evidência da execução instrumentada Android. Não houve alteração funcional, publicação ou acesso a dados reais.
