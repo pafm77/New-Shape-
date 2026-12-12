@@ -13,3 +13,7 @@ Direção: preservar logótipo editorial dourado com corte diagonal, paleta exis
 ## Aprovação e primeira implementação — 2026-12-11
 
 Pedro aprovou a proposta visual de três ecrãs (painel PT, alunos, portal aluno). Implementação incremental: resumo PT com contagens de sessões da agenda já carregada e pedidos por confirmar, atalhos existentes, pesquisa e botão de novo aluno, saudação no portal web, indicadores de navegação e foco/ movimento reduzido. Preserva menus, fluxos, logótipo, regras e dados. Sem novas subscrições ou consultas Firestore. Primeira etapa parcial: agenda detalhada, ficha de aluno, atalhos de plano/progresso e harmonização completa do portal Android ainda pendentes. Não confundir com reprodução integral do mockup. Compilação e QA do novo commit pendentes.
+
+## NS-TASK-007 — navegação ficha/treino Android
+
+Candidato preserva o aluno ativo selecionado ao navegar da ficha para Treino e ao atualizar a lista; mantém escolha entre subabas e regressos ao ecrã. Para ficha de aluno inativo, mantém as operações existentes na ficha e impede que o atalho abra silenciosamente outro aluno, com aviso explicativo. Sem novas consultas, alteração de identidade ou permissões. Quatro testes JUnit de seleção; CI e aceitação UI pendentes.

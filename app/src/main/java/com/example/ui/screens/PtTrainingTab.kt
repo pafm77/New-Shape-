@@ -42,6 +42,7 @@ import com.example.data.model.isScheduledForFuture
 import com.example.data.model.isUnassignedDraft
 import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
+import com.example.ui.resolveTrainingClientId
 import com.example.ui.components.*
 import com.example.ui.theme.*
 import java.util.Calendar
@@ -51,12 +52,16 @@ import java.util.TimeZone
 @Composable
 fun PtTrainingTab(
     state: StudioUiState,
-    viewModel: NewShapeViewModel
+    viewModel: NewShapeViewModel,
+    initialClientId: String? = null,
+    onClientSelected: (String) -> Unit = {}
 ) {
     var selectedSubTab by remember { mutableIntStateOf(0) }
     val activeClients = remember(state.clients) { state.clients.filter { it.active } }
-    var selectedClientId by remember(activeClients) {
-        mutableStateOf(activeClients.firstOrNull()?.id.orEmpty())
+    val activeIds = remember(activeClients) { activeClients.map { it.id } }
+    val selectedClientId = resolveTrainingClientId(initialClientId, activeIds)
+    LaunchedEffect(initialClientId, selectedClientId) {
+        if (selectedClientId != initialClientId.orEmpty()) onClientSelected(selectedClientId)
     }
     val subTabs = listOf(
         "Planos",
@@ -95,19 +100,19 @@ fun PtTrainingTab(
                 state = state,
                 viewModel = viewModel,
                 selectedClientId = selectedClientId,
-                onSelectClient = { selectedClientId = it }
+                onSelectClient = onClientSelected
             )
             1 -> PtTrainingMarcacoesSection(
                 state = state,
                 viewModel = viewModel,
                 selectedClientId = selectedClientId,
-                onSelectClient = { selectedClientId = it }
+                onSelectClient = onClientSelected
             )
             2 -> PtTrainingAgendaSection(
                 state = state,
                 viewModel = viewModel,
                 onOpenClientPlan = { cid ->
-                    selectedClientId = cid
+                    onClientSelected(cid)
                     selectedSubTab = 0
                 }
             )

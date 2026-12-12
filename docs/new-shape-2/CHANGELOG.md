@@ -76,3 +76,5 @@
 - Benchmark seletivo aprovado. Implementado carregamento diferido de treino/avaliações na ficha PT web e proteção do relatório até carregamento inicial; quatro testes de critérios. Sem mudança a consultas globais da ficha, pagamentos, regras ou produção.
 
 - Carregamento diferido Android na ficha, disponibilidade dos dados de relatório PDF, estado de espera dos planos e três testes JUnit. Registado CI web anterior aprovado. Sem publicação ou alteração de dados reais.
+
+- Corrigida navegação ficha/treino Android e preservação da seleção entre atualizações. Quatro testes unitários preparados. Sem novas consultas, alteração de dados ou publicação.

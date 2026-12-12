@@ -119,3 +119,7 @@ Cinco jobs aprovados; benchmark confirmou 252/21 documentos, dois pedidos em amb
 ## CI 48967347637 e candidato Android
 
 Cinco jobs aprovados, 30/30 testes web e build confirmados. Candidato acrescenta três testes JUnit de disponibilidade do relatório (estado inicial, parcial, completo e perda de disponibilidade), adia avaliações da lista Android e carrega treino/avaliações na ficha. Necessário testar UI de abertura, falha/repetição e relatório, incluindo cópia/atribuição. Novo CI pendente.
+
+## Candidato de navegação Android
+
+CI 48968422526: android, web, web-runtime e firestore aprovados; android-runtime em curso na verificação. Quatro novos testes JUnit de seleção de aluno no treino: seleção explícita, reordenação, desaparecimento e lista vazia. Validação UI do atalho e seleção entre abas ainda pendente.

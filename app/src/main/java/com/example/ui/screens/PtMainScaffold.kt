@@ -49,6 +49,7 @@ fun PtMainScaffold(
     var homeSubTabNonce by remember { mutableIntStateOf(0) }
     var mgmtInitialSubTab by remember { mutableIntStateOf(0) }
     var assessmentClientId by remember { mutableStateOf<String?>(null) }
+    var trainingClientId by remember { mutableStateOf<String?>(null) }
     var assessmentJumpNonce by remember { mutableIntStateOf(0) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var seenNotificationIds by remember { mutableStateOf<Set<String>?>(null) }
@@ -494,9 +495,21 @@ fun PtMainScaffold(
                             1 -> PtClientsTab(
                                 state = state,
                                 viewModel = viewModel,
-                                onJumpToWorkout = { selectedTab = 2 }
+                                onJumpToWorkout = { cid ->
+                                    if (state.clients.any { it.id == cid && it.active }) {
+                                        trainingClientId = cid
+                                        selectedTab = 2
+                                    } else {
+                                        android.widget.Toast.makeText(context, "Seleciona um aluno ativo para gerir os planos na aba Treino.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             )
-                            2 -> PtTrainingTab(state = state, viewModel = viewModel)
+                            2 -> PtTrainingTab(
+                                state = state,
+                                viewModel = viewModel,
+                                initialClientId = trainingClientId,
+                                onClientSelected = { trainingClientId = it }
+                            )
                             3 -> PtAssessmentTab(
                                 state = state,
                                 viewModel = viewModel,

@@ -53,7 +53,7 @@ private data class ClientUpcomingBookingInfo(
 fun PtClientsTab(
     state: StudioUiState,
     viewModel: NewShapeViewModel,
-    onJumpToWorkout: () -> Unit
+    onJumpToWorkout: (String) -> Unit
 ) {
     var selectedClientId by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
@@ -77,7 +77,7 @@ fun PtClientsTab(
             state = state,
             viewModel = viewModel,
             onBack = { selectedClientId = null },
-            onJumpToWorkout = onJumpToWorkout
+            onJumpToWorkout = { onJumpToWorkout(selectedClient.id) }
         )
         return
     }
