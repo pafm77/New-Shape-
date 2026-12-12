@@ -5,3 +5,7 @@ Auditoria integral pendente. Prioridade P0: autenticação, autorização por pe
 A visibilidade pública do repositório foi observada; não publicar vulnerabilidades exploráveis, segredos, credenciais ou dados pessoais neste registo. Manter evidências detalhadas em canal privado autorizado.
 
 Testes apenas em ambiente isolado. Não alterar permissões ou regras reais. Qualquer correção deve ter teste de regressão e evidência.
+
+## NS-TASK-004 — primeira intervenção
+
+Revisão de autorização e ciclo de vida da sessão iniciada. Candidato de melhoria da sincronização web: invalidação de pedidos secundários ao mudar o contexto, controlo de concorrência e testes unitários de ciclo de vida. Não substitui autorização no servidor; isolamento integral por aluno, revisão de regras, autenticação e compatibilidade permanecem pendentes. Não alterar regras de produção. Detalhes sensíveis não registados no repositório público. CI e regressão funcional por confirmar.

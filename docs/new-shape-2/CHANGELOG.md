@@ -46,3 +46,5 @@
 - Testes unitários de compatibilidade PIN nas duas plataformas; sem alteração funcional nem acesso a dados reais. Execução pendente.
 
 - Registada aprovação dos cinco jobs CI 48902120768 e evidência da execução instrumentada Android. Não houve alteração funcional, publicação ou acesso a dados reais.
+
+- Primeira melhoria defensiva da sincronização web e testes unitários associados; sem alteração de regras, PINs, dados, publicação ou faturação. CI pendente.

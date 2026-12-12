@@ -50,3 +50,5 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-005: inventário estático Android/web atualizado em FIREBASE.md. Identificado carregamento integral dos planos/itens PT como primeiro candidato, preservando cache e carregamento diferido existentes. Sem alteração funcional ou redução medida; depende de NS-TASK-003 e NS-TASK-004.
 
 - NS-TASK-003: correção do arranque AVD e testes de execução Android/web aprovados em CI 48902120768 (cinco jobs). Ambiente validado para os cenários executados; conservar proteções, aprofundar cobertura e prosseguir para NS-TASK-004. NS-TASK-006: suite PIN web aprovada e tarefa de testes unitários Android concluída; regressão integral ainda pendente.
+
+- NS-TASK-004: primeira alteração defensiva da sincronização web e cinco testes de ciclo de vida preparados. Revisão das permissões continua aberta; regras, autenticação e formatos de dados não alterados. CI pendente.

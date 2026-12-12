@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -62,6 +62,7 @@ import {
   pickDefaultWeekForDate,
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
+import { createRequestGate } from './services/requestGate';
 import {
   dispatchLocalPushNotification,
   getNotificationPermission,
@@ -332,7 +333,6 @@ export function App() {
   });
   const loadedBundlesRef = useRef(loadedBundles);
   loadedBundlesRef.current = loadedBundles;
-  const inFlightBundlesRef = useRef<Set<repo.SecondaryBundleKey>>(new Set());
   const lastBookedSyncSigRef = useRef<string>('');
   const [requestedHomeSubTab, setRequestedHomeSubTab] = useState<{
     tab: PtHomeSubTab;
@@ -699,16 +699,17 @@ export function App() {
     includeFullHistory,
   ]);
 
-  // Reset one-time secondary bundle caches when studio or logged-in student changes
-  useEffect(() => {
-    setLoadedBundles({
-      training: false,
-      assessments: false,
-      payments: false,
-      templates: false,
-      announcements: false,
-    });
-    inFlightBundlesRef.current.clear();
+  const secondaryGate = useMemo(
+    () => createRequestGate<repo.SecondaryBundleKey>(),
+    [authUser?.uid, studioUid, externalScopedClientId, isExternalStudentPortal, isStudioOwner, isPtApproved, isSuperAdmin]
+  );
+
+  // Reset secondary state before paint and invalidate pending work on lifecycle changes.
+  useLayoutEffect(() => {
+    secondaryGate.activate();
+    const empty = { training: false, assessments: false, payments: false, templates: false, announcements: false };
+    loadedBundlesRef.current = empty;
+    setLoadedBundles(empty);
     lastBookedSyncSigRef.current = '';
     setExercises([]);
     setWorkoutPlans([]);
@@ -721,7 +722,8 @@ export function App() {
     if (isExternalStudentPortal) {
       setFidelizacoes([]);
     }
-  }, [studioUid, externalScopedClientId, isExternalStudentPortal]);
+    return () => secondaryGate.invalidate();
+  }, [secondaryGate, isExternalStudentPortal]);
 
   const canFetchSecondary =
     Boolean(studioUid) &&
@@ -730,21 +732,24 @@ export function App() {
 
   const loadSecondaryBundle = useCallback(
     async (bundle: repo.SecondaryBundleKey, force = false) => {
-      if (!canFetchSecondary || !studioUid) return;
-      if (!force && (loadedBundlesRef.current[bundle] || inFlightBundlesRef.current.has(bundle))) {
+      if (!canFetchSecondary || !studioUid || auth.currentUser?.uid !== authUser?.uid) return;
+      if (!force && (loadedBundlesRef.current[bundle] || secondaryGate.has(bundle))) {
         return;
       }
       if (bundle === 'templates' && !isStudioOwner) return;
       if (bundle === 'announcements' && !isStudioOwner) return;
       if (bundle === 'payments' && !externalScopedClientId && !isSuperAdmin) return;
 
-      inFlightBundlesRef.current.add(bundle);
+      const token = secondaryGate.begin(bundle, force);
+      if (!token) return;
+      const current = () => secondaryGate.isCurrent(bundle, token) && auth.currentUser?.uid === authUser?.uid;
       try {
         if (bundle === 'training') {
           const res = await repo.fetchTrainingBundle(studioUid, {
             scopedClientId: externalScopedClientId,
             includeExercises: isStudioOwner,
           });
+          if (!current()) return;
           setExercises(res.exercises);
           setWorkoutPlans(res.workoutPlans);
           setWorkoutPlanItems(res.workoutPlanItems);
@@ -752,32 +757,39 @@ export function App() {
           setWorkoutFeedback(res.workoutFeedback);
         } else if (bundle === 'assessments') {
           const list = await repo.fetchAssessmentsBundle(studioUid, externalScopedClientId);
+          if (!current()) return;
           setAssessments(list);
         } else if (bundle === 'payments') {
           if (externalScopedClientId) {
             const res = await repo.fetchStudentFinanceBundle(studioUid, externalScopedClientId);
+            if (!current()) return;
             setPayments(res.payments);
             setFidelizacoes(res.fidelizacoes);
           } else if (isSuperAdmin) {
             const list = await repo.fetchPaymentsBundle(studioUid, null);
+            if (!current()) return;
             setPayments(list);
           }
         } else if (bundle === 'templates') {
           const list = await repo.fetchTemplatesOnce(studioUid);
+          if (!current()) return;
           setTemplates(list);
         } else if (bundle === 'announcements') {
           const res = await repo.fetchPtAnnouncementsBundle(studioUid);
+          if (!current()) return;
           setStudioAnnouncements(res.studioAnnouncements);
           setAnnouncementReads(res.announcementReads);
         }
+        if (!current()) return;
+        loadedBundlesRef.current = { ...loadedBundlesRef.current, [bundle]: true };
         setLoadedBundles((prev) => (prev[bundle] ? prev : { ...prev, [bundle]: true }));
       } catch (err) {
-        handleFirestoreError(err);
+        if (current()) handleFirestoreError(err);
       } finally {
-        inFlightBundlesRef.current.delete(bundle);
+        secondaryGate.finish(bundle, token);
       }
     },
-    [canFetchSecondary, studioUid, externalScopedClientId, isStudioOwner, isSuperAdmin]
+    [canFetchSecondary, studioUid, externalScopedClientId, isStudioOwner, isSuperAdmin, secondaryGate, authUser?.uid]
   );
 
   // Auto-refresh a one-time secondary bundle right after local writes mutate its collections

@@ -55,3 +55,7 @@ Adicionados três casos em cada plataforma para verificar o mesmo vetor PBKDF2 s
 ## 2026-12-12 — execução isolada Android/web aprovada
 
 CI 48902120768, SHA c8a9dd80801748a267aac823708e110138c0a5ad: cinco jobs concluídos com sucesso. Logs confirmam 13/13 testes web, 15/15 regras Firestore, smoke test web com Auth/Firestore local e PIN/telefone fictícios, build e verificação do APK Android, execução da tarefa testDebugUnitTest, e um teste Android instrumentado concluído com sucesso no emulador API 34. O log confirma a configuração de saída IPv4/IPv6 antes da instalação (loopback e portas locais 8085/9099). A correção AVD também passou na execução anterior 48901975324. O teste instrumentado cobre autenticação, escrita/leitura de aluno sintético e PIN, não todos os fluxos de UI. NS-TASK-003: ambiente de teste validado para os cenários executados; não equivale a prova de isolamento integral de todos os fluxos nem a autorização de publicação. NS-TEST-003 a 009 continuam a exigir cobertura própria. Próxima prioridade NS-TASK-004, segurança em ambiente isolado.
+
+## Testes de ciclo de vida de pedidos web
+
+Cinco novos testes unitários: estado inativo, deduplicação por módulo, atualização concorrente, invalidação e separação de ciclos de vida. Incluídos no job web. Execução ainda por confirmar. Não substituem teste funcional de mudança de sessão nem testes de autorização de servidor.
