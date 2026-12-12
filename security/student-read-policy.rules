@@ -29,6 +29,12 @@ service cloud.firestore {
     match /users/{studio}/workout_plans/{record} {
       allow read: if owner(studio) || student(studio, resource.data.clientId);
     }
+    match /users/{studio}/workout_load_logs/{record} {
+      allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
+    match /users/{studio}/workout_feedback/{record} {
+      allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
     match /{document=**} {
       allow read, write: if false;
     }

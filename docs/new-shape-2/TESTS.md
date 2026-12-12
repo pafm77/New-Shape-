@@ -75,3 +75,7 @@ Seis testes de autorização em emulador descartável, usando dois alunos e dois
 ## CI 48906060329 e ajuste Android
 
 Job firestore aprovado: 5/5 testes da configuração de alvo, 17/17 testes de regras existentes, 6/6 testes do protótipo de leitura individual. Job web aprovado. Android-runtime de 48905181522 e 48905398237 falhou ao resolver plugin org.gradle.toolchains.foojay-resolver-convention 1.0.0 antes de executar instrumentação. Candidato remove o resolvedor automático JDK apenas da branch sandbox; os jobs fornecem JAVA_HOME do JDK 21 e o módulo não declara toolchain. Nova execução por confirmar. Acrescentado teste sintético de separação de faturação (7.º do protótipo), ainda pendente.
+
+## CI 48906296809 — 2026-12-12
+
+SHA af31658391129f5d273d00dfec160e57fb75d598: cinco jobs concluídos com sucesso. Logs: web 22/22, guarda alvo 5/5, regras existentes 17/17, política experimental 7/7. Android-runtime aprovado. Candidato seguinte amplia os testes da política de leitura a cinco categorias e acrescenta dois casos, incluindo negação de escrita e dados sem associação. Resultados novos ainda pendentes. Não confundir a suite experimental com regras em produção.
