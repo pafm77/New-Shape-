@@ -53,3 +53,7 @@ Web: serialização de atualizações forçadas por módulo com um refrescamento
 ## NS-TASK-005 — Android e atualização web
 
 CI 48956148857: 26/26 unitários web e build aprovados; quatro novos testes de agendamento confirmados. Candidato Android: fila independente por cinco módulos (pagamentos, treino, avaliações, modelos, anúncios), um pedido ativo por módulo e um refrescamento posterior quando necessário. Resultados parciais de consultas continuam a atualizar os respetivos estados; falhas deixam o módulo elegível para nova tentativa em vez de assinalá-lo carregado. Cinco novos testes JUnit da fila. Sem alteração de consultas, limites históricos, dados ou funcionalidades. Compilação, execução Android e impacto faturado ainda por validar.
+
+## NS-TASK-005 — comparação de consultas de treino
+
+Preparado benchmark em emulador, perfil PT sintético, 12 alunos fictícios, três planos por aluno e seis itens por plano. Compara a consulta global seguida de filtragem local com a consulta seletiva para o mesmo aluno; igualdade integral de IDs e valores é obrigatória. Cenário previsto: 252 vs 21 documentos devolvidos, dois pedidos em ambos; aluno sem planos: 252 vs 0, dois pedidos vs um. Resultados ainda por confirmar no CI; não são leituras faturadas. Não inclui dependências de regras por aluno, índices, catálogo, histórico, latência ou alterações de UI. A implementação seletiva na app exige validar todos os fluxos PT que consomem os dados globais, sem perder planos nem funcionalidades.

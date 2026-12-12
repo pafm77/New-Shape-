@@ -107,3 +107,7 @@ Primeiro CI: cinco jobs aprovados, 26/26 unitários web e 46/46 Node no job fire
 ## Extensão de autorização dos itens de plano
 
 Quatro casos adicionais no protótipo independente: acesso herdado, consulta de dois planos próprios, negação de grupo misto, relação ausente/revogação e negação de escrita. CI pendente. Não demonstra compatibilidade com agrupamentos maiores nem valida a política completa.
+
+## CI 48963420884 e 48963564061 — 2026-12-12
+
+Logs confirmam recuperação Auth+Firestore, oito documentos e uma conta fictícia com UID e credenciais preservados. 48963420884: job android aprovou :app:testDebugUnitTest e build; 48963564061: job firestore aprovou 5/5 guardas, 6/6 primitivas PIN, 17/17 regras existentes, 13/13 leitura experimental, 4/4 reservas e 5/5 associações. Android desse último CI falhou duas vezes na resolução Compose 2.4.21; não é aprovação do CI integral. Novo benchmark de consultas com dois casos preparado, CI pendente. Não confundir contagens do emulador com consumo faturado.

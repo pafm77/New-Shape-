@@ -24,3 +24,5 @@ Preparado ensaio automatizado no CI: instância Firestore descartável com oito 
 ## NS-TASK-008 — extensão de recuperação Auth (2026-12-12)
 
 Candidato amplia o ensaio descartável para exportar e importar simultaneamente Auth e Firestore, criar uma conta fictícia de email/senha, confirmar o mesmo UID e autenticação após recuperação e recusar senha incorreta. O UID fictício fica apenas numa pasta temporária eliminada no final. Nenhuma credencial real, token persistido ou acesso a produção. CI pendente. Não representa recuperação de contas reais, provedores Google/telefone, claims, MFA, configuração de segurança ou ligação de todos os registos reais. Gate de publicação e aprovação do backup real mantidos.
+
+- CI 48963420884 e 48963564061: recuperação Auth+Firestore sintética aprovada, oito registos e uma conta com UID e credenciais preservados. Não equivale a backup real. Gates de release inalterados.

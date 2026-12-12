@@ -17,6 +17,7 @@ on:
       - 'scripts/firestore-test-target*.cjs'
       - 'scripts/synthetic-recovery.cjs'
       - 'scripts/synthetic-auth-recovery.cjs'
+      - 'scripts/training-query-benchmark.test.cjs'
       - 'firestore.rules'
       - 'firebase.test.json'
       - 'scripts/verify-sandbox-apk.py'
@@ -85,6 +86,12 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
           "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test security/student-binding-prototype.test.cjs"
+      - name: Compare scoped training query result sizes on loopback
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test scripts/training-query-benchmark.test.cjs"
       - name: Rehearse synthetic Firestore backup and restore
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"

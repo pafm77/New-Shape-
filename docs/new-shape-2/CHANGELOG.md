@@ -70,3 +70,5 @@
 - Extensão do ensaio de recuperação a conta Auth fictícia, UID e verificação de credenciais; retry Android condicionado a erros de resolução e HTTP 429. Nenhuma alteração de dependências, produção ou dados reais.
 
 - Política independente de leitura dos itens de plano por relação com plano pai; quatro casos adicionais. Sem alteração de regras atuais, aplicação ou dados reais.
+
+- Registada recuperação Auth+Firestore aprovada e extensão de leitura experimental aprovada. Preparado benchmark de consultas seletivas de treino e atualização do roadmap. Sem alteração funcional ou produção.
