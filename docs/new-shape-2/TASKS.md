@@ -89,3 +89,5 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-005: CI 48967347637 concluiu os cinco jobs com sucesso (30/30 testes web). Candidato Android de carregamento diferido de avaliações e treino na ficha, com proteção do PDF e três testes JUnit. CI e regressão funcional pendentes. Sem mudanças de regras, dados ou produção.
 
 - NS-TASK-007: corrigido atalho ficha/treino Android para preservar a seleção do aluno ativo, sem novas consultas. Quatro novos testes unitários; CI pendente. 48968422526: quatro jobs aprovados, android-runtime em curso na verificação.
+
+- NS-TASK-006/P0-P1: CI 48969076966 cinco jobs aprovados, 30/30 web e 52/52 Node Firestore, Android unitários/execução aprovados. Candidato de regressão funcional web com PT fictício aprovado e pendente, navegação da ficha para treino, disponibilidade PDF e troca de conta; CI pendente. Sem alteração de regras, dados ou código funcional.

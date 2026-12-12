@@ -78,3 +78,5 @@
 - Carregamento diferido Android na ficha, disponibilidade dos dados de relatório PDF, estado de espera dos planos e três testes JUnit. Registado CI web anterior aprovado. Sem publicação ou alteração de dados reais.
 
 - Corrigida navegação ficha/treino Android e preservação da seleção entre atualizações. Quatro testes unitários preparados. Sem novas consultas, alteração de dados ou publicação.
+
+- Acrescentado cenário funcional web de autenticação PT, navegação e separação de sessão com fixtures locais. Registado CI anterior aprovado. Sem mudança a app funcional, regras atuais ou produção.

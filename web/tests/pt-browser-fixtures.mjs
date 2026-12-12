@@ -1,0 +1,47 @@
+// Test fixture only. Auth and Firestore must both be local emulators.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import guard from '../../scripts/firestore-test-target.cjs';
+export const password = 'SyntheticOnly-123456!';
+export const approvedEmail = 'ui-approved@example.invalid';
+export const pendingEmail = 'ui-pending@example.invalid';
+export const clientName = 'Aluno Fictício UI';
+export const planTitle = 'Plano Fictício UI';
+
+export async function seedPtBrowserFixtures(tools) {
+  const { projectId, host, port } = guard.requireSyntheticTestTarget();
+  assert.equal(process.env.GCP_PROJECT, projectId);
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, host + ':' + port);
+  assert.equal(process.env.FIREBASE_AUTH_EMULATOR_HOST, '127.0.0.1:9099');
+  const require = createRequire(join(tools, 'package.json'));
+  const { initializeTestEnvironment } = require('@firebase/rules-unit-testing');
+  async function create(email) {
+    const response = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-synthetic-key', {
+      method:'POST', redirect:'error', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email,password,returnSecureToken:true}),signal:AbortSignal.timeout(15000)
+    });
+    assert.equal(response.status,200,'Synthetic account creation failed');
+    const {localId} = await response.json();
+    assert.ok(typeof localId === 'string' && localId.length > 0);
+    return localId;
+  }
+  const approved = await create(approvedEmail);
+  const pending = await create(pendingEmail);
+  const env = await initializeTestEnvironment({projectId,firestore:{host,port}});
+  try {
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      const batch = db.batch();
+      for (const [uid,email,status] of [[approved,approvedEmail,'APPROVED'],[pending,pendingEmail,'PENDING']]) {
+        batch.set(db.doc('pt_accounts/'+uid),{uid,email,status,isAdmin:false,displayName:'PT Fictício',requestedAtMillis:1,reviewedAtMillis:status==='APPROVED'?1:0});
+      }
+      const root = 'users/'+approved+'/';
+      batch.set(db.doc(root+'settings/studio'),{userId:approved,seeded:true,studentPortalCode:'synthetic-local-only',cutoffMinutes:15,reminderLeadMinutes:60,siteBaseUrl:'http://127.0.0.1:5173'});
+      batch.set(db.doc(root+'clients/ui-client'),{userId:approved,name:clientName,phone:'000000001',notes:'',active:true,newClient:false,monthlyFeeEur:0,fidelizacaoMonths:0,fidelizacaoStartMillis:0,trainingType:'PERSONALIZADO',birthDate:'2000-01-01',createdAtMillis:1});
+      batch.set(db.doc(root+'workout_plans/ui-plan'),{userId:approved,clientId:'ui-client',title:planTitle,splitLabel:'',createdAtMillis:1});
+      batch.set(db.doc(root+'workout_plan_items/ui-item'),{userId:approved,planId:'ui-plan',exerciseName:'Exercício Fictício',orderIndex:0,sets:3,reps:'10'});
+      await batch.commit();
+    });
+  } finally { await env.cleanup(); }
+}

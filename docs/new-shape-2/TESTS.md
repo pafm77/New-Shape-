@@ -123,3 +123,7 @@ Cinco jobs aprovados, 30/30 testes web e build confirmados. Candidato acrescenta
 ## Candidato de navegação Android
 
 CI 48968422526: android, web, web-runtime e firestore aprovados; android-runtime em curso na verificação. Quatro novos testes JUnit de seleção de aluno no treino: seleção explícita, reordenação, desaparecimento e lista vazia. Validação UI do atalho e seleção entre abas ainda pendente.
+
+## CI 48969076966 e regressão funcional web
+
+Cinco jobs aprovados, 82/82 testes Node e build/testes Android. Novo cenário Playwright na app real: autenticação PT pendente, aprovação previamente semeada apenas no emulador para outro PT, abertura de ficha, plano fictício, disponibilidade do botão PDF (não gera PDF), atalho treino e nova sessão pendente sem dados do PT anterior. Fixtures exclusivamente locais e bloqueio de rede não local mantido. CI pendente. Não comprova autorização de produção, contagens de consultas, relatório completo ou todos os fluxos.

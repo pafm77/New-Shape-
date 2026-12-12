@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { seedPtBrowserFixtures, approvedEmail, pendingEmail, password, clientName, planTitle } from './pt-browser-fixtures.mjs';
 const tools = process.env.NS_TOOLS;
 if (!tools) throw Error('NS_TOOLS missing');
 const require = createRequire(join(tools, 'package.json'));
@@ -19,7 +20,7 @@ try {
   }
   assert.ok(ready, 'Local server not ready');
   browser = await chromium.launch({ args: ['--disable-background-networking', '--disable-component-update', '--no-first-run'] });
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 900 } });
   const blocked = [];
   const observed = new Set();
   await context.route('**/*', async route => {
@@ -36,6 +37,36 @@ try {
   assert.ok(observed.has('http://127.0.0.1:8085'), 'Firestore emulator traffic missing');
   await page.goto(origin + '/painel');
   await page.getByRole('heading', { name: 'Entrar no Painel PT' }).waitFor({ timeout: 30000 });
+  await seedPtBrowserFixtures(tools);
+  async function signIn(email) {
+    await page.getByPlaceholder('pt@newshape.pt').fill(email);
+    await page.getByPlaceholder('Mínimo 6 caracteres').fill(password);
+    await page.getByRole('button', {name:'Entrar com E-mail e Palavra-passe',exact:true}).click();
+  }
+  async function signOut() {
+    await page.getByRole('button', {name:'Terminar sessão',exact:true}).filter({visible:true}).click();
+    await page.getByRole('heading', {name:'Entrar no Painel PT'}).waitFor({timeout:30000});
+  }
+  await signIn(pendingEmail);
+  await page.getByRole('heading',{name:'Registo PT enviado para confirmação'}).waitFor({timeout:30000});
+  assert.equal(await page.getByRole('button',{name:'Alunos',exact:true}).filter({visible:true}).count(),0);
+  await signOut();
+  await signIn(approvedEmail);
+  await page.locator('aside').getByRole('button',{name:'Alunos',exact:true}).click({timeout:30000});
+  await page.getByRole('heading',{name:clientName,exact:true}).click({timeout:30000});
+  await page.getByRole('heading',{name:clientName,exact:true}).waitFor({timeout:30000});
+  await page.getByText(planTitle,{exact:true}).waitFor({timeout:30000});
+  const report = page.getByRole('button',{name:'Relatório PDF',exact:true});
+  await report.waitFor({timeout:30000});
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('button')).some(b=>b.textContent?.trim()==='Relatório PDF'&&!b.disabled),undefined,{timeout:30000});
+  await page.getByRole('button',{name:'Treino',exact:true}).filter({visible:true}).last().click();
+  await page.getByText(planTitle,{exact:true}).first().waitFor({timeout:30000});
+  await signOut();
+  await signIn(pendingEmail);
+  await page.getByRole('heading',{name:'Registo PT enviado para confirmação'}).waitFor({timeout:30000});
+  assert.equal(await page.getByText(clientName,{exact:true}).count(),0);
+  assert.equal(await page.getByText(planTitle,{exact:true}).count(),0);
+  console.log('PASS: pending and approved PT login, profile and plan navigation, report readiness, sign-out and pending account separation');
   assert.deepEqual(blocked, [], 'External HTTP requests blocked');
   console.log('PASS: local Auth, Firestore, synthetic student/PIN, login screen; no nonlocal routed HTTP requests');
 } finally {

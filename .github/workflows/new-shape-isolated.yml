@@ -150,13 +150,15 @@ jobs:
         working-directory: web
       - name: Prepare local test tools
         run: |
-          npm install --prefix "$RUNNER_TEMP/ns-runtime" --no-audit --no-fund --save-exact firebase-tools@14.27.0 playwright@1.56.1
+          npm install --prefix "$RUNNER_TEMP/ns-runtime" --no-audit --no-fund --save-exact firebase-tools@14.27.0 playwright@1.56.1 firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
           "$RUNNER_TEMP/ns-runtime/node_modules/.bin/playwright" install --with-deps chromium
       - name: Run SDK and browser smoke tests in synthetic project
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           export NS_TOOLS="$RUNNER_TEMP/ns-runtime"
+          export FIRESTORE_EMULATOR_HOST=127.0.0.1:8085
+          export FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
           "$NS_TOOLS/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node web/tests/browser-smoke.mjs"
   android-runtime:
     runs-on: ubuntu-24.04
