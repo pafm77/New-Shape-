@@ -71,3 +71,6 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-004: quatro testes de concorrência aprovados no CI 48955290820; candidato de associação de identidade com cinco testes novos. Sem integração de produção.
 - NS-TASK-005: primeira otimização de refrescamentos web implementada com quatro testes de agendamento. Medição real ainda pendente.
 - NS-TASK-003: falha Android-runtime em 48955290820 na resolução do plugin Compose 2.4.21; quatro outros jobs aprovados. Mantida versão de dependência; repetição única e condicionada à mensagem de resolução, sem ignorar erros de build ou testes. CI novo pendente.
+
+- NS-TASK-005: CI 48956148857 confirmou quatro testes novos web (26/26) e build. Candidato Android estende agendamento a cinco módulos, corrige estado após falha parcial e acrescenta cinco testes JUnit; CI pendente. Medição faturada e regressão funcional por fazer.
+- NS-TASK-004: restrição de custo e termos do serviço de confiança documentada. Não escolher/publicar infraestrutura sem validar custo, segurança, termos e obter autorização quando necessária.

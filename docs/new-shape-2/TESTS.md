@@ -95,3 +95,7 @@ Logs confirmam 6/6 primitivas PIN, 5/5 guardas, 17/17 regras existentes, 9/9 pol
 ## CI 48955290820 e candidato seguinte
 
 Firestore aprovado: 5/5 guardas, 6/6 primitivas PIN, 17/17 regras existentes, 9/9 leitura experimental, 4/4 reserva transacional e recuperação de oito registos. Web, web-runtime e android aprovados. Android-runtime falhou antes de executar a app na resolução do plugin Compose 2.4.21. Candidato acrescenta cinco testes de associação e quatro testes de refrescamento de módulos, e repete uma vez o build de instrumentação somente perante falha de resolução de plugin. Resultado pendente. Não confundir protótipo com integração real.
+
+## Candidato Android — refrescamentos de módulos
+
+CI 48956148857: job web 26/26 e build aprovado; restantes jobs ainda em curso no momento da verificação. Cinco novos testes JUnit de agendamento Android: cache, dez eventos concorrentes, recuperação após falha, preservação de pedido pendente e módulos independentes. CI novo pendente. Não representa medição de consumo faturado nem teste de UI integral.

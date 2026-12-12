@@ -49,3 +49,7 @@ CI 48902120768, SHA c8a9dd80801748a267aac823708e110138c0a5ad: cinco jobs conclu�
 ## NS-TASK-005 — redução de refrescamentos redundantes (candidato)
 
 Web: serialização de atualizações forçadas por módulo com um refrescamento posterior quando ocorrem escritas durante o pedido ativo. Preserva pedidos pendentes durante o carregamento inicial e invalida-os ao mudar de contexto. Quatro novos testes unitários de agendamento; cenário de dez eventos durante um pedido deve executar apenas dois pedidos lógicos no total, em vez de onze caso todos disparassem pedidos independentes. Não é uma medição de leituras faturadas; falta validar no CI e no fluxo real de UI/emulador, sem alterar consultas ou formatos de dados. Sem estimativa de redução global.
+
+## NS-TASK-005 — Android e atualização web
+
+CI 48956148857: 26/26 unitários web e build aprovados; quatro novos testes de agendamento confirmados. Candidato Android: fila independente por cinco módulos (pagamentos, treino, avaliações, modelos, anúncios), um pedido ativo por módulo e um refrescamento posterior quando necessário. Resultados parciais de consultas continuam a atualizar os respetivos estados; falhas deixam o módulo elegível para nova tentativa em vez de assinalá-lo carregado. Cinco novos testes JUnit da fila. Sem alteração de consultas, limites históricos, dados ou funcionalidades. Compilação, execução Android e impacto faturado ainda por validar.

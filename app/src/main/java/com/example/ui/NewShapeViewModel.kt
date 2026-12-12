@@ -16,6 +16,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import java.util.Calendar
 
 enum class AppRole {
@@ -235,11 +236,15 @@ class NewShapeViewModel(
     private val _studioAnnouncements = MutableStateFlow<List<StudioAnnouncementRecord>>(emptyList())
     private val _announcementReads = MutableStateFlow<List<AnnouncementReadRecord>>(emptyList())
 
-    private var paymentsFetched = !isSuperAdmin
-    private var trainingFetched = false
-    private var assessmentsFetched = false
-    private var templatesFetched = false
-    private var announcementsFetched = false
+    private val paymentsGate = SecondaryRefreshGate()
+    private val trainingGate = SecondaryRefreshGate()
+    private val assessmentsGate = SecondaryRefreshGate()
+    private val templatesGate = SecondaryRefreshGate()
+    private val announcementsGate = SecondaryRefreshGate()
+    private val paymentsFetched get() = !isSuperAdmin || paymentsGate.hasStartedOrLoaded
+    private val trainingFetched get() = trainingGate.hasStartedOrLoaded
+    private val assessmentsFetched get() = assessmentsGate.hasStartedOrLoaded
+    private val announcementsFetched get() = announcementsGate.hasStartedOrLoaded
     private var lastSyncedBookedCountSig = ""
 
     private var undoTimerJob: Job? = null
@@ -295,97 +300,103 @@ class NewShapeViewModel(
         _includeFullHistory.value = !_includeFullHistory.value
     }
 
+    private fun launchSecondaryRefresh(
+        gate: SecondaryRefreshGate,
+        force: Boolean,
+        label: String,
+        load: suspend () -> Boolean
+    ) {
+        if (!gate.start(force)) return
+        viewModelScope.launch {
+            var success = false
+            try {
+                success = load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, label, e)
+            } finally {
+                val refresh = gate.finish(success)
+                if (refresh && isActive) {
+                    launchSecondaryRefresh(gate, true, label, load)
+                }
+            }
+        }
+    }
+
     fun ensurePaymentsLoaded(force: Boolean = false) {
         if (!isSuperAdmin) {
             _paymentsLoaded.value = true
             return
         }
-        if (paymentsFetched && !force) return
-        paymentsFetched = true
-        viewModelScope.launch {
+        launchSecondaryRefresh(paymentsGate, force, "fetchPaymentsOnce failed") {
             repository.fetchPaymentsOnce(currentUserId)
                 .onSuccess {
                     _payments.value = it
                     _paymentsLoaded.value = true
                 }
-                .onFailure {
-                    paymentsFetched = false
-                    Log.w(TAG, "fetchPaymentsOnce failed", it)
-                }
+                .onFailure { Log.w(TAG, "fetchPaymentsOnce failed", it) }
+                .isSuccess
         }
     }
 
     fun ensureTrainingLoaded(force: Boolean = false) {
-        if (trainingFetched && !force) return
-        trainingFetched = true
-        viewModelScope.launch {
-            try {
-                coroutineScope {
-                    val exDef = async { repository.fetchExercisesOnce(currentUserId) }
-                    val plansDef = async { repository.fetchWorkoutPlansOnce(currentUserId) }
-                    val itemsDef = async { repository.fetchWorkoutPlanItemsOnce(currentUserId) }
-                    val logsDef = async { repository.fetchWorkoutLoadLogsOnce(currentUserId) }
-                    val fbDef = async { repository.fetchWorkoutFeedbackOnce(currentUserId) }
+        launchSecondaryRefresh(trainingGate, force, "ensureTrainingLoaded failed") {
+            coroutineScope {
+                val exDef = async { repository.fetchExercisesOnce(currentUserId) }
+                val plansDef = async { repository.fetchWorkoutPlansOnce(currentUserId) }
+                val itemsDef = async { repository.fetchWorkoutPlanItemsOnce(currentUserId) }
+                val logsDef = async { repository.fetchWorkoutLoadLogsOnce(currentUserId) }
+                val fbDef = async { repository.fetchWorkoutFeedbackOnce(currentUserId) }
 
-                    exDef.await().onSuccess { _exercises.value = it }
-                    plansDef.await().onSuccess { _workoutPlans.value = it }
-                    itemsDef.await().onSuccess { _workoutPlanItems.value = it }
-                    logsDef.await().onSuccess { _workoutLoadLogs.value = it }
-                    fbDef.await().onSuccess { _workoutFeedback.value = it }
+                var complete = true
+                fun markFailure(e: Throwable) {
+                    if (e is CancellationException) throw e
+                    complete = false
+                    Log.w(TAG, "Training component fetch failed", e)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                trainingFetched = false
-                Log.w(TAG, "ensureTrainingLoaded failed", e)
+                exDef.await().onSuccess { _exercises.value = it }.onFailure(::markFailure)
+                plansDef.await().onSuccess { _workoutPlans.value = it }.onFailure(::markFailure)
+                itemsDef.await().onSuccess { _workoutPlanItems.value = it }.onFailure(::markFailure)
+                logsDef.await().onSuccess { _workoutLoadLogs.value = it }.onFailure(::markFailure)
+                fbDef.await().onSuccess { _workoutFeedback.value = it }.onFailure(::markFailure)
+                complete
             }
         }
     }
 
     fun ensureAssessmentsLoaded(force: Boolean = false) {
-        if (assessmentsFetched && !force) return
-        assessmentsFetched = true
-        viewModelScope.launch {
+        launchSecondaryRefresh(assessmentsGate, force, "fetchPhysicalAssessmentsOnce failed") {
             repository.fetchPhysicalAssessmentsOnce(currentUserId)
                 .onSuccess { _physicalAssessments.value = it }
-                .onFailure {
-                    assessmentsFetched = false
-                    Log.w(TAG, "fetchPhysicalAssessmentsOnce failed", it)
-                }
+                .onFailure { Log.w(TAG, "fetchPhysicalAssessmentsOnce failed", it) }
+                .isSuccess
         }
     }
 
     fun ensureTemplatesLoaded(force: Boolean = false) {
-        if (templatesFetched && !force) return
-        templatesFetched = true
-        viewModelScope.launch {
+        launchSecondaryRefresh(templatesGate, force, "fetchTemplatesOnce failed") {
             repository.fetchTemplatesOnce(currentUserId)
                 .onSuccess { list ->
                     if (list.isNotEmpty()) _messageTemplates.value = list
                 }
-                .onFailure {
-                    templatesFetched = false
-                    Log.w(TAG, "fetchTemplatesOnce failed", it)
-                }
+                .onFailure { Log.w(TAG, "fetchTemplatesOnce failed", it) }
+                .isSuccess
         }
     }
 
     fun ensureAnnouncementsLoaded(force: Boolean = false) {
-        if (announcementsFetched && !force) return
-        announcementsFetched = true
-        viewModelScope.launch {
-            try {
-                coroutineScope {
-                    val annDef = async { repository.fetchStudioAnnouncementsOnce(currentUserId) }
-                    val readsDef = async { repository.fetchAnnouncementReadsOnce(currentUserId) }
-                    annDef.await().onSuccess { _studioAnnouncements.value = it }
-                    readsDef.await().onSuccess { _announcementReads.value = it }
+        launchSecondaryRefresh(announcementsGate, force, "ensureAnnouncementsLoaded failed") {
+            coroutineScope {
+                val annDef = async { repository.fetchStudioAnnouncementsOnce(currentUserId) }
+                val readsDef = async { repository.fetchAnnouncementReadsOnce(currentUserId) }
+                val announcements = annDef.await().onSuccess { _studioAnnouncements.value = it }
+                val reads = readsDef.await().onSuccess { _announcementReads.value = it }
+                listOfNotNull(announcements.exceptionOrNull(), reads.exceptionOrNull()).forEach {
+                    if (it is CancellationException) throw it
+                    Log.w(TAG, "Announcement component fetch failed", it)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                announcementsFetched = false
-                Log.w(TAG, "ensureAnnouncementsLoaded failed", e)
+                announcements.isSuccess && reads.isSuccess
             }
         }
     }
