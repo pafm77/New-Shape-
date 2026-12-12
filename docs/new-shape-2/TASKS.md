@@ -83,3 +83,5 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - NS-TASK-008: recuperação sintética Auth+Firestore aprovada em CI 48963420884 e 48963564061, incluindo UID e verificação de credenciais. Backup real pendente.
 - NS-TASK-004: 13/13 testes experimentais de leitura aprovados em CI 48963564061. Política não integrada; limites, autorização completa e custos por validar.
 - NS-TASK-005: job android em 48963420884 aprovou build e testDebugUnitTest; 48963564061 voltou a falhar na resolução Compose 2.4.21 mesmo após retry. Preparado benchmark comparativo de consultas PT, dois testes novos. Resultado pendente; sem alteração funcional.
+
+- NS-TASK-005: CI 48964168430 cinco jobs aprovados e benchmark seletivo 252 vs 21 documentos com igualdade de resultados. Candidato web evita treino/avaliações na mera navegação da lista PT, carrega na ficha e protege relatório PDF contra dados iniciais incompletos. Quatro novos testes unitários; CI/UI pendentes. Cópias e atribuições continuam a usar dados globais; nenhuma alteração a dados ou produção.

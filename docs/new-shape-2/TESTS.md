@@ -111,3 +111,7 @@ Quatro casos adicionais no protótipo independente: acesso herdado, consulta de 
 ## CI 48963420884 e 48963564061 — 2026-12-12
 
 Logs confirmam recuperação Auth+Firestore, oito documentos e uma conta fictícia com UID e credenciais preservados. 48963420884: job android aprovou :app:testDebugUnitTest e build; 48963564061: job firestore aprovou 5/5 guardas, 6/6 primitivas PIN, 17/17 regras existentes, 13/13 leitura experimental, 4/4 reservas e 5/5 associações. Android desse último CI falhou duas vezes na resolução Compose 2.4.21; não é aprovação do CI integral. Novo benchmark de consultas com dois casos preparado, CI pendente. Não confundir contagens do emulador com consumo faturado.
+
+## CI 48964168430 e candidato de carregamento diferido
+
+Cinco jobs aprovados; benchmark confirmou 252/21 documentos, dois pedidos em ambos, e 252/0 documentos com dois/um pedidos para aluno sem planos. Recuperação Auth+Firestore aprovada. 26 testes web e 52 Node no job firestore, total 78 Node. Candidato acrescenta quatro testes de critérios de carregamento treino/avaliações web. Necessário testar em UI: lista sem carregamento, abertura de ficha, nova tentativa, relatório, cópia/atribuição e navegação entre alunos. Resultado pendente; não equiparar documentos a leituras faturadas.

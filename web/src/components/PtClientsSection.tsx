@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CalendarCheck,
@@ -89,6 +89,9 @@ interface PtClientsSectionProps {
   workoutPlans: WorkoutPlanRecord[];
   workoutPlanItems: WorkoutPlanItemRecord[];
   workoutLoadLogs: WorkoutLoadLogRecord[];
+  trainingReady: boolean;
+  assessmentsReady: boolean;
+  onLoadProfileData: () => void;
   onJumpToWorkout: (clientId: string) => void;
   onBanner: (msg: string) => void;
 }
@@ -107,6 +110,9 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
   workoutPlans,
   workoutPlanItems,
   workoutLoadLogs,
+  trainingReady,
+  assessmentsReady,
+  onLoadProfileData,
   onJumpToWorkout,
   onBanner,
 }) => {
@@ -126,6 +132,9 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
   const currentMonthLabel = recentMonths[0].monthLabel;
 
   const selectedClient = selectedClientId ? clients.find((c) => c.id === selectedClientId) || null : null;
+  useEffect(() => {
+    if (selectedClient?.id) onLoadProfileData();
+  }, [selectedClient?.id, onLoadProfileData]);
 
   const clientFidMonthsMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -183,6 +192,9 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
         workoutPlans={workoutPlans}
         workoutPlanItems={workoutPlanItems}
         workoutLoadLogs={workoutLoadLogs}
+        trainingReady={trainingReady}
+        assessmentsReady={assessmentsReady}
+        onLoadProfileData={onLoadProfileData}
         currentMonthYear={currentMonthYear}
         currentMonthLabel={currentMonthLabel}
         onBack={() => setSelectedClientId(null)}
@@ -579,6 +591,9 @@ const ClientProfileView: React.FC<{
   workoutPlans: WorkoutPlanRecord[];
   workoutPlanItems: WorkoutPlanItemRecord[];
   workoutLoadLogs: WorkoutLoadLogRecord[];
+  trainingReady: boolean;
+  assessmentsReady: boolean;
+  onLoadProfileData: () => void;
   currentMonthYear: string;
   currentMonthLabel: string;
   onBack: () => void;
@@ -600,6 +615,9 @@ const ClientProfileView: React.FC<{
   workoutPlans,
   workoutPlanItems,
   workoutLoadLogs,
+  trainingReady,
+  assessmentsReady,
+  onLoadProfileData,
   currentMonthYear,
   currentMonthLabel,
   onBack,
@@ -766,7 +784,9 @@ const ClientProfileView: React.FC<{
           Treino
         </SecondaryButton>
         <GoldButton
+          disabled={!trainingReady || !assessmentsReady}
           onClick={() => {
+            if (!trainingReady || !assessmentsReady) return;
             const ok = openStudentEvolutionPdfReport({
               client,
               assessments,
@@ -787,6 +807,13 @@ const ClientProfileView: React.FC<{
           Relatório PDF
         </GoldButton>
       </div>
+
+      {(!trainingReady || !assessmentsReady) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A1A1AA]" role="status">
+          <span>A aguardar dados de treino e avaliações para o relatório.</span>
+          <SecondaryButton type="button" onClick={onLoadProfileData}>Carregar dados</SecondaryButton>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-1.5">
         <button
@@ -988,15 +1015,22 @@ const ClientProfileView: React.FC<{
         )}
       </BrandCard>
 
-      <ClientWorkoutPlansCard
-        uid={uid}
-        client={client}
-        allClients={allClients}
-        workoutPlans={workoutPlans}
-        workoutPlanItems={workoutPlanItems}
-        onJumpToWorkout={onJumpToWorkout}
-        onBanner={onBanner}
-      />
+      {trainingReady ? (
+        <ClientWorkoutPlansCard
+          uid={uid}
+          client={client}
+          allClients={allClients}
+          workoutPlans={workoutPlans}
+          workoutPlanItems={workoutPlanItems}
+          onJumpToWorkout={onJumpToWorkout}
+          onBanner={onBanner}
+        />
+      ) : (
+        <BrandCard>
+          <h3 className="text-base font-bold text-[#F4F4F5]">Planos de Treino</h3>
+          <p role="status" className="mt-2 text-xs text-[#A1A1AA]">A aguardar os planos deste aluno.</p>
+        </BrandCard>
+      )}
 
       {(isSuperAdmin || (client.fixedSlots?.length ?? 0) > 0) && (
         <BrandCard highlight={(client.fixedSlots?.length ?? 0) > 0}>

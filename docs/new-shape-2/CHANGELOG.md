@@ -72,3 +72,5 @@
 - Política independente de leitura dos itens de plano por relação com plano pai; quatro casos adicionais. Sem alteração de regras atuais, aplicação ou dados reais.
 
 - Registada recuperação Auth+Firestore aprovada e extensão de leitura experimental aprovada. Preparado benchmark de consultas seletivas de treino e atualização do roadmap. Sem alteração funcional ou produção.
+
+- Benchmark seletivo aprovado. Implementado carregamento diferido de treino/avaliações na ficha PT web e proteção do relatório até carregamento inicial; quatro testes de critérios. Sem mudança a consultas globais da ficha, pagamentos, regras ou produção.

@@ -63,6 +63,7 @@ import {
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
 import { createRequestGate } from './services/requestGate';
+import { trainingAndAssessmentDemand } from './services/secondaryBundleDemand';
 import { resolvePtApproval } from './services/ptApprovalState';
 import {
   dispatchLocalPushNotification,
@@ -841,21 +842,18 @@ export function App() {
     }
   }, [canFetchSecondary, isStudioOwner, loadSecondaryBundle]);
 
+  const loadClientProfileData = useCallback(() => {
+    const demand = trainingAndAssessmentDemand(role, ptTab, studentTab, true);
+    if (demand.training) void loadSecondaryBundle('training');
+    if (demand.assessments) void loadSecondaryBundle('assessments');
+  }, [role, ptTab, studentTab, loadSecondaryBundle]);
+
   // Lazy one-time fetch triggers when user visits secondary tabs
   useEffect(() => {
     if (!canFetchSecondary) return;
-    if (
-      (role === 'PT' && (ptTab === 'clients' || ptTab === 'training' || ptTab === 'assessment')) ||
-      (role === 'STUDENT' && (studentTab === 'treino' || studentTab === 'avaliacao'))
-    ) {
-      void loadSecondaryBundle('training');
-    }
-    if (
-      (role === 'PT' && (ptTab === 'clients' || ptTab === 'assessment')) ||
-      (role === 'STUDENT' && studentTab === 'avaliacao')
-    ) {
-      void loadSecondaryBundle('assessments');
-    }
+    const demand = trainingAndAssessmentDemand(role, ptTab, studentTab);
+    if (demand.training) void loadSecondaryBundle('training');
+    if (demand.assessments) void loadSecondaryBundle('assessments');
     if (
       (role === 'PT' && isSuperAdmin && (ptTab === 'management' || ptTab === 'clients')) ||
       (role === 'STUDENT' &&
@@ -1873,6 +1871,9 @@ export function App() {
               workoutPlans={workoutPlans}
               workoutPlanItems={workoutPlanItems}
               workoutLoadLogs={workoutLoadLogs}
+              trainingReady={loadedBundles.training}
+              assessmentsReady={loadedBundles.assessments}
+              onLoadProfileData={loadClientProfileData}
               onJumpToWorkout={(cid) => {
                 setJumpClientId(cid);
                 setPtTab('training');
