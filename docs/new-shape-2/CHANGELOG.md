@@ -84,3 +84,5 @@
 - Preparada regressão web de alternância entre dois PT fictícios aprovados, usando IDs locais coincidentes em namespaces distintos e verificações de alunos e planos. Resultado CI pendente. Sem alteração funcional, regras ou produção.
 
 - Registada decisão do proprietário de manter o tema atual e não implementar alternativas visuais. Confirmada regressão web de alternância de treinadores; CI 48997229991 com quatro jobs aprovados e falha de resolução Compose no job de execução Android. Alteração apenas documental, sem publicação ou acesso a dados reais.
+
+- Melhorada disponibilidade de módulos secundários web durante atualização: conservar registos apresentados, não considerar o módulo pronto antes do sucesso, permitir nova tentativa após falha. Sem alteração de consultas, design, regras ou produção. CI pendente.

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {trainingAndAssessmentDemand as demand} from '../src/services/secondaryBundleDemand.ts';
+import {trainingAndAssessmentDemand as demand, withBundleReadiness} from '../src/services/secondaryBundleDemand.ts';
 test('PT browsing clients does not load plans or assessments',()=>{
   assert.deepEqual(demand('PT','clients','agenda'),{training:false,assessments:false});
 });
@@ -16,4 +16,20 @@ test('student portal data requirements remain unchanged',()=>{
   assert.deepEqual(demand('STUDENT','clients','agenda',true),{training:false,assessments:false});
   assert.deepEqual(demand('STUDENT','clients','treino'),{training:true,assessments:false});
   assert.deepEqual(demand('STUDENT','clients','avaliacao'),{training:true,assessments:true});
+});
+
+test('refresh marks only its module not ready and preserves other readiness',()=>{
+  const before = {training:true,assessments:true,payments:true,templates:false,announcements:false};
+  const refreshing = withBundleReadiness(before,'training',false);
+  assert.deepEqual(refreshing,{...before,training:false});
+  assert.equal(before.training,true);
+  assert.equal(withBundleReadiness(refreshing,'training',false),refreshing);
+  assert.deepEqual(withBundleReadiness(refreshing,'training',true),before);
+});
+test('a failed refresh stays eligible for retry without changing independent modules',()=>{
+  const before={training:true,assessments:true};
+  const afterFailure=withBundleReadiness(before,'assessments',false);
+  assert.equal(afterFailure.assessments,false);
+  assert.equal(afterFailure.training,true);
+  assert.deepEqual(withBundleReadiness(afterFailure,'assessments',true),before);
 });

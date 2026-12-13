@@ -10,3 +10,10 @@ export function trainingAndAssessmentDemand(
       (role === 'STUDENT' && studentTab === 'avaliacao'),
   };
 }
+
+// Immutable readiness update; an unrelated module keeps its existing state.
+export function withBundleReadiness<K extends string, T extends Record<K, boolean>>(
+  state: T, key: K, ready: boolean
+): T {
+  return state[key] === ready ? state : { ...state, [key]: ready };
+}

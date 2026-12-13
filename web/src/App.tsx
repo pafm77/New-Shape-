@@ -63,7 +63,7 @@ import {
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
 import { createRequestGate } from './services/requestGate';
-import { trainingAndAssessmentDemand } from './services/secondaryBundleDemand';
+import { trainingAndAssessmentDemand, withBundleReadiness } from './services/secondaryBundleDemand';
 import { resolvePtApproval } from './services/ptApprovalState';
 import {
   dispatchLocalPushNotification,
@@ -775,6 +775,14 @@ export function App() {
       const token = secondaryGate.begin(bundle);
       if (!token) return;
       const current = () => secondaryGate.isCurrent(bundle, token) && auth.currentUser?.uid === authUser?.uid;
+      const publishReadiness = (ready: boolean) => {
+        if (!current()) return;
+        loadedBundlesRef.current = withBundleReadiness(loadedBundlesRef.current, bundle, ready);
+        setLoadedBundles((prev) => withBundleReadiness(prev, bundle, ready));
+      };
+      // Preserve displayed records, but do not advertise stale data as ready during a refresh.
+      // A failed refresh remains eligible for an explicit retry or a later tab visit.
+      publishReadiness(false);
       try {
         if (bundle === 'training') {
           const res = await repo.fetchTrainingBundle(studioUid, {
@@ -813,8 +821,7 @@ export function App() {
           setAnnouncementReads(res.announcementReads);
         }
         if (!current()) return;
-        loadedBundlesRef.current = { ...loadedBundlesRef.current, [bundle]: true };
-        setLoadedBundles((prev) => (prev[bundle] ? prev : { ...prev, [bundle]: true }));
+        publishReadiness(true);
       } catch (err) {
         if (current()) handleFirestoreError(err);
       } finally {
