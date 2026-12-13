@@ -24,6 +24,7 @@ import {
   Settings,
   Square,
   Timer,
+  Trophy,
   UserCheck,
   Users,
   Zap,
@@ -160,6 +161,8 @@ interface StudentPortalProps {
   onTabChange?: (tab: StudentTab) => void;
   onRefreshTab?: (tab: StudentTab) => void;
   paymentsLoaded?: boolean;
+  achievementDataReady?: boolean;
+  onLoadAchievementData?: () => void;
 }
 
 export type StudentTab = 'agenda' | 'treino' | 'avaliacao';
@@ -192,8 +195,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   onTabChange,
   onRefreshTab,
   paymentsLoaded = true,
+  achievementDataReady = false,
+  onLoadAchievementData,
 }) => {
   const [tab, setTab] = useState<StudentTab>('agenda');
+  const achievementContext = JSON.stringify([uid, client.id]);
+  const [openAchievementContext, setOpenAchievementContext] = useState<string | null>(null);
+  const achievementsOpen = openAchievementContext === achievementContext;
   useEffect(() => {
     onTabChange?.(tab);
   }, [tab, onTabChange]);
@@ -812,6 +820,45 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           />
           {tab === 'agenda' && (
             <div className="space-y-4">
+              <button
+                type="button"
+                aria-expanded={achievementsOpen}
+                aria-controls="student-home-achievements"
+                data-testid="student_home_achievements"
+                onClick={() => setOpenAchievementContext(achievementsOpen ? null : achievementContext)}
+                className="flex min-h-[44px] w-full items-center gap-3 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-3 text-left hover:border-[#EAB308]"
+              >
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#3D3314] text-[#FACC15]">
+                  <Trophy aria-hidden="true" className="h-5 w-5" />
+                </div>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-bold text-[#F4F4F5]">Conquistas</span>
+                  <span className="block text-xs text-[#A1A1AA]">Vê as tuas medalhas e o teu progresso.</span>
+                </span>
+                {achievementsOpen ? <ChevronUp aria-hidden="true" className="h-4 w-4 text-[#FACC15]" /> : <ChevronDown aria-hidden="true" className="h-4 w-4 text-[#FACC15]" />}
+              </button>
+              <section id="student-home-achievements" aria-label="As tuas conquistas" hidden={!achievementsOpen}>
+                {achievementsOpen && (
+                  <div className="space-y-2">
+                    <p className="text-xs text-[#A1A1AA]">
+                      Medalhas calculadas com o histórico disponível. Os resultados podem estar incompletos quando faltam dados.
+                    </p>
+                    {!achievementDataReady && onLoadAchievementData && (
+                      <SecondaryButton type="button" onClick={onLoadAchievementData}>
+                        Carregar dados de treino e avaliação
+                      </SecondaryButton>
+                    )}
+                    <StudentAchievementsCard
+                      client={client}
+                      bookings={visibleBookings}
+                      sessions={visibleSessions}
+                      workoutLoadLogs={workoutLoadLogs}
+                      assessments={assessments}
+                      feedbackItems={workoutFeedback}
+                    />
+                  </div>
+                )}
+              </section>
               {isOtherNonPayingClient(client) ? (
                 <WeeklyGoalStreakCard
                   client={client}

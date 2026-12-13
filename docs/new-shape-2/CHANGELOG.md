@@ -86,3 +86,5 @@
 - Registada decisão do proprietário de manter o tema atual e não implementar alternativas visuais. Confirmada regressão web de alternância de treinadores; CI 48997229991 com quatro jobs aprovados e falha de resolução Compose no job de execução Android. Alteração apenas documental, sem publicação ou acesso a dados reais.
 
 - Melhorada disponibilidade de módulos secundários web durante atualização: conservar registos apresentados, não considerar o módulo pronto antes do sucesso, permitir nova tentativa após falha. Sem alteração de consultas, design, regras ou produção. CI pendente.
+
+- NS-TASK-009: acesso direto a Conquistas na Agenda do aluno Android/web, com medalhas existentes, cálculo local, carregamento complementar explícito e aviso de histórico parcial. Sem alteração de esquema, regras, produção ou tema. CI pendente.

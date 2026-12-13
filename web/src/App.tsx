@@ -1509,6 +1509,11 @@ export function App() {
           onSignOut={handleSignOut}
           onBanner={showBanner}
           onTabChange={setStudentTab}
+          achievementDataReady={loadedBundles.training && loadedBundles.assessments}
+          onLoadAchievementData={() => {
+            void loadSecondaryBundle('training');
+            void loadSecondaryBundle('assessments');
+          }}
           paymentsLoaded={loadedBundles.payments || (!externalScopedClientId && !isSuperAdmin)}
           onRefreshTab={(currentTab) => {
             if (currentTab === 'treino') {

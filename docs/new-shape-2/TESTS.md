@@ -134,3 +134,5 @@ Cinco jobs aprovados, 82/82 testes Node e build/testes Android. Novo cenário Pl
 - 2026-12-12 — CI 49017388811: cinco jobs aprovados, incluindo rejeição PT. Novo teste de relatório em duas sessões fictícias: janela real, identidade, ausência de nomes alheios, três secções, estado vazio de avaliações e assinatura PDF em memória. Sem artefactos persistidos; CI pendente. Não comprova conteúdo integral do PDF ou impressão nativa.
 
 - 2026-12-13 — CI 49029556645: cinco jobs aprovados, incluindo relatório sintético. Candidato: dois testes de transição de disponibilidade independente durante refrescamento/falha/sucesso. Verificar no novo CI build, testes anteriores e navegação; a suite unitária não simula uma falha Firestore real. Sem alteração de dados ou produção.
+
+- 2026-12-13 — NS-TASK-009: três casos unitários por plataforma para contagem de sessões próprias confirmadas não ausentes, exclusão de futuras/duplicadas/estranhas e sequência semanal. Validação CI e teste funcional do botão Conquistas (abrir, fechar, troca de perfil, dados parciais e carregamento explícito) pendentes. Não são medições faturadas.

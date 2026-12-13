@@ -40,6 +40,7 @@ import {
   getClientFidelizacaoStatus,
 } from '../data/seedCatalog';
 import { BrandCard, FieldLabel, GoldButton, Input, Modal, SecondaryButton, StatusPill, Textarea } from './UiPrimitives';
+import { achievementAttendance } from '../services/achievementAttendance';
 
 // --- Date & Birthday Utilities ---
 export interface ParsedBirthDate {
@@ -703,36 +704,7 @@ export const StudentAchievementsCard: React.FC<{
   }, [client.weeklyGoalSessions, client.weeklySessionLimit]);
 
   const badges = useMemo<StudentBadgeItem[]>(() => {
-    const now = Date.now();
-    const sessionMap = new Map(sessions.map((s) => [s.id, s]));
-    let totalWorkouts = 0;
-    const countByWeek = new Map<number, number>();
-
-    bookings.forEach((b) => {
-      if (b.clientId !== client.id) return;
-      if (b.status !== 'CONFIRMED') return;
-      if (b.attendanceStatus === 'ABSENT') return;
-      const s = sessionMap.get(b.sessionId);
-      if (!s || !s.startMillis) return;
-      if (s.startMillis <= now) totalWorkouts += 1;
-      const wk = getMondayMidnight(new Date(s.startMillis));
-      countByWeek.set(wk, (countByWeek.get(wk) ?? 0) + 1);
-    });
-
-    const WEEK_MS = 7 * 86_400_000;
-    const metWeeks = Array.from(countByWeek.entries())
-      .filter(([, c]) => c >= goal)
-      .map(([wk]) => wk)
-      .sort((a, b) => a - b);
-    let bestStreak = 0;
-    let run = 0;
-    let prev = -1;
-    metWeeks.forEach((wk) => {
-      if (prev >= 0 && Math.abs(wk - prev - WEEK_MS) < 4 * 3_600_000) run += 1;
-      else run = 1;
-      if (run > bestStreak) bestStreak = run;
-      prev = wk;
-    });
+    const { totalWorkouts, bestStreak } = achievementAttendance(client.id, bookings, sessions, goal, Date.now());
 
     const clientLogs = workoutLoadLogs.filter((l) => l.clientId === client.id && l.numericKg > 0);
     const logsByEx = new Map<string, WorkoutLoadLogRecord[]>();

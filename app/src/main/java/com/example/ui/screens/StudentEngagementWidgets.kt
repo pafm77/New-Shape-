@@ -31,6 +31,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.SeedCatalog
 import com.example.data.model.*
+import com.example.ui.achievementAttendance
 import com.example.ui.components.BrandCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatShortDate
@@ -946,32 +947,9 @@ fun StudentAchievementsCard(
     }
 
     val badges = remember(client.id, bookings, sessions, workoutLoadLogs, assessments, feedbackItems, goal) {
-        val now = System.currentTimeMillis()
-        val sessionMap = sessions.associateBy { it.id }
-        var totalWorkouts = 0
-        val countByWeek = mutableMapOf<Long, Int>()
-
-        bookings.forEach { b ->
-            if (b.clientId != client.id) return@forEach
-            if (b.status != BookingStatus.CONFIRMED.name) return@forEach
-            if (b.attendanceStatus == "ABSENT") return@forEach
-            val s = sessionMap[b.sessionId] ?: return@forEach
-            if (s.startMillis <= 0L) return@forEach
-            if (s.startMillis <= now) totalWorkouts++
-            val wk = getMondayMidnightMillis(s.startMillis)
-            countByWeek[wk] = (countByWeek[wk] ?: 0) + 1
-        }
-
-        val weekMs = 7L * 86_400_000L
-        val metWeeks = countByWeek.filterValues { it >= goal }.keys.sorted()
-        var bestStreak = 0
-        var run = 0
-        var prev = -1L
-        metWeeks.forEach { wk ->
-            if (prev >= 0L && abs((wk - prev) - weekMs) < 4L * 3_600_000L) run++ else run = 1
-            if (run > bestStreak) bestStreak = run
-            prev = wk
-        }
+        val (totalWorkouts, bestStreak) = achievementAttendance(
+            client.id, bookings, sessions, goal, System.currentTimeMillis()
+        )
 
         val clientLogs = workoutLoadLogs.filter { it.clientId == client.id && it.numericKg > 0.0 }
         val prProgressionCount = clientLogs
