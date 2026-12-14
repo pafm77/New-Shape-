@@ -28,6 +28,8 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async context => {
     const db = context.firestore();
     await Promise.all([
+      records(db,'clients').doc('client-a').set({active:true}),
+      records(db,'clients').doc('client-b').set({active:true}),
       grant(db, memberA).set({ clientId: 'client-a', active: true }),
       grant(db, memberB).set({ clientId: 'client-b', active: true }),
       records(db,'workout_plan_items').doc('a-item').set({planId:'a', synthetic:true}),
@@ -174,5 +176,25 @@ test('plan item access is read only in this experimental policy', async () => {
     await assertFails(items.doc('a-item').update({synthetic:false}));
     await assertFails(items.doc('a-item').delete());
     await assertFails(items.doc('new').set({planId:'a'}));
+  }
+});
+
+test('inactive and missing student profiles suspend grants including inherited plan access', async () => {
+  const db = dbFor(memberA);
+  const own = records(db,'workout_plans').doc('a');
+  const item = records(db,'workout_plan_items').doc('a-item');
+  await assertSucceeds(own.get({source:'server'}));
+  for (const active of [false, null]) {
+    await env.withSecurityRulesDisabled(async context => {
+      const profile = records(context.firestore(),'clients').doc('client-a');
+      if (active === null) await profile.delete();
+      else await profile.update({active});
+    });
+    for (const kind of collections) {
+      await assertFails(records(db,kind).doc('a').get({source:'server'}));
+      await assertFails(records(db,kind).where('clientId','==','client-a').get({source:'server'}));
+    }
+    await assertFails(item.get({source:'server'}));
+    await assertSucceeds(records(dbFor(memberB),'workout_plans').doc('b').get({source:'server'}));
   }
 });

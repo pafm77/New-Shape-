@@ -17,6 +17,8 @@ const fixtures = [
   ['clients/synthetic-a', { name: 'Aluno Fictício A', phone: '000000001', loginPinHash: hash, active: true, birthDate: '', notes: '' }],
   ['clients/synthetic-b', { name: 'Aluno Fictício B', phone: '+000000002', loginPinHash: '', active: false, birthDate: '2000-01-01', notes: '' }],
   ['workout_plans/synthetic-plan', { clientId: 'synthetic-a', title: 'Plano fictício', createdAtMillis: 1000 }],
+  ['workout_plans/synthetic-other-plan', { clientId: 'synthetic-b', title: 'Plano fictício B', createdAtMillis: 1001 }],
+  ['sessions/synthetic-session', { bookedCount: 1, startMillis: 2000, capacity: 6 }],
   ['workout_plan_items/synthetic-item', { planId: 'synthetic-plan', sets: 3, reps: '10', loadKg: '12.5' }],
   ['bookings/synthetic-booking', { clientId: 'synthetic-a', sessionId: 'synthetic-session', status: 'CONFIRMED' }],
   ['payments/synthetic-payment', { clientId: 'synthetic-a', amountEur: 0, paid: true }],
@@ -40,7 +42,8 @@ async function main() {
         assert.ok(snap.exists, 'Missing synthetic fixture: ' + path);
         assert.deepEqual(snap.data(), expected, 'Fixture differs: ' + path);
       }
-      for (const path of ['clients','workout_plans','workout_plan_items','bookings','payments','physical_assessments','clients/synthetic-a/history']) {
+      const collections = new Set(fixtures.map(([path]) => path.slice(0, path.lastIndexOf('/'))));
+      for (const path of collections) {
         const expectedCount = fixtures.filter(([p]) => p.slice(0,p.lastIndexOf('/')) === path).length;
         assert.equal((await db.collection(root + path).get({ source: 'server' })).size, expectedCount);
       }

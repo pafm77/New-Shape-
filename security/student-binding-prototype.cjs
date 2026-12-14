@@ -5,12 +5,35 @@
 const { verifyCompatiblePin } = require('./pin-verification-prototype.cjs');
 const { reserveStoredAttempt } = require('./pin-attempt-store-prototype.cjs');
 
-async function establishStudentBinding(db, identity, pin, trustedNow = Date.now) {
+function validIdentity(identity) {
+  if (!identity) return false;
   const { studioId, clientId, memberUid } = identity;
-  for (const id of [studioId, clientId, memberUid]) {
-    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return false;
-  }
-  if (studioId === memberUid) return false;
+  return studioId !== memberUid && [studioId, clientId, memberUid].every(
+    id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+  );
+}
+
+// A trusted revocation must also win if provisioning is still in progress.
+// Keep a disabled grant instead of deleting the record or allowing reassignment.
+async function revokeStudentBinding(db, identity) {
+  if (!validIdentity(identity)) return false;
+  const { studioId, clientId, memberUid } = identity;
+  const ref = db.doc('users/' + studioId + '/student_access/' + memberUid);
+  return db.runTransaction(async tx => {
+    const grant = await tx.get(ref);
+    if (!grant.exists) {
+      tx.set(ref, { clientId, active: false });
+    } else {
+      if (grant.data().clientId !== clientId) return false;
+      if (grant.data().active !== false) tx.update(ref, { active: false });
+    }
+    return true;
+  });
+}
+
+async function establishStudentBinding(db, identity, pin, trustedNow = Date.now) {
+  if (!validIdentity(identity)) return false;
+  const { studioId, clientId, memberUid } = identity;
   if (!await reserveStoredAttempt(db, studioId, clientId, trustedNow)) return false;
   const clientRef = db.doc('users/' + studioId + '/clients/' + clientId);
   const grantRef = db.doc('users/' + studioId + '/student_access/' + memberUid);
@@ -31,4 +54,4 @@ async function establishStudentBinding(db, identity, pin, trustedNow = Date.now)
     return true;
   });
 }
-module.exports = { establishStudentBinding };
+module.exports = { establishStudentBinding, revokeStudentBinding };
