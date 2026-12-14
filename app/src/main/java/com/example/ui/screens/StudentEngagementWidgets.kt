@@ -951,7 +951,7 @@ fun StudentAchievementsCard(
             client.id, bookings, sessions, goal, System.currentTimeMillis()
         )
 
-        val clientLogs = workoutLoadLogs.filter { it.clientId == client.id && it.numericKg > 0.0 }
+        val clientLogs = workoutLoadLogs.filter { it.clientId == client.id && it.exerciseName.isNotBlank() && it.numericKg > 0.0 }
         val prProgressionCount = clientLogs
             .groupBy { it.exerciseName.trim().lowercase() }
             .values

@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -110,6 +111,70 @@ private fun studentRelativeDayTag(startMillis: Long): String? {
 }
 
 @Composable
+internal fun rememberAchievementExpansion(uid: String, studentId: String): MutableState<Boolean> =
+    remember(uid, studentId) { mutableStateOf(false) }
+
+internal fun LazyListScope.studentHomeAchievements(
+    state: StudioUiState,
+    student: ClientRecord,
+    visibleSessions: List<TrainingSessionRecord>,
+    expansion: MutableState<Boolean>,
+    onLoad: () -> Unit
+) {
+    var achievementsOpen by expansion
+    item(key = "student_home_achievements") {
+        Surface(
+            onClick = { achievementsOpen = !achievementsOpen },
+            color = CharcoalSurface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, HairlineBorder),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("student_home_achievements")
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = NewShapeGoldBright)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Conquistas", fontWeight = FontWeight.Bold, color = TextPrimaryDark)
+                    Text("Vê as tuas medalhas e o teu progresso.", style = MaterialTheme.typography.bodySmall, color = TextSecondaryDark)
+                }
+                Icon(
+                    if (achievementsOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (achievementsOpen) "Recolher conquistas" else "Abrir conquistas",
+                    tint = NewShapeGoldBright
+                )
+            }
+        }
+    }
+    if (achievementsOpen) {
+        item(key = "student_home_achievement_details") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Medalhas calculadas com o histórico disponível. Os resultados podem estar incompletos quando faltam dados.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryDark
+                )
+                if (!state.profileDataReadiness.canExportReport) {
+                    OutlinedButton(onClick = onLoad, modifier = Modifier.fillMaxWidth()) {
+                        Text("Carregar dados de treino e avaliação")
+                    }
+                }
+                StudentAchievementsCard(
+                    client = student,
+                    bookings = state.bookings,
+                    sessions = visibleSessions,
+                    workoutLoadLogs = state.workoutLoadLogs,
+                    assessments = state.physicalAssessments,
+                    feedbackItems = state.workoutFeedback
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun StudentAgendaSection(
     student: ClientRecord,
     state: StudioUiState,
@@ -121,7 +186,7 @@ internal fun StudentAgendaSection(
     val firstName = student.name.trim().split(" ").firstOrNull().orEmpty()
     val publishedWeeks = remember(state.weeks) { state.weeks.filter { it.published } }
     var subTab by remember { mutableIntStateOf(0) } // 0 = Horários (Marcar), 1 = Marcações (Confirmados)
-    var achievementsOpen by remember(state.currentUserId, student.id) { mutableStateOf(false) }
+    val expansion = rememberAchievementExpansion(state.currentUserId, student.id)
     var selectedWeekKey by remember { mutableStateOf("") }
     var userChangedWeek by remember { mutableStateOf(false) }
 
@@ -343,58 +408,9 @@ internal fun StudentAgendaSection(
             )
         }
 
-        item(key = "student_home_achievements") {
-            Surface(
-                onClick = { achievementsOpen = !achievementsOpen },
-                color = CharcoalSurface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, HairlineBorder),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("student_home_achievements")
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = NewShapeGoldBright)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Conquistas", fontWeight = FontWeight.Bold, color = TextPrimaryDark)
-                        Text("Vê as tuas medalhas e o teu progresso.", style = MaterialTheme.typography.bodySmall, color = TextSecondaryDark)
-                    }
-                    Icon(
-                        if (achievementsOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (achievementsOpen) "Recolher conquistas" else "Abrir conquistas",
-                        tint = NewShapeGoldBright
-                    )
-                }
-            }
-        }
-        if (achievementsOpen) {
-            item(key = "student_home_achievement_details") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Medalhas calculadas com o histórico disponível. Os resultados podem estar incompletos quando faltam dados.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryDark
-                    )
-                    if (!state.profileDataReadiness.canExportReport) {
-                        OutlinedButton(onClick = {
-                            viewModel.ensureTrainingLoaded()
-                            viewModel.ensureAssessmentsLoaded()
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Carregar dados de treino e avaliação")
-                        }
-                    }
-                    StudentAchievementsCard(
-                        client = student,
-                        bookings = state.bookings,
-                        sessions = visibleSessions,
-                        workoutLoadLogs = state.workoutLoadLogs,
-                        assessments = state.physicalAssessments,
-                        feedbackItems = state.workoutFeedback
-                    )
-                }
-            }
+        studentHomeAchievements(state, student, visibleSessions, expansion) {
+            viewModel.ensureTrainingLoaded()
+            viewModel.ensureAssessmentsLoaded()
         }
 
         item(key = "weekly_goal_streak_card") {
