@@ -9,6 +9,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -19,6 +20,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import { canReplacePin } from './studentSession';
 import {
   AnnouncementReadRecord,
   AttendanceStatus,
@@ -206,6 +208,7 @@ export interface StudioSubscriptionOptions {
   includePtNotifications?: boolean;
   scopedClientId?: string | null;
   minimalAuthOnly?: boolean;
+  profileOnly?: boolean;
   includeFullHistory?: boolean;
 }
 
@@ -300,7 +303,7 @@ export function subscribeStudioData(
   );
 
   // Before an external student enters their phone, do NOT read clients or any other collection (1 read total!)
-  if (minimalAuthOnly) {
+  if (minimalAuthOnly || (options.profileOnly && !scopedClientId)) {
     handlers.clients([]);
     handlers.weeks([]);
     handlers.sessions([]);
@@ -341,6 +344,8 @@ export function subscribeStudioData(
       handlers.clients
     );
   }
+
+  if (options.profileOnly) return () => unsubs.forEach((u) => u());
 
   // Weeks: short window (1w back for student, 4w default for PT unless full history)
   const weekMapper = (id: string, d: Record<string, unknown>): TrainingWeekRecord => ({
@@ -1547,11 +1552,16 @@ export async function updateClientFixedSlots(
 export async function updateClientPinHash(
   uid: string,
   clientId: string,
-  loginPinHash: string
+  loginPinHash: string,
+  expectedHash: string
 ): Promise<void> {
-  await updateDoc(doc(subcol(uid, 'clients'), clientId), {
-    loginPinHash: loginPinHash.trim().slice(0, 160),
-    updatedAt: serverTimestamp(),
+  const ref = doc(subcol(uid, 'clients'), clientId);
+  await runTransaction(db, async tx => {
+    const current = await tx.get(ref);
+    if (!current.exists() || !canReplacePin(current.data().loginPinHash, expectedHash)) {
+      throw new Error('O PIN foi alterado. Volta a entrar para continuar.');
+    }
+    tx.update(ref, { loginPinHash: loginPinHash.trim().slice(0, 160), updatedAt: serverTimestamp() });
   });
 }
 

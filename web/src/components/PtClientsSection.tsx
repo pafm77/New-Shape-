@@ -754,7 +754,7 @@ const ClientProfileView: React.FC<{
                 ) {
                   return;
                 }
-                await repo.updateClientPinHash(uid, client.id, '');
+                await repo.updateClientPinHash(uid, client.id, '', client.loginPinHash ?? '');
                 onBanner('PIN reposto! O aluno pode agora entrar sem PIN e definir um novo.');
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-[#EAB308]/40 bg-[#3D3314]/60 px-2.5 py-1 text-xs font-bold text-[#FACC15] hover:border-[#EAB308]"

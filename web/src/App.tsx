@@ -62,6 +62,7 @@ import {
   pickDefaultWeekForDate,
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
+import { matchesStudentSession, validStudentId, type StudentSession } from './services/studentSession';
 import { createRequestGate } from './services/requestGate';
 import { trainingAndAssessmentDemand, withBundleReadiness } from './services/secondaryBundleDemand';
 import { resolvePtApproval } from './services/ptApprovalState';
@@ -125,7 +126,6 @@ const LS_PORTAL_CODE = 'newshape_portal_code';
 const LS_PORTAL_CRED = 'newshape_portal_cred';
 const LS_PORTAL_JOINED = 'newshape_portal_joined_key';
 const LS_LAST_MODE = 'newshape_last_mode';
-const LS_PIN_OK_PREFIX = 'newshape_pin_ok_';
 
 function safeGetStorage(key: string): string {
   try {
@@ -152,9 +152,9 @@ function safeRemoveStorage(key: string): void {
 }
 
 function generatePortalCredential(): { email: string; password: string } {
-  const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789_';
   const rand = (len: number) =>
-    Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    Array.from(crypto.getRandomValues(new Uint8Array(len)), byte => chars[byte % chars.length]).join('');
   return {
     email: `aluno_${rand(12)}@portal.newshape.local`,
     password: `Ns!${rand(18)}9`,
@@ -200,14 +200,15 @@ export function App() {
     const search = new URLSearchParams(window.location.search);
     const urlPt = search.get('pt')?.trim() || '';
     const urlCode = search.get('code')?.trim() || '';
-    const urlCid = search.get('cid')?.trim() || '';
+    const urlCid = validStudentId(search.get('cid')?.trim());
+    if (urlPt && urlPt !== safeGetStorage(LS_PORTAL_PT_UID)) safeRemoveStorage('newshape_student_id');
     if (urlPt) safeSetStorage(LS_PORTAL_PT_UID, urlPt);
     if (urlCode) safeSetStorage(LS_PORTAL_CODE, urlCode);
     if (urlCid) safeSetStorage('newshape_student_id', urlCid);
 
     const savedPt = urlPt || safeGetStorage(LS_PORTAL_PT_UID);
     const savedCode = urlCode || safeGetStorage(LS_PORTAL_CODE);
-    const savedCid = urlCid || safeGetStorage('newshape_student_id');
+    const savedCid = urlCid || validStudentId(safeGetStorage('newshape_student_id'));
     const lastMode = safeGetStorage(LS_LAST_MODE);
 
     if (p.startsWith('/s/')) {
@@ -292,8 +293,9 @@ export function App() {
     }
     return 'NONE';
   });
+  const [studentSession, setStudentSession] = useState<StudentSession | null>(null);
   const [studentId, setStudentId] = useState<string | null>(
-    () => pathInfo.initialStudentId || safeGetStorage('newshape_student_id') || null
+    () => pathInfo.initialStudentId || null
   );
 
   // Firestore synced collections
@@ -392,6 +394,7 @@ export function App() {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
+      setStudentSession(null);
       setAuthUser(u);
       setAuthReady(true);
     });
@@ -520,21 +523,6 @@ export function App() {
 
   const isStudioOwner = Boolean(authUser && studioUid && authUser.uid === studioUid);
 
-  // Sync student clientId on portal_members when launching directly into a saved/URL ?cid= student account
-  useEffect(() => {
-    if (
-      !isExternalStudentPortal ||
-      portalJoinState !== 'joined' ||
-      !studioUid ||
-      !authUser ||
-      isStudioOwner ||
-      !studentId
-    ) {
-      return;
-    }
-    repo.updatePortalMemberClientId(studioUid, authUser.uid, studentId).catch(() => {});
-  }, [isExternalStudentPortal, portalJoinState, studioUid, authUser, isStudioOwner, studentId]);
-
   const isSuperAdmin = useMemo(
     () => !isExternalStudentPortal && isSuperAdminEmail(authUser?.email),
     [isExternalStudentPortal, authUser?.email]
@@ -604,30 +592,38 @@ export function App() {
   const ptApproval = resolvePtApproval(authUser?.uid, ptAccountReadyUid, ownPtAccount);
   const isPtApproved = isSuperAdmin || (ptApproval.ready && ptApproval.status === 'APPROVED');
   const externalScopedClientId = isExternalStudentPortal ? studentId : null;
-  const [pinCheckTick, setPinCheckTick] = useState(0);
-
   const activeStudent = studentId ? clients.find((c) => c.id === studentId) || null : null;
+  const isConfirmed = (client: ClientRecord): boolean =>
+    matchesStudentSession(studentSession, authUser?.uid, studioUid, client.id, client.loginPinHash);
+  const confirmedClientId = role === 'STUDENT' && activeStudent && isConfirmed(activeStudent)
+    ? activeStudent.id : null;
+  const portalLocked = isExternalStudentPortal && !confirmedClientId;
 
-  const isStudentPinVerified = (c: ClientRecord | null): boolean => {
-    if (!c || !c.loginPinHash) return true;
-    try {
-      return localStorage.getItem(`${LS_PIN_OK_PREFIX}${c.id}`) === c.loginPinHash;
-    } catch {
-      return false;
-    }
-  };
-
-  const activeStudentPinOk = activeStudent !== null && isStudentPinVerified(activeStudent);
-
+  // A URL or a remembered client ID is only a hint for the login screen.
+  // Synchronize once per confirmed selection, never on a profile refresh.
   useEffect(() => {
-    if (!studioUid || !authUser || isStudioOwner || !activeStudent || !activeStudentPinOk) return;
-    repo.updatePortalMemberClientId(studioUid, authUser.uid, activeStudent.id).catch(() => {});
-  }, [studioUid, authUser, isStudioOwner, activeStudent, activeStudentPinOk, pinCheckTick]);
+    const memberUid = authUser?.uid;
+    if (!isExternalStudentPortal || !studioUid || !memberUid || isStudioOwner ||
+        !confirmedClientId || auth.currentUser?.uid !== memberUid) return;
+    let current = true;
+    repo.updatePortalMemberClientId(studioUid, memberUid, confirmedClientId).catch((err) => {
+      if (current && auth.currentUser?.uid === memberUid) handleFirestoreError(err);
+    });
+    return () => { current = false; };
+  }, [studioUid, authUser?.uid, isStudioOwner, isExternalStudentPortal, confirmedClientId]);
 
-  // Clear the primary data when the authenticated context changes, not on history navigation.
   useLayoutEffect(() => {
     setDataLoaded(false);
     setClients([]);
+  }, [authUser?.uid, studioUid, isStudioOwner, isPtApproved, isSuperAdmin, isExternalStudentPortal]);
+
+  useLayoutEffect(() => {
+    if (!isExternalStudentPortal) return;
+    setClients((prev) => prev.filter(c => c.id === externalScopedClientId));
+  }, [isExternalStudentPortal, externalScopedClientId]);
+
+  // Clear the primary data when the authenticated context changes, not on history navigation.
+  useLayoutEffect(() => {
     setWeeks([]);
     setSessions([]);
     setBookings([]);
@@ -639,7 +635,7 @@ export function App() {
     setPtNotifications([]);
     setSettingsState(null);
     seenNotifIdsRef.current = null;
-  }, [authUser?.uid, studioUid, isStudioOwner, isPtApproved, isSuperAdmin, isExternalStudentPortal, externalScopedClientId]);
+  }, [portalLocked, authUser?.uid, studioUid, isStudioOwner, isPtApproved, isSuperAdmin, isExternalStudentPortal, externalScopedClientId]);
 
   // Bind primary subscriptions to the active identity and dispose before paint.
   useLayoutEffect(() => {
@@ -714,6 +710,7 @@ export function App() {
         includePtNotifications: isStudioOwner,
         scopedClientId: externalScopedClientId,
         minimalAuthOnly: isExternalStudentPortal && !externalScopedClientId,
+        profileOnly: portalLocked,
         includeFullHistory,
       }
     );
@@ -727,12 +724,13 @@ export function App() {
     isSuperAdmin,
     isExternalStudentPortal,
     externalScopedClientId,
+    portalLocked,
     includeFullHistory,
   ]);
 
   const secondaryGate = useMemo(
     () => createRequestGate<repo.SecondaryBundleKey>(),
-    [authUser?.uid, studioUid, externalScopedClientId, isExternalStudentPortal, isStudioOwner, isPtApproved, isSuperAdmin]
+    [authUser?.uid, studioUid, externalScopedClientId, portalLocked, isExternalStudentPortal, isStudioOwner, isPtApproved, isSuperAdmin]
   );
 
   // Reset secondary state before paint and invalidate pending work on lifecycle changes.
@@ -759,7 +757,7 @@ export function App() {
   const canFetchSecondary =
     Boolean(studioUid) &&
     (!isStudioOwner || isPtApproved) &&
-    !(isExternalStudentPortal && !externalScopedClientId);
+    !portalLocked;
 
   const loadSecondaryBundle = useCallback(
     async function loadBundle(bundle: repo.SecondaryBundleKey, force = false): Promise<void> {
@@ -1089,7 +1087,8 @@ export function App() {
   };
 
   const handleSignOut = async () => {
-    localStorage.removeItem('newshape_student_id');
+    safeRemoveStorage('newshape_student_id');
+    setStudentSession(null);
     setStudentId(null);
     setRole('NONE');
     if (isExternalStudentPortal) {
@@ -1298,51 +1297,37 @@ export function App() {
 
   const lockedStudentOnly = isExternalStudentPortal;
 
-  const markStudentPinVerified = (cid: string, pinHash?: string) => {
-    try {
-      if (pinHash) {
-        localStorage.setItem(`${LS_PIN_OK_PREFIX}${cid}`, pinHash);
-      } else {
-        localStorage.removeItem(`${LS_PIN_OK_PREFIX}${cid}`);
-      }
-    } catch {
-      // ignore storage errors
-    }
-    setPinCheckTick((n) => n + 1);
+  const confirmStudent = (clientId: string, pinHash = '') => {
+    if (!authUser || !studioUid || auth.currentUser?.uid !== authUser.uid) return;
+    safeRemoveStorage('newshape_pin_ok_' + clientId);
+    setStudentSession({ memberUid: authUser.uid, studioUid, clientId, pinHash });
   };
 
   const handleSetStudentPin = async (cid: string, loginPinHash: string) => {
-    const target = clients.find((c) => c.id === cid) || null;
-    if (target?.loginPinHash && !isStudentPinVerified(target)) {
+    const target = clients.find((c) => c.id === cid);
+    if (!target || !authUser || auth.currentUser?.uid !== authUser.uid ||
+        (target.loginPinHash && !isConfirmed(target))) {
       throw new Error('Verifica primeiro o teu PIN atual.');
     }
-    if (authUser && !isStudioOwner) {
-      await repo.updatePortalMemberClientId(studioUid, authUser.uid, cid);
-    }
-    await repo.updateClientPinHash(studioUid, cid, loginPinHash);
-    markStudentPinVerified(cid, loginPinHash || undefined);
+    await repo.updateClientPinHash(studioUid, cid, loginPinHash, target.loginPinHash ?? '');
+    confirmStudent(cid, loginPinHash);
   };
 
   const handleEnterStudent = (cid: string, verifiedPinHash?: string) => {
-    const target = clients.find((c) => c.id === cid) || null;
-    const pinHash = verifiedPinHash || target?.loginPinHash;
-    if (pinHash) {
-      markStudentPinVerified(cid, pinHash);
-    }
-    localStorage.setItem('newshape_student_id', cid);
+    if (!authUser || !studioUid || auth.currentUser?.uid !== authUser.uid) return;
+    confirmStudent(cid, verifiedPinHash);
+    safeSetStorage('newshape_student_id', cid);
     setStudentId(cid);
     setRole('STUDENT');
-    if (authUser && !isStudioOwner) {
-      repo.updatePortalMemberClientId(studioUid, authUser.uid, cid).catch(() => {});
-    }
   };
 
-  const needsStudentPinChallenge =
-    role === 'STUDENT' && activeStudent !== null && !isStudentPinVerified(activeStudent);
+  const needsStudentConfirmation =
+    role === 'STUDENT' && activeStudent !== null && !confirmedClientId;
+  const pendingPinId = needsStudentConfirmation && activeStudent?.loginPinHash ? activeStudent.id : null;
 
   if (
     lockedStudentOnly &&
-    (role !== 'STUDENT' || !activeStudent || needsStudentPinChallenge)
+    (role !== 'STUDENT' || !activeStudent || needsStudentConfirmation)
   ) {
     if (!dataLoaded) {
       return (
@@ -1359,16 +1344,15 @@ export function App() {
         initialRoleTab="STUDENT"
         lockedStudentOnly
         weekSlugLabel={pathInfo.weekSlug}
-        initialPendingPinClientId={needsStudentPinChallenge && activeStudent ? activeStudent.id : null}
+        initialPendingPinClientId={pendingPinId}
         onSignOut={handleSignOut}
         onEnterPt={() => setRole('PT')}
         onEnterStudent={handleEnterStudent}
         onSetStudentPin={handleSetStudentPin}
         onLookupStudentByPhone={async (cleanPhone) => {
           const found = await repo.findClientByPhone(studioUid, cleanPhone);
-          if (found) {
-            setClients((prev) => (prev.some((c) => c.id === found.id) ? prev : [...prev, found]));
-          }
+          if (!authUser || auth.currentUser?.uid !== authUser.uid) return null;
+          if (found) setClients([found]);
           return found;
         }}
         onRegisterNewStudent={async (fullName, cleanPhone, rgpdConsentNote, loginPinHash) => {
@@ -1413,15 +1397,7 @@ export function App() {
               throw err;
             }
           }
-          if (loginPinHash) {
-            markStudentPinVerified(newId, loginPinHash);
-          }
-          localStorage.setItem('newshape_student_id', newId);
-          setStudentId(newId);
-          setRole('STUDENT');
-          if (authUser && !isStudioOwner) {
-            repo.updatePortalMemberClientId(studioUid, authUser.uid, newId).catch(() => {});
-          }
+          handleEnterStudent(newId, loginPinHash);
           showBanner(
             loginPinHash
               ? 'Conta criada com PIN e consentimento RGPD! Bem-vindo ao New Shape.'
@@ -1435,15 +1411,15 @@ export function App() {
   if (
     role === 'NONE' ||
     (role === 'STUDENT' && !activeStudent && dataLoaded) ||
-    needsStudentPinChallenge
+    needsStudentConfirmation
   ) {
     return (
       <AuthRoleScreen
         clients={clients}
         userEmail={authUser?.email || ''}
-        initialRoleTab={isStudentRoute || needsStudentPinChallenge ? 'STUDENT' : 'PT'}
+        initialRoleTab={isStudentRoute || needsStudentConfirmation ? 'STUDENT' : 'PT'}
         weekSlugLabel={pathInfo.weekSlug}
-        initialPendingPinClientId={needsStudentPinChallenge && activeStudent ? activeStudent.id : null}
+        initialPendingPinClientId={pendingPinId}
         onSignOut={handleSignOut}
         onEnterPt={() => setRole('PT')}
         onEnterStudent={handleEnterStudent}
@@ -1456,12 +1432,7 @@ export function App() {
             newClient: true,
             loginPinHash,
           });
-          if (loginPinHash) {
-            markStudentPinVerified(newId, loginPinHash);
-          }
-          localStorage.setItem('newshape_student_id', newId);
-          setStudentId(newId);
-          setRole('STUDENT');
+          handleEnterStudent(newId, loginPinHash);
           showBanner(
             loginPinHash
               ? 'Conta criada com PIN e consentimento RGPD! Bem-vindo ao New Shape.'
@@ -1472,7 +1443,7 @@ export function App() {
     );
   }
 
-  if (role === 'STUDENT' && activeStudent) {
+  if (role === 'STUDENT' && activeStudent && confirmedClientId) {
     return (
       <>
         <Suspense fallback={<SectionLoadingFallback fullScreen />}>
@@ -1498,14 +1469,15 @@ export function App() {
           showInstallPrompt={isExternalStudentPortal}
           onUpdateStudentPin={(hash) => handleSetStudentPin(activeStudent.id, hash)}
           onSwitchStudent={() => {
-            localStorage.removeItem('newshape_student_id');
+            safeRemoveStorage('newshape_student_id');
+            setStudentSession(null);
             setStudentId(null);
             setRole('NONE');
             if (isExternalStudentPortal) {
               syncStudentPwaUrlAndManifest(pathInfo.portalPtUid, pathInfo.portalCode, null);
             }
           }}
-          onSwitchToPt={lockedStudentOnly ? undefined : () => setRole('PT')}
+          onSwitchToPt={lockedStudentOnly ? undefined : () => { setStudentSession(null); setRole('PT'); }}
           onSignOut={handleSignOut}
           onBanner={showBanner}
           onTabChange={setStudentTab}

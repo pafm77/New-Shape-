@@ -37,7 +37,7 @@ try {
   assert.ok(observed.has('http://127.0.0.1:8085'), 'Firestore emulator traffic missing');
   await page.goto(origin + '/painel');
   await page.getByRole('heading', { name: 'Entrar no Painel PT' }).waitFor({ timeout: 30000 });
-  await seedPtBrowserFixtures(tools);
+  const studio = await seedPtBrowserFixtures(tools);
   async function signIn(email) {
     await page.getByPlaceholder('pt@newshape.pt').fill(email);
     await page.getByPlaceholder('Mínimo 6 caracteres').fill(password);
@@ -154,6 +154,24 @@ try {
   await checkAchievements(approvedEmail,clientName,clientPhone);
   await checkAchievements(otherApprovedEmail,otherClientName,otherClientPhone);
   console.log('PASS: student home achievements open/close/reopen, eight medals, empty history, optional data load, reset after account switch');
+  // External student path, separate from the trainer's student preview.
+  await page.goto(origin + '/aluno?pt=' + encodeURIComponent(studio) + '&code=synthetic-local-only&cid=pin-client');
+  const pin = page.getByPlaceholder('••••', {exact:true});
+  const submitPin = page.getByRole('button',{name:'Entrar com PIN',exact:true});
+  const home = page.getByTestId('student_home_achievements');
+  await pin.fill('1234');
+  await submitPin.click();
+  await page.getByText(/PIN incorreto/).waitFor();
+  assert.equal(await home.count(),0);
+  await pin.fill('0123');
+  await submitPin.click();
+  await home.click();
+  await page.locator('#student-home-achievements').getByText('1/8',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('newshape_pin_ok_pin-client')),null);
+  await page.reload();
+  await submitPin.waitFor();
+  assert.equal(await home.count(),0);
+  console.log('PASS: external synthetic portal, PIN confirmation, earned medal and fresh challenge after reload');
   assert.deepEqual(blocked, [], 'External HTTP requests blocked');
   console.log('PASS: local Auth, Firestore, synthetic student/PIN, login screen; no nonlocal routed HTTP requests');
 } finally {

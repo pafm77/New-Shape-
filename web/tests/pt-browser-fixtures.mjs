@@ -56,7 +56,23 @@ export async function seedPtBrowserFixtures(tools) {
       batch.set(db.doc(otherRoot+'clients/ui-client'),{userId:otherApproved,name:otherClientName,phone:otherClientPhone,notes:'',active:true,newClient:false,monthlyFeeEur:0,fidelizacaoMonths:0,fidelizacaoStartMillis:0,trainingType:'PERSONALIZADO',birthDate:'2000-01-02',createdAtMillis:1});
       batch.set(db.doc(otherRoot+'workout_plans/ui-plan'),{userId:otherApproved,clientId:'ui-client',title:otherPlanTitle,splitLabel:'',createdAtMillis:1});
       batch.set(db.doc(otherRoot+'workout_plan_items/ui-item'),{userId:otherApproved,planId:'ui-plan',exerciseName:'Outro Exercício Fictício',orderIndex:0,sets:3,reps:'10'});
+      // Separate synthetic student with a PIN and an attended session.
+      const pinClient = 'pin-client';
+      const pinHash = 'pbkdf2_sha256$50000$00112233445566778899aabbccddeeff$b6465f75bbdaf958c4d968e628f782c17d2dca877fefe3004c40b67aeb0e4fb3';
+      batch.set(db.doc(root+'clients/'+pinClient), {
+        userId:approved, name:'Teste Local', phone:'900000003', active:true, newClient:false,
+        loginPinHash:pinHash, birthDate:'2000-01-03', trainingType:'PERSONALIZADO'
+      });
+      const past = Date.now() - 3_600_000;
+      batch.set(db.doc(root+'sessions/ui-past'), {
+        userId:approved, startMillis:past, capacity:6, bookedCount:1, durationMinutes:30,
+      });
+      batch.set(db.doc(root+'bookings/ui-past-booking'), {
+        userId:approved, sessionId:'ui-past', clientId:pinClient, status:'CONFIRMED',
+        attendanceStatus:'PRESENT', requestedAtMillis:past,
+      });
       await batch.commit();
     });
+    return approved;
   } finally { await env.cleanup(); }
 }
