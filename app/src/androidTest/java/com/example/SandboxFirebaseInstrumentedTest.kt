@@ -3,6 +3,7 @@ package com.example
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.security.StudentPinHasher
+import com.example.data.FirestoreStudioRepository
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
@@ -48,6 +49,13 @@ class SandboxFirebaseInstrumentedTest {
                 assertTrue(saved.exists())
                 assertEquals("000000001", saved.getString("phone"))
                 assertEquals(hash, saved.getString("loginPinHash"))
+                val repository = FirestoreStudioRepository(db, auth)
+                val nextHash = StudentPinHasher.hashPin("0042")
+                assertTrue(repository.updateClientPinHash(uid, ref.id, nextHash, hash).isSuccess)
+                assertTrue(repository.updateClientPinHash(uid, ref.id, "", hash).isFailure)
+                val updated = ref.get(Source.SERVER).await()
+                assertEquals(nextHash, updated.getString("loginPinHash"))
+                assertEquals(saved.getString("phone"), updated.getString("phone"))
             } finally {
                 auth.signOut()
             }

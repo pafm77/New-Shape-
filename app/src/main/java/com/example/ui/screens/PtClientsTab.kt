@@ -756,6 +756,7 @@ fun PtClientProfileScreen(
                                     viewModel.updateClientPinHash(
                                         clientId = client.id,
                                         loginPinHash = "",
+                                        expectedHash = client.loginPinHash,
                                         successMessage = "PIN reposto! O aluno pode entrar sem PIN e criar um novo."
                                     )
                                 },

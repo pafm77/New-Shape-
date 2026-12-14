@@ -27,6 +27,7 @@ import com.example.data.model.SUPER_ADMIN_EMAIL
 import com.example.ui.AppRole
 import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioStreamState
+import com.example.ui.StudioSession
 import com.example.ui.components.BrandCard
 import com.example.ui.components.DarkSecondaryButton
 import com.example.ui.components.GoldPrimaryButton
@@ -35,12 +36,8 @@ import com.example.ui.components.StatusPill
 import com.example.ui.screens.*
 import com.example.ui.theme.*
 import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.callbackFlow
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,46 +54,56 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppNavigation() {
 
-    val authUserFlow = remember {
-        callbackFlow {
-            val auth = Firebase.auth
-            trySend(auth.currentUser)
-            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-                trySend(firebaseAuth.currentUser)
-            }
-            auth.addAuthStateListener(listener)
-            awaitClose { auth.removeAuthStateListener(listener) }
-        }
-    }
-    val currentUser: FirebaseUser? by authUserFlow.collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
-
-    val user = currentUser
+    val repository = remember { FirestoreStudioRepository(FirebaseFirestore.getInstance(), Firebase.auth) }
+    val session: StudioSession = viewModel(factory = viewModelFactory {
+        initializer { StudioSession(Firebase.auth, repository) }
+    })
+    val access by session.access.collectAsStateWithLifecycle()
+    val user = access.user
     if (user == null) {
         SandboxSignInScreen()
         return
     }
 
     key(user.uid) {
-        val studioViewModel: NewShapeViewModel = viewModel(
-            key = user.uid,
-            factory = viewModelFactory {
-                initializer {
-                    val db = FirebaseFirestore.getInstance()
-                    val repository = FirestoreStudioRepository(db = db, auth = Firebase.auth)
-                    NewShapeViewModel(
-                        repository = repository,
-                        currentUserId = user.uid,
-                        currentUserEmail = user.email.orEmpty(),
-                        currentUserDisplayName = user.displayName.orEmpty()
-                    )
-                }
+        val performSignOut: () -> Unit = { Firebase.auth.signOut() }
+        var showSelector by remember(access.approved) { mutableStateOf(false) }
+        if (access.ready && !access.failed && !access.approved) {
+            if (showSelector) {
+                AuthRoleScreen(
+                    clients = emptyList(),
+                    userEmail = user.email.orEmpty(),
+                    onSignOut = performSignOut,
+                    onEnterPt = { showSelector = false },
+                    onEnterStudent = { showSelector = false },
+                    onSetStudentPin = { _, _, done -> done(false) },
+                    onRegisterNewStudent = { _, _, _, _ -> showSelector = false }
+                )
+            } else {
+                PtApprovalGateScreen(
+                    email = user.email.orEmpty(),
+                    status = access.account?.status ?: "PENDING",
+                    onBackToRoleSelector = { showSelector = true },
+                    onSignOut = performSignOut
+                )
             }
-        )
-
-        val streamState by studioViewModel.streamState.collectAsStateWithLifecycle()
-
-        val performSignOut: () -> Unit = {
-            Firebase.auth.signOut()
+            return@key
+        }
+        val studio = if (access.approved) {
+            viewModel<NewShapeViewModel>(
+                viewModelStoreOwner = session,
+                key = user.uid,
+                factory = viewModelFactory {
+                    initializer {
+                        NewShapeViewModel(repository, user.uid, user.email.orEmpty(), access.account)
+                    }
+                }
+            )
+        } else null
+        val streamState = when {
+            access.failed -> StudioStreamState.Error("Não foi possível verificar o acesso ao estúdio.")
+            studio == null -> StudioStreamState.Loading
+            else -> studio.streamState.collectAsStateWithLifecycle().value
         }
 
         when (val current = streamState) {
@@ -165,6 +172,7 @@ private fun AppNavigation() {
             }
 
             is StudioStreamState.Ready -> {
+                val studioViewModel = requireNotNull(studio)
                 val data = current.data
                 when (data.role) {
                     AppRole.ROLE_SELECTOR -> AuthRoleScreen(
@@ -177,6 +185,7 @@ private fun AppNavigation() {
                             studioViewModel.updateClientPinHash(
                                 clientId = clientId,
                                 loginPinHash = pinHash,
+                                expectedHash = "",
                                 successMessage = "PIN de 4 dígitos guardado com sucesso!",
                                 onDone = onDone
                             )
@@ -186,22 +195,11 @@ private fun AppNavigation() {
                         }
                     )
 
-                    AppRole.PT -> {
-                        if (data.isPtApproved) {
-                            PtMainScaffold(
-                                state = data,
-                                viewModel = studioViewModel,
-                                onSignOut = performSignOut
-                            )
-                        } else {
-                            PtApprovalGateScreen(
-                                email = data.currentUserEmail,
-                                status = data.ownPtAccount?.status ?: "PENDING",
-                                onBackToRoleSelector = { studioViewModel.backToRoleSelector() },
-                                onSignOut = performSignOut
-                            )
-                        }
-                    }
+                    AppRole.PT -> PtMainScaffold(
+                        state = data,
+                        viewModel = studioViewModel,
+                        onSignOut = performSignOut
+                    )
 
                     AppRole.STUDENT -> StudentMainScaffold(
                         state = data,

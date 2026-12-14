@@ -737,7 +737,7 @@ private fun StudentSettingsDialog(
                                                 "change" -> "PIN de 4 dígitos alterado com sucesso!"
                                                 else -> "PIN de 4 dígitos ativado com sucesso!"
                                             }
-                                            viewModel.updateClientPinHash(student.id, nextHash, msg) { ok ->
+                                            viewModel.updateClientPinHash(student.id, nextHash, student.loginPinHash, msg) { ok ->
                                                 pinSaving = false
                                                 if (ok) {
                                                     pinMode = "idle"

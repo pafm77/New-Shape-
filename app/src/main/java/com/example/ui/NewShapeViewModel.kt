@@ -85,7 +85,7 @@ data class StudioUiState(
     val profileDataReadiness: ProfileDataReadiness = ProfileDataReadiness()
 ) {
     val isPtApproved: Boolean
-        get() = isSuperAdmin || ownPtAccount?.status == "APPROVED"
+        get() = hasStudioAccess(currentUserId, isSuperAdmin, ownPtAccount)
 
     val unreadPtNotificationsCount: Int
         get() = ptNotifications.count { !it.read }
@@ -98,7 +98,7 @@ data class StudioUiState(
             ?: SeedCatalog.pickDefaultWeekForDate(weeks)
 
     val activeStudent: ClientRecord?
-        get() = clients.find { it.id == activeStudentId } ?: clients.firstOrNull { it.active }
+        get() = clients.find { it.id == activeStudentId }
 
     val pendingQueue: List<PendingConfirmationCard>
         get() {
@@ -201,8 +201,8 @@ data class StudioUiState(
 class NewShapeViewModel(
     private val repository: FirestoreStudioRepository,
     private val currentUserId: String,
-    private val currentUserEmail: String = "",
-    private val currentUserDisplayName: String = ""
+    private val currentUserEmail: String,
+    private val account: PtAccountRecord?
 ) : ViewModel() {
 
     private val isSuperAdmin: Boolean = isSuperAdminEmail(currentUserEmail)
@@ -254,10 +254,6 @@ class NewShapeViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensurePtAccount(currentUserId, currentUserEmail, currentUserDisplayName)
-                .onFailure { e ->
-                    Log.w(TAG, "ensurePtAccount failed", e)
-                }
             val res = repository.ensureSeeded(currentUserId, isSuperAdmin = isSuperAdmin)
             res.onFailure { e ->
                 _statusBanner.value = e.localizedMessage ?: "Erro ao inicializar dados no Firestore."
@@ -268,34 +264,6 @@ class NewShapeViewModel(
                 .onSuccess { w -> _selectedWeekKey.value = w.weekKey }
                 .onFailure { _selectedWeekKey.value = currentWeekKey }
             ensureTemplatesLoaded()
-        }
-
-        // PT self-healing sync: keep session.bookedCount aligned with confirmed bookings
-        viewModelScope.launch {
-            streamState.collect { st ->
-                val data = (st as? StudioStreamState.Ready)?.data ?: return@collect
-                if (!data.isPtApproved || data.sessions.isEmpty()) return@collect
-                val confirmedBySession = mutableMapOf<String, Int>()
-                data.bookings.forEach { b ->
-                    if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
-                        confirmedBySession[b.sessionId] = (confirmedBySession[b.sessionId] ?: 0) + 1
-                    }
-                }
-                val updates = linkedMapOf<String, Int>()
-                data.sessions.forEach { s ->
-                    val actual = confirmedBySession[s.id] ?: 0
-                    if (s.bookedCount == null || s.bookedCount != actual) {
-                        updates[s.id] = actual
-                    }
-                }
-                if (updates.isEmpty()) return@collect
-                val sig = updates.entries.sortedBy { it.key }.joinToString("|") { "${it.key}:${it.value}" }
-                if (sig == lastSyncedBookedCountSig) return@collect
-                lastSyncedBookedCountSig = sig
-                repository.syncSessionBookedCounts(updates).onFailure {
-                    lastSyncedBookedCountSig = ""
-                }
-            }
         }
     }
 
@@ -467,7 +435,7 @@ class NewShapeViewModel(
     }
 
     private val ptAdminFlow = combine(
-        repository.observeOwnPtAccount(currentUserId),
+        flowOf(account),
         if (isSuperAdmin) repository.observeAllPtAccounts() else flowOf(emptyList()),
         repository.observePtNotifications(currentUserId),
         _pendingWhatsAppPrompt
@@ -553,6 +521,36 @@ class NewShapeViewModel(
             }
             emit(StudioStreamState.Error(displayMsg))
         }
+        // PT self-healing sync: keep session.bookedCount aligned with confirmed bookings
+        .onEach { st ->
+            val data = (st as? StudioStreamState.Ready)?.data ?: return@onEach
+            if (!data.isPtApproved || data.sessions.isEmpty()) return@onEach
+            val confirmedBySession = mutableMapOf<String, Int>()
+            data.bookings.forEach { b ->
+                if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
+                    confirmedBySession[b.sessionId] = (confirmedBySession[b.sessionId] ?: 0) + 1
+                }
+            }
+            val updates = linkedMapOf<String, Int>()
+            data.sessions.forEach { s ->
+                val actual = confirmedBySession[s.id] ?: 0
+                if (s.bookedCount == null || s.bookedCount != actual) {
+                    updates[s.id] = actual
+                }
+            }
+            if (updates.isEmpty()) {
+                lastSyncedBookedCountSig = ""
+                return@onEach
+            }
+            val sig = updates.entries.sortedBy { it.key }.joinToString("|") { "${it.key}:${it.value}" }
+            if (sig == lastSyncedBookedCountSig) return@onEach
+            lastSyncedBookedCountSig = sig
+            viewModelScope.launch {
+                repository.syncSessionBookedCounts(updates).onFailure {
+                    if (lastSyncedBookedCountSig == sig) lastSyncedBookedCountSig = ""
+                }
+            }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(120_000L),
@@ -580,8 +578,7 @@ class NewShapeViewModel(
     ) {
         val existing = currentData?.clients?.find { it.phone == repository.normalizePortuguesePhone(phone) }
         if (existing != null) {
-            _activeStudentId.value = existing.id
-            _role.value = AppRole.STUDENT
+            _statusBanner.value = "O número já está registado. Entra com o teu perfil."
             return
         }
         val combinedNotes = listOf("Registado pelo aluno", rgpdConsentNote.trim())
@@ -606,11 +603,12 @@ class NewShapeViewModel(
     fun updateClientPinHash(
         clientId: String,
         loginPinHash: String,
+        expectedHash: String,
         successMessage: String,
         onDone: (Boolean) -> Unit = {}
     ) {
         viewModelScope.launch {
-            repository.updateClientPinHash(clientId, loginPinHash)
+            repository.updateClientPinHash(currentUserId, clientId, loginPinHash, expectedHash)
                 .onSuccess {
                     if (successMessage.isNotBlank()) {
                         _statusBanner.value = successMessage

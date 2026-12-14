@@ -8,6 +8,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -402,8 +403,9 @@ class FirestoreStudioRepository(
         require(uid.isNotBlank()) { "UID inválido." }
         val docRef = db.collection("pt_accounts").document(uid)
         emitAll(
-            docRef.snapshots()
+            docRef.snapshots(MetadataChanges.INCLUDE)
                 .map { snap ->
+                    if (snap.metadata.isFromCache || snap.metadata.hasPendingWrites()) return@map null
                     if (snap.exists()) snap.toObject(PtAccountRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     else null
                 }
@@ -1012,19 +1014,27 @@ class FirestoreStudioRepository(
         }
     }
 
-    suspend fun updateClientPinHash(clientId: String, loginPinHash: String): Result<Unit> {
+    suspend fun updateClientPinHash(
+        uid: String, clientId: String, loginPinHash: String, expectedHash: String
+    ): Result<Unit> {
         var path = "users/unknown/clients/$clientId"
         return try {
-            val uid = requireUserId()
+            check(requireUserId() == uid)
             require(clientId.isNotBlank())
             val docRef = userDoc(uid).collection("clients").document(clientId)
             path = docRef.path
-            docRef.update(
-                mapOf(
+            db.runTransaction { tx ->
+                val current = tx.get(docRef)
+                check(current.exists() && (current.get("loginPinHash") ?: "") == expectedHash) {
+                    "O PIN foi alterado. Volta a entrar para continuar."
+                }
+                check(requireUserId() == uid)
+                tx.update(docRef, mapOf(
                     "loginPinHash" to loginPinHash.trim().take(160),
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+                ))
+                Unit
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
