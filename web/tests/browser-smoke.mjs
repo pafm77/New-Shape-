@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { seedPtBrowserFixtures, approvedEmail, pendingEmail, rejectedEmail, password, clientName, planTitle, otherApprovedEmail, otherClientName, otherPlanTitle } from './pt-browser-fixtures.mjs';
+import { seedPtBrowserFixtures, approvedEmail, pendingEmail, rejectedEmail, password, clientName, planTitle, otherApprovedEmail, otherClientName, otherPlanTitle, clientPhone, otherClientPhone } from './pt-browser-fixtures.mjs';
 const tools = process.env.NS_TOOLS;
 if (!tools) throw Error('NS_TOOLS missing');
 const require = createRequire(join(tools, 'package.json'));
@@ -112,6 +112,48 @@ try {
   }
   await signOut();
   console.log('PASS: rejected synthetic PT cannot enter panel after approved sessions');
+  // Exercise the real student portal through the existing trainer's student view.
+  // Synthetic accounts and records only; the local-only route guard remains active.
+  async function checkAchievements(email, ownClient, phone) {
+    await signIn(email);
+    await page.locator('aside').getByRole('button',{name:'Alunos',exact:true}).click({timeout:30000});
+    await page.getByRole('heading',{name:ownClient,exact:true}).waitFor({timeout:30000});
+    await page.locator('aside').getByRole('button',{name:'Vista Aluno',exact:true}).click();
+    await page.getByRole('button',{name:'Área do Aluno',exact:true}).click();
+    await page.getByPlaceholder('912 345 678').fill(phone);
+    await page.getByRole('button',{name:'Continuar',exact:true}).click();
+    await page.getByRole('button',{name:'Agora não · Entrar sem PIN',exact:true}).click({timeout:30000});
+    await page.getByRole('heading',{name:'Olá, '+ownClient.split(' ')[0]+'!',exact:true}).waitFor({timeout:30000});
+    const toggle=page.getByTestId('student_home_achievements');
+    const details=page.locator('#student-home-achievements');
+    await toggle.waitFor({timeout:30000});
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+    assert.equal(await details.isVisible(),false);
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+    await details.getByRole('heading',{name:'Conquistas & Medalhas',exact:true}).waitFor({timeout:30000});
+    await details.getByText('Medalhas calculadas com o histórico disponível. Os resultados podem estar incompletos quando faltam dados.',{exact:true}).waitFor();
+    for (const medal of ['Primeiro Passo','Em Ritmo','Dedicação Total','Lenda New Shape','Ritmo Certo','Mês Perfeito','Quebra-Recordes','Foco & Evolução']) {
+      await details.getByText(medal,{exact:true}).waitFor();
+    }
+    await details.getByText('0/8',{exact:true}).waitFor();
+    const load=details.getByRole('button',{name:'Carregar dados de treino e avaliação',exact:true});
+    if (await load.isVisible()) {
+      await load.click();
+      await load.waitFor({state:'hidden',timeout:30000});
+      await details.getByText('0/8',{exact:true}).waitFor();
+    }
+    await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+    assert.equal(await details.isVisible(),false);
+    await toggle.click();
+    await details.getByText('0/8',{exact:true}).waitFor();
+    // Leave expanded before sign-out; the next synthetic account must start closed.
+    await signOut();
+  }
+  await checkAchievements(approvedEmail,clientName,clientPhone);
+  await checkAchievements(otherApprovedEmail,otherClientName,otherClientPhone);
+  console.log('PASS: student home achievements open/close/reopen, eight medals, empty history, optional data load, reset after account switch');
   assert.deepEqual(blocked, [], 'External HTTP requests blocked');
   console.log('PASS: local Auth, Firestore, synthetic student/PIN, login screen; no nonlocal routed HTTP requests');
 } finally {

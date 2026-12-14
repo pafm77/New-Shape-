@@ -88,3 +88,5 @@
 - Melhorada disponibilidade de módulos secundários web durante atualização: conservar registos apresentados, não considerar o módulo pronto antes do sucesso, permitir nova tentativa após falha. Sem alteração de consultas, design, regras ou produção. CI pendente.
 
 - NS-TASK-009: acesso direto a Conquistas na Agenda do aluno Android/web, com medalhas existentes, cálculo local, carregamento complementar explícito e aviso de histórico parcial. Sem alteração de esquema, regras, produção ou tema. CI pendente.
+
+- NS-TASK-009/006: regressão browser do acesso às Conquistas na Agenda em duas sessões fictícias, com histórico vazio, navegação e reset de estado. CI pendente. Nenhuma alteração funcional.
