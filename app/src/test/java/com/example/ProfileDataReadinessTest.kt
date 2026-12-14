@@ -26,4 +26,13 @@ class ProfileDataReadinessTest {
         assertFalse(state.copy(training = false).canExportReport)
         assertFalse(state.copy(assessments = false).canExportReport)
     }
+
+    @Test
+    fun medalsNeverRequireLoadingTheExerciseCatalogueOrPlans() {
+        val medals = ProfileDataReadiness(history = true, assessments = true)
+        assertTrue(medals.achievementsReady)
+        assertFalse(medals.canExportReport)
+        assertFalse(medals.copy(history = false).achievementsReady)
+        assertFalse(medals.copy(training = true, history = false).canExportReport)
+    }
 }

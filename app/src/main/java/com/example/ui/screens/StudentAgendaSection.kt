@@ -156,7 +156,7 @@ internal fun LazyListScope.studentHomeAchievements(
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondaryDark
                 )
-                if (!state.profileDataReadiness.canExportReport) {
+                if (!state.profileDataReadiness.achievementsReady) {
                     OutlinedButton(onClick = onLoad, modifier = Modifier.fillMaxWidth()) {
                         Text("Carregar dados de treino e avaliação")
                     }
@@ -409,7 +409,7 @@ internal fun StudentAgendaSection(
         }
 
         studentHomeAchievements(state, student, visibleSessions, expansion) {
-            viewModel.ensureTrainingLoaded()
+            viewModel.ensureAchievementHistoryLoaded()
             viewModel.ensureAssessmentsLoaded()
         }
 

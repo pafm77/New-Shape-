@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {trainingAndAssessmentDemand as demand, withBundleReadiness} from '../src/services/secondaryBundleDemand.ts';
+import {trainingAndAssessmentDemand as demand, trainingReads, withBundleReadiness} from '../src/services/secondaryBundleDemand.ts';
 test('PT browsing clients does not load plans or assessments',()=>{
   assert.deepEqual(demand('PT','clients','agenda'),{training:false,assessments:false});
 });
@@ -32,4 +32,17 @@ test('a failed refresh stays eligible for retry without changing independent mod
   assert.equal(afterFailure.assessments,false);
   assert.equal(afterFailure.training,true);
   assert.deepEqual(withBundleReadiness(afterFailure,'assessments',true),before);
+});
+
+test('achievement details skip plans and exercises; a later training visit fills only missing groups', () => {
+  const started = new Set();
+  const issue = reason => trainingReads(reason).filter(key => !started.has(key) && started.add(key));
+  assert.deepEqual(issue('achievements'), ['workoutLogs','feedback','assessments']);
+  assert.deepEqual(issue('achievements'), []);
+  assert.deepEqual(issue('training'), ['training']);
+  assert.deepEqual(issue('training'), []);
+});
+test('feedback changes do not request the catalogue, plans or logs', () => {
+  assert.deepEqual(trainingReads('feedback'), ['feedback']);
+  assert.deepEqual(trainingReads('training'), ['training','workoutLogs','feedback']);
 });

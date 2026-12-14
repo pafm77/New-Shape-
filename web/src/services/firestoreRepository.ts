@@ -104,6 +104,8 @@ function startOfIsoWeekWeeksAgoMillis(weeksAgo: number): number {
 
 export type SecondaryBundleKey =
   | 'training'
+  | 'feedback'
+  | 'workoutLogs'
   | 'assessments'
   | 'payments'
   | 'templates'
@@ -622,7 +624,7 @@ export function subscribeStudioData(
   };
 }
 
-/** One-time fetch (getDocs): Exercises (PT only), Workout Plans & Items, Load Logs, and Feedback. */
+/** One-time fetch: exercises (PT only), plans and items. History is loaded separately. */
 export async function fetchTrainingBundle(
   uid: string,
   options: { scopedClientId?: string | null; includeExercises?: boolean } = {}
@@ -630,8 +632,6 @@ export async function fetchTrainingBundle(
   exercises: ExerciseRecord[];
   workoutPlans: WorkoutPlanRecord[];
   workoutPlanItems: WorkoutPlanItemRecord[];
-  workoutLoadLogs: WorkoutLoadLogRecord[];
-  workoutFeedback: WorkoutFeedbackRecord[];
 }> {
   const { scopedClientId = null, includeExercises = false } = options;
 
@@ -657,22 +657,12 @@ export async function fetchTrainingBundle(
     ? query(subcol(uid, 'workout_plans'), where('clientId', '==', scopedClientId))
     : subcol(uid, 'workout_plans');
 
-  const loadLogsSource = scopedClientId
-    ? query(subcol(uid, 'workout_load_logs'), where('clientId', '==', scopedClientId))
-    : query(subcol(uid, 'workout_load_logs'), orderBy('loggedAtMillis', 'desc'), limit(300));
-
-  const feedbackSource = scopedClientId
-    ? query(subcol(uid, 'workout_feedback'), where('clientId', '==', scopedClientId))
-    : query(subcol(uid, 'workout_feedback'), orderBy('timestampMillis', 'desc'), limit(120));
-
-  const [exSnap, plansSnap, loadLogsSnap, feedbackSnap, ptItemsSnap] =
+  const [exSnap, plansSnap, ptItemsSnap] =
     await Promise.all([
       includeExercises
         ? getDocs(query(subcol(uid, 'exercises'), where('custom', '==', true)))
         : Promise.resolve(null),
       getDocs(plansSource),
-      getDocs(loadLogsSource),
-      getDocs(feedbackSource),
       !scopedClientId ? getDocs(subcol(uid, 'workout_plan_items')) : Promise.resolve(null),
     ]);
 
@@ -734,7 +724,16 @@ export async function fetchTrainingBundle(
       .sort((a, b) => a.orderIndex - b.orderIndex);
   }
 
-  const workoutLoadLogs: WorkoutLoadLogRecord[] = loadLogsSnap.docs
+  return { exercises, workoutPlans, workoutPlanItems };
+}
+
+export async function fetchWorkoutLogs(uid: string, scopedClientId: string | null): Promise<WorkoutLoadLogRecord[]> {
+  const loadLogsSource = scopedClientId
+    ? query(subcol(uid, 'workout_load_logs'), where('clientId', '==', scopedClientId))
+    : query(subcol(uid, 'workout_load_logs'), orderBy('loggedAtMillis', 'desc'), limit(300));
+
+  const loadLogsSnap = await getDocs(loadLogsSource);
+  return loadLogsSnap.docs
     .map((docSnap) => {
       const d = docSnap.data() as Record<string, unknown>;
       return {
@@ -751,8 +750,15 @@ export async function fetchTrainingBundle(
       };
     })
     .sort((a, b) => a.loggedAtMillis - b.loggedAtMillis);
+}
 
-  const workoutFeedback: WorkoutFeedbackRecord[] = feedbackSnap.docs
+export async function fetchWorkoutFeedback(uid: string, scopedClientId: string | null): Promise<WorkoutFeedbackRecord[]> {
+  const feedbackSource = scopedClientId
+    ? query(subcol(uid, 'workout_feedback'), where('clientId', '==', scopedClientId))
+    : query(subcol(uid, 'workout_feedback'), orderBy('timestampMillis', 'desc'), limit(120));
+
+  const feedbackSnap = await getDocs(feedbackSource);
+  return feedbackSnap.docs
     .map((docSnap) => {
       const d = docSnap.data() as Record<string, unknown>;
       return {
@@ -771,14 +777,6 @@ export async function fetchTrainingBundle(
       };
     })
     .sort((a, b) => b.timestampMillis - a.timestampMillis);
-
-  return {
-    exercises,
-    workoutPlans,
-    workoutPlanItems,
-    workoutLoadLogs,
-    workoutFeedback,
-  };
 }
 
 /** One-time fetch (getDocs): Physical Assessments (opened only when visiting Avaliação / Alunos). */
@@ -1617,6 +1615,9 @@ export async function deleteClientAccount(uid: string, clientId: string): Promis
     const batch = writeBatch(db);
     refsToDelete.slice(i, i + CHUNK_SIZE).forEach((ref) => batch.delete(ref));
     await batch.commit();
+  }
+  for (const key of ['training', 'workoutLogs', 'feedback', 'payments', 'assessments', 'announcements'] as const) {
+    notifyBundleDirty(key);
   }
 }
 
@@ -3406,14 +3407,15 @@ export async function updateWorkoutPlanItemLoad(
   const cleanLoad = loadKg.trim().slice(0, 40);
   const cleanPrev = (previousLoadKg !== undefined ? previousLoadKg : cleanLoad).trim().slice(0, 40);
   const now = Date.now();
-  await updateDoc(doc(subcol(uid, 'workout_plan_items'), itemId), {
+  const batch = writeBatch(db);
+  batch.update(doc(subcol(uid, 'workout_plan_items'), itemId), {
     loadKg: cleanLoad,
     lastLoadKg: cleanPrev || cleanLoad,
     lastLoggedAtMillis: now,
     updatedAt: serverTimestamp(),
   });
   if (logContext && logContext.clientId && logContext.exerciseName.trim() && cleanLoad) {
-    await setDoc(doc(subcol(uid, 'workout_load_logs')), {
+    batch.set(doc(subcol(uid, 'workout_load_logs')), {
       userId: uid,
       clientId: logContext.clientId.slice(0, 128),
       planId: logContext.planId.slice(0, 128),
@@ -3427,7 +3429,9 @@ export async function updateWorkoutPlanItemLoad(
       updatedAt: serverTimestamp(),
     });
   }
+  await batch.commit();
   notifyBundleDirty('training');
+  notifyBundleDirty('workoutLogs');
 }
 
 export async function removeExerciseFromPlan(
@@ -3838,7 +3842,7 @@ export async function addWorkoutFeedback(
     // Non-blocking notification failure
   }
 
-  notifyBundleDirty('training');
+  notifyBundleDirty('feedback');
   return ref.id;
 }
 
@@ -3847,7 +3851,7 @@ export async function deleteWorkoutFeedback(
   feedbackId: string
 ): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'workout_feedback'), feedbackId));
-  notifyBundleDirty('training');
+  notifyBundleDirty('feedback');
 }
 
 // --- Super-Admin Only: Google Sheets Cloud Sync & Deduplication ---

@@ -1,6 +1,7 @@
 import { auth, db, firebaseApp } from '../src/firebase';
 import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, getDocFromServer, setDoc, serverTimestamp } from 'firebase/firestore';
+import { updateClientPinHash } from '../src/services/firestoreRepository';
 import { hashStudentPin, verifyStudentPin } from '../src/services/pinCrypto';
 
 async function main() {
@@ -14,6 +15,15 @@ async function main() {
   await setDoc(ref, { userId: user.uid, name: 'Aluno Fictício', phone: '000000001', notes: '', active: true, newClient: false, loginPinHash: hash, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
   const result = await getDocFromServer(ref);
   if (!result.exists() || result.data().name !== 'Aluno Fictício' || result.data().phone !== '000000001' || result.data().loginPinHash !== hash) throw Error('Read/write round trip failed');
+  const replacement = await hashStudentPin('0042');
+  await updateClientPinHash(user.uid, ref.id, replacement, hash);
+  let staleRejected = false;
+  try { await updateClientPinHash(user.uid, ref.id, '', hash); }
+  catch { staleRejected = true; }
+  const current = (await getDocFromServer(ref)).data();
+  if (!staleRejected || current?.loginPinHash !== replacement || current?.phone !== result.data().phone) {
+    throw Error('Concurrent PIN change not preserved');
+  }
   await signOut(auth);
   document.getElementById('result')!.textContent = 'PASS';
 }

@@ -17,3 +17,13 @@ export function withBundleReadiness<K extends string, T extends Record<K, boolea
 ): T {
   return state[key] === ready ? state : { ...state, [key]: ready };
 }
+
+// Keep independent request gates for these groups so a partially loaded
+// history never marks a plan or the full report as ready.
+export function trainingReads(reason: 'training' | 'feedback' | 'achievements') {
+  switch (reason) {
+    case 'feedback': return ['feedback'] as const;
+    case 'achievements': return ['workoutLogs', 'feedback', 'assessments'] as const;
+    case 'training': return ['training', 'workoutLogs', 'feedback'] as const;
+  }
+}

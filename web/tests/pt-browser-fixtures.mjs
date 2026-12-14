@@ -71,6 +71,26 @@ export async function seedPtBrowserFixtures(tools) {
         userId:approved, sessionId:'ui-past', clientId:pinClient, status:'CONFIRMED',
         attendanceStatus:'PRESENT', requestedAtMillis:past,
       });
+      for (let i=0; i<3; i++) {
+        const planId = 'portal-plan-' + i;
+        batch.set(db.doc(root+'workout_plans/'+planId), {
+          clientId:pinClient, title:'Treino local '+i, createdAtMillis:past+i
+        });
+        for (let j=0; j<6; j++) {
+          batch.set(db.doc(root+'workout_plan_items/'+planId+'-'+j), {
+            planId, exerciseName:'Exercício '+j, orderIndex:j
+          });
+        }
+        batch.set(db.doc(root+'workout_feedback/feedback-'+i), {clientId:pinClient,timestampMillis:past+i});
+      }
+      for (let i=0; i<4; i++) {
+        batch.set(db.doc(root+'workout_load_logs/log-'+i), {
+          clientId:pinClient, exerciseName:'Exercício local', loggedAtMillis:past+i, numericKg:10+i
+        });
+      }
+      for (let i=0; i<2; i++) {
+        batch.set(db.doc(root+'physical_assessments/assessment-'+i), {clientId:pinClient, dateMillis:past+i});
+      }
       await batch.commit();
     });
     return approved;

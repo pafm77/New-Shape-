@@ -241,11 +241,14 @@ class NewShapeViewModel(
 
     private val paymentsGate = SecondaryRefreshGate()
     private val trainingGate = SecondaryRefreshGate()
+    private val logsGate = SecondaryRefreshGate()
+    private val feedbackGate = SecondaryRefreshGate()
+    private val logsReady = MutableStateFlow(false)
+    private val feedbackReady = MutableStateFlow(false)
     private val assessmentsGate = SecondaryRefreshGate()
     private val templatesGate = SecondaryRefreshGate()
     private val announcementsGate = SecondaryRefreshGate()
     private val paymentsFetched get() = !isSuperAdmin || paymentsGate.hasStartedOrLoaded
-    private val trainingFetched get() = trainingGate.hasStartedOrLoaded
     private val assessmentsFetched get() = assessmentsGate.hasStartedOrLoaded
     private val announcementsFetched get() = announcementsGate.hasStartedOrLoaded
     private var lastSyncedBookedCountSig = ""
@@ -312,14 +315,42 @@ class NewShapeViewModel(
     }
 
     fun ensureTrainingLoaded(force: Boolean = false) {
+        ensureTrainingPlansLoaded(force)
+        ensureAchievementHistoryLoaded(force)
+    }
+
+    fun ensureAchievementHistoryLoaded(force: Boolean = false) {
+        ensureLogsLoaded(force)
+        ensureFeedbackLoaded(force)
+    }
+
+    private fun ensureLogsLoaded(force: Boolean) {
+        launchSecondaryRefresh(logsGate, force, "fetchWorkoutLoadLogsOnce failed") {
+            logsReady.value = false
+            repository.fetchWorkoutLoadLogsOnce(currentUserId)
+                .onSuccess { _workoutLoadLogs.value = it }
+                .onFailure { Log.w(TAG, "Load history fetch failed", it) }
+                .isSuccess.also { logsReady.value = it }
+        }
+    }
+
+    private fun ensureFeedbackLoaded(force: Boolean) {
+        launchSecondaryRefresh(feedbackGate, force, "fetchWorkoutFeedbackOnce failed") {
+            feedbackReady.value = false
+            repository.fetchWorkoutFeedbackOnce(currentUserId)
+                .onSuccess { _workoutFeedback.value = it }
+                .onFailure { Log.w(TAG, "Feedback fetch failed", it) }
+                .isSuccess.also { feedbackReady.value = it }
+        }
+    }
+
+    private fun ensureTrainingPlansLoaded(force: Boolean) {
         launchSecondaryRefresh(trainingGate, force, "ensureTrainingLoaded failed") {
             _trainingReady.value = false
             coroutineScope {
                 val exDef = async { repository.fetchExercisesOnce(currentUserId) }
                 val plansDef = async { repository.fetchWorkoutPlansOnce(currentUserId) }
                 val itemsDef = async { repository.fetchWorkoutPlanItemsOnce(currentUserId) }
-                val logsDef = async { repository.fetchWorkoutLoadLogsOnce(currentUserId) }
-                val fbDef = async { repository.fetchWorkoutFeedbackOnce(currentUserId) }
 
                 var complete = true
                 fun markFailure(e: Throwable) {
@@ -330,8 +361,6 @@ class NewShapeViewModel(
                 exDef.await().onSuccess { _exercises.value = it }.onFailure(::markFailure)
                 plansDef.await().onSuccess { _workoutPlans.value = it }.onFailure(::markFailure)
                 itemsDef.await().onSuccess { _workoutPlanItems.value = it }.onFailure(::markFailure)
-                logsDef.await().onSuccess { _workoutLoadLogs.value = it }.onFailure(::markFailure)
-                fbDef.await().onSuccess { _workoutFeedback.value = it }.onFailure(::markFailure)
                 _trainingReady.value = complete
                 complete
             }
@@ -460,8 +489,9 @@ class NewShapeViewModel(
         mgmtDataFlow,
         extraDataFlow,
         combine(controlFlow, ptAdminFlow) { ctrl, admin -> ctrl to admin },
-        combine(_statusBanner, _trainingReady, _assessmentsReady) { banner, training, assessments ->
-            banner to ProfileDataReadiness(training, assessments)
+        combine(_statusBanner, _trainingReady, _assessmentsReady, logsReady, feedbackReady) {
+            banner, training, assessments, logs, feedback ->
+            banner to ProfileDataReadiness(training, assessments, history = logs && feedback)
         }
     ) { base, mgmt, extra, (ctrl, admin), (banner, readiness) ->
         val uiState = StudioUiState(
@@ -631,7 +661,9 @@ class NewShapeViewModel(
                         _activeStudentId.value = null
                     }
                     if (paymentsFetched) ensurePaymentsLoaded(force = true)
-                    if (trainingFetched) ensureTrainingLoaded(force = true)
+                    if (trainingGate.hasStartedOrLoaded) ensureTrainingPlansLoaded(true)
+                    if (logsGate.hasStartedOrLoaded) ensureLogsLoaded(true)
+                    if (feedbackGate.hasStartedOrLoaded) ensureFeedbackLoaded(true)
                     if (assessmentsFetched) ensureAssessmentsLoaded(force = true)
                     if (announcementsFetched) ensureAnnouncementsLoaded(force = true)
                     _statusBanner.value = "Conta de ${client.name} eliminada permanentemente."
@@ -1633,7 +1665,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.addCustomExercise(name, muscleGroup, equipment, instructions)
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     _statusBanner.value = "Exercício \"$name\" adicionado à biblioteca."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1643,7 +1675,7 @@ class NewShapeViewModel(
     fun deleteExercise(id: String) {
         viewModelScope.launch {
             repository.deleteExercise(id)
-                .onSuccess { ensureTrainingLoaded(force = true) }
+                .onSuccess { ensureTrainingPlansLoaded(force = true) }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1653,7 +1685,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.createWorkoutPlan(clientId, title, splitLabel)
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     _statusBanner.value = "Plano de treino criado."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1671,7 +1703,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.createWorkoutPlansForClients(clientIds, title, splitLabel, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                             add("início ${formatIsoDatePt(availableFromDate)}")
@@ -1702,7 +1734,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.assignWorkoutPlanToClients(sourcePlan, items, targetClientIds, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                             add("início ${formatIsoDatePt(availableFromDate)}")
@@ -1729,7 +1761,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.assignWorkoutPlansToClient(sourcePlans, allItems, targetClientId, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                             add("início ${formatIsoDatePt(availableFromDate)}")
@@ -1757,7 +1789,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.updateWorkoutPlanSchedule(planId, availableFromDate, activeUntilDate)
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     val today = currentLocalIsoDate()
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > today) {
@@ -1782,7 +1814,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.deleteWorkoutPlan(planId, items)
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     _statusBanner.value = "Plano removido deste aluno."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1795,7 +1827,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.deleteWorkoutPlanFromPlatform(plan, knownPlans, knownItems)
                 .onSuccess { affectedCount ->
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     _statusBanner.value = if (affectedCount > 0) {
                         "Plano \"${plan.title}\" apagado da plataforma e removido de $affectedCount aluno${if (affectedCount > 1) "s" else ""}."
                     } else {
@@ -1835,7 +1867,7 @@ class NewShapeViewModel(
                 groupWithPreviousItem = prevItem
             )
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     if (prevItem != null) {
                         _statusBanner.value = "Exercício agrupado sem descanso com \"${prevItem.exerciseName}\"!"
                     }
@@ -1848,7 +1880,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.linkExerciseWithPrevious(prevItem, currentItem)
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     _statusBanner.value = "Exercícios agrupados (sem descanso entre eles)!"
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1860,7 +1892,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.ungroupSupersetBlock(blockItems)
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
                     _statusBanner.value = "Grupo de exercícios separado."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1882,7 +1914,8 @@ class NewShapeViewModel(
                 exerciseName = item?.exerciseName.orEmpty()
             )
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    ensureTrainingPlansLoaded(force = true)
+                    ensureLogsLoaded(force = true)
                     _statusBanner.value = "Carga guardada ($loadKg)."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1893,7 +1926,7 @@ class NewShapeViewModel(
         val allItems = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
             repository.removeExerciseFromPlan(itemId, allItems)
-                .onSuccess { ensureTrainingLoaded(force = true) }
+                .onSuccess { ensureTrainingPlansLoaded(force = true) }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -2135,7 +2168,7 @@ class NewShapeViewModel(
                 note = note
             )
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    ensureFeedbackLoaded(force = true)
                     _statusBanner.value = "Feedback enviado ao PT! Bom descanso."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -2145,7 +2178,7 @@ class NewShapeViewModel(
     fun deleteWorkoutFeedback(feedbackId: String) {
         viewModelScope.launch {
             repository.deleteWorkoutFeedback(feedbackId)
-                .onSuccess { ensureTrainingLoaded(force = true) }
+                .onSuccess { ensureFeedbackLoaded(force = true) }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }

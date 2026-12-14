@@ -64,7 +64,7 @@ import {
 import * as repo from './services/firestoreRepository';
 import { matchesStudentSession, validStudentId, type StudentSession } from './services/studentSession';
 import { createRequestGate } from './services/requestGate';
-import { trainingAndAssessmentDemand, withBundleReadiness } from './services/secondaryBundleDemand';
+import { trainingAndAssessmentDemand, trainingReads, withBundleReadiness } from './services/secondaryBundleDemand';
 import { resolvePtApproval } from './services/ptApprovalState';
 import {
   dispatchLocalPushNotification,
@@ -330,6 +330,8 @@ export function App() {
   const [includeFullHistory, setIncludeFullHistory] = useState(false);
   const [loadedBundles, setLoadedBundles] = useState({
     training: false,
+    workoutLogs: false,
+    feedback: false,
     assessments: false,
     payments: false,
     templates: false,
@@ -736,7 +738,7 @@ export function App() {
   // Reset secondary state before paint and invalidate pending work on lifecycle changes.
   useLayoutEffect(() => {
     secondaryGate.activate();
-    const empty = { training: false, assessments: false, payments: false, templates: false, announcements: false };
+    const empty = { training: false, workoutLogs: false, feedback: false, assessments: false, payments: false, templates: false, announcements: false };
     loadedBundlesRef.current = empty;
     setLoadedBundles(empty);
     lastBookedSyncSigRef.current = '';
@@ -759,7 +761,7 @@ export function App() {
     (!isStudioOwner || isPtApproved) &&
     !portalLocked;
 
-  const loadSecondaryBundle = useCallback(
+  const loadSingleBundle = useCallback(
     async function loadBundle(bundle: repo.SecondaryBundleKey, force = false): Promise<void> {
       if (!canFetchSecondary || !studioUid || auth.currentUser?.uid !== authUser?.uid) return;
       if (!force && (loadedBundlesRef.current[bundle] || secondaryGate.has(bundle))) {
@@ -791,8 +793,12 @@ export function App() {
           setExercises(res.exercises);
           setWorkoutPlans(res.workoutPlans);
           setWorkoutPlanItems(res.workoutPlanItems);
-          setWorkoutLoadLogs(res.workoutLoadLogs);
-          setWorkoutFeedback(res.workoutFeedback);
+        } else if (bundle === 'workoutLogs') {
+          const list = await repo.fetchWorkoutLogs(studioUid, externalScopedClientId);
+          if (current()) setWorkoutLoadLogs(list);
+        } else if (bundle === 'feedback') {
+          const list = await repo.fetchWorkoutFeedback(studioUid, externalScopedClientId);
+          if (current()) setWorkoutFeedback(list);
         } else if (bundle === 'assessments') {
           const list = await repo.fetchAssessmentsBundle(studioUid, externalScopedClientId);
           if (!current()) return;
@@ -831,14 +837,22 @@ export function App() {
     [canFetchSecondary, studioUid, externalScopedClientId, isStudioOwner, isSuperAdmin, secondaryGate, authUser?.uid]
   );
 
+  const loadSecondaryBundle = useCallback(
+    (bundle: repo.SecondaryBundleKey | 'achievements', force = false) => {
+      const keys = bundle === 'training' || bundle === 'feedback' || bundle === 'achievements'
+        ? trainingReads(bundle) : [bundle];
+      for (const key of keys) void loadSingleBundle(key, force);
+    }, [loadSingleBundle]
+  );
+
   // Auto-refresh a one-time secondary bundle right after local writes mutate its collections
   useEffect(() => {
     return repo.onSecondaryBundleDirty((bundle) => {
       if (loadedBundlesRef.current[bundle] || secondaryGate.has(bundle)) {
-        void loadSecondaryBundle(bundle, true);
+        void loadSingleBundle(bundle, true);
       }
     });
-  }, [loadSecondaryBundle, secondaryGate]);
+  }, [loadSingleBundle, secondaryGate]);
 
   // One-time load of PT message templates (only ~5 docs, no permanent realtime listener)
   useEffect(() => {
@@ -1481,11 +1495,8 @@ export function App() {
           onSignOut={handleSignOut}
           onBanner={showBanner}
           onTabChange={setStudentTab}
-          achievementDataReady={loadedBundles.training && loadedBundles.assessments}
-          onLoadAchievementData={() => {
-            void loadSecondaryBundle('training');
-            void loadSecondaryBundle('assessments');
-          }}
+          achievementDataReady={loadedBundles.workoutLogs && loadedBundles.feedback && loadedBundles.assessments}
+          onLoadAchievementData={() => loadSecondaryBundle('achievements')}
           paymentsLoaded={loadedBundles.payments || (!externalScopedClientId && !isSuperAdmin)}
           onRefreshTab={(currentTab) => {
             if (currentTab === 'treino') {
@@ -1855,7 +1866,7 @@ export function App() {
               workoutPlans={workoutPlans}
               workoutPlanItems={workoutPlanItems}
               workoutLoadLogs={workoutLoadLogs}
-              trainingReady={loadedBundles.training}
+              trainingReady={loadedBundles.training && loadedBundles.workoutLogs && loadedBundles.feedback}
               assessmentsReady={loadedBundles.assessments}
               onLoadProfileData={loadClientProfileData}
               onJumpToWorkout={(cid) => {

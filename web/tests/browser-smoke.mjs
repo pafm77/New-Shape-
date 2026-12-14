@@ -167,6 +167,45 @@ try {
   await submitPin.click();
   await home.click();
   await page.locator('#student-home-achievements').getByText('1/8',{exact:true}).waitFor();
+  const medals = page.locator('#student-home-achievements');
+  const more = medals.getByRole('button',{name:'Carregar dados de treino e avaliação',exact:true});
+  await more.click();
+  await more.waitFor({state:'hidden'});
+  await medals.getByText('3/8',{exact:true}).waitFor();
+  await home.click();
+  await home.click();
+  assert.equal(await more.count(),0);
+  await medals.getByText('3/8',{exact:true}).waitFor();
+
+  // Replay the old and selective reads against the same disposable records.
+  // Count returned documents, not billed operations or network requests.
+  const comparison = await page.evaluate(async uid => {
+    const repo = await import('/src/services/firestoreRepository.ts');
+    const { trainingReads } = await import('/src/services/secondaryBundleDemand.ts');
+    const clientId = 'pin-client';
+    const queries = {
+      training: async () => {
+        const result = await repo.fetchTrainingBundle(uid, {scopedClientId:clientId});
+        return [...result.workoutPlans, ...result.workoutPlanItems];
+      },
+      workoutLogs: () => repo.fetchWorkoutLogs(uid,clientId),
+      feedback: () => repo.fetchWorkoutFeedback(uid,clientId),
+      assessments: () => repo.fetchAssessmentsBundle(uid,clientId),
+    };
+    async function read(keys) {
+      return Object.fromEntries(await Promise.all(keys.map(async key => [key,await queries[key]()])));
+    }
+    const before = await read(['training','workoutLogs','feedback','assessments']);
+    const after = await read(trainingReads('achievements'));
+    const count = data => Object.values(data).reduce((n,list)=>n+list.length,0);
+    return {
+      before:count(before), after:count(after),
+      equal:['feedback','workoutLogs','assessments'].every(key =>
+        JSON.stringify(before[key]) === JSON.stringify(after[key])),
+    };
+  }, studio);
+  assert.deepEqual(comparison,{before:30,after:9,equal:true});
+  console.log('PASS: synthetic medal inputs identical, 30 vs 9 documents returned');
   assert.equal(await page.evaluate(() => localStorage.getItem('newshape_pin_ok_pin-client')),null);
   await page.reload();
   await submitPin.waitFor();
