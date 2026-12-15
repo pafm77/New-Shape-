@@ -10,13 +10,18 @@ const fs = require("node:fs");
 
 let testEnv;
 const ALICE_UID = "alice_pt_123";
-const ADMIN_EMAIL = "pafm77pedrinho77@gmail.com";
+const ADMIN_EMAIL = "admin@example.invalid";
 const BOB_UID = "bob_pt_456";
-const BOB_EMAIL = "outro.pt@newshape.pt";
+const BOB_EMAIL = "trainer@example.invalid";
 
 
 before(async () => {
-  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  // Alias the privileged test claim in memory only. Fail if the policy
+  // no longer has exactly one such comparison. Never log the source value.
+  const source = fs.readFileSync("./firestore.rules", "utf8");
+  const claims = [...source.matchAll(/request\.auth\.token\.email\.lower\(\) == '([^'\s]+@[^'\s]+)'/g)];
+  if (claims.length !== 1) throw Error("Review synthetic admin fixture");
+  const rules = source.replaceAll(claims[0][1], ADMIN_EMAIL);
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
     firestore: {
@@ -634,7 +639,7 @@ test("Student portal link access: requires valid studentPortalCode and enforces 
   );
 });
 
-test("Super-Admin PT (pafm77pedrinho77@gmail.com) manages PT approvals and is the only PT with billing access", async () => {
+test("Synthetic Super-Admin PT manages PT approvals and is the only PT with billing access", async () => {
   const adminDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
   const otherPtDb = testEnv.authenticatedContext(BOB_UID, { email: BOB_EMAIL }).firestore();
   const created = new Date(Date.now() - 10000);
@@ -1122,7 +1127,7 @@ test("Unassigned workout plan drafts (clientId '') and scheduled availableFromDa
 test("Workout plan item supersetGroup (bi-set/agrupamento) creation, update, and validation", async () => {
   const STUDENT_UID = "student_test_789";
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
-  const studentDb = testEnv.authenticatedContext(STUDENT_UID, { email: "stu@example.com" }).firestore();
+  const studentDb = testEnv.authenticatedContext(STUDENT_UID, { email: "student@example.invalid" }).firestore();
   const created = new Date(Date.now() - 10000);
   const updated = new Date(Date.now() - 1000);
 
@@ -1200,7 +1205,7 @@ test("Workout plan item supersetGroup (bi-set/agrupamento) creation, update, and
 test("Training week optional showDayWorkoutTypes and dayWorkoutTypes validation & isolation", async () => {
   const STUDENT_UID = "student_daytype_123";
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
-  const studentDb = testEnv.authenticatedContext(STUDENT_UID, { email: "stu@example.com" }).firestore();
+  const studentDb = testEnv.authenticatedContext(STUDENT_UID, { email: "student@example.invalid" }).firestore();
   const created = new Date(Date.now() - 10000);
   const updated = new Date(Date.now() - 1000);
 
@@ -1265,7 +1270,7 @@ test("Training week optional showDayWorkoutTypes and dayWorkoutTypes validation 
 test("Booking makeup flag and makeup_credits validation, permissions & 30-day expiry", async () => {
   const STUDENT_UID = "student_makeup_123";
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
-  const studentDb = testEnv.authenticatedContext(STUDENT_UID, { email: "stu@example.com" }).firestore();
+  const studentDb = testEnv.authenticatedContext(STUDENT_UID, { email: "student@example.invalid" }).firestore();
   const outsiderDb = testEnv.authenticatedContext(BOB_UID, { email: BOB_EMAIL }).firestore();
   const created = new Date(Date.now() - 10000);
   const updated = new Date(Date.now() - 1000);
@@ -1335,7 +1340,7 @@ test("Booking makeup flag and makeup_credits validation, permissions & 30-day ex
 test("Personalized PT-only sessions are hidden and unbookable for students", async () => {
   const STUDENT_UID = "student_personal_guard_123";
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
-  const studentDb = testEnv.authenticatedContext(STUDENT_UID, { email: "stu_guard@example.com" }).firestore();
+  const studentDb = testEnv.authenticatedContext(STUDENT_UID, { email: "student@example.invalid" }).firestore();
   const created = new Date(Date.now() - 10000);
   const updated = new Date(Date.now() - 1000);
   const nowMillis = Date.now();
@@ -1529,7 +1534,7 @@ test("Google Sheets admin_integrations is strictly Super-Admin only and enforces
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID, { email: BOB_EMAIL }).firestore();
   const studentUid = "student_portal_sheets_01";
-  const studentDb = testEnv.authenticatedContext(studentUid, { email: "aluno@newshape.local" }).firestore();
+  const studentDb = testEnv.authenticatedContext(studentUid, { email: "student@example.invalid" }).firestore();
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const created = new Date(Date.now() - 5000);
   const updated = new Date(Date.now() - 1000);

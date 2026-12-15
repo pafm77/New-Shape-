@@ -2,6 +2,9 @@
 
 // The test suite clears data between tests. Never accept a real project or a remote endpoint.
 function requireSyntheticTestTarget(env = process.env) {
+  for (const key of ['GOOGLE_APPLICATION_CREDENTIALS', 'FIREBASE_TOKEN', 'GOOGLE_OAUTH_ACCESS_TOKEN']) {
+    if (env[key]) throw new Error('Remove external credentials before running synthetic tests');
+  }
   const projectId = 'demo-new-shape';
   const firestoreEndpoint = '127.0.0.1:8085';
   const authEndpoint = '127.0.0.1:9099';

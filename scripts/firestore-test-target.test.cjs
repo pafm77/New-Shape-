@@ -30,3 +30,9 @@ test('rejects malformed or nonlocal Auth endpoints', () => {
     assert.throws(() => requireSyntheticTestTarget({ FIREBASE_AUTH_EMULATOR_HOST: endpoint }), /Exact local Auth/);
   }
 });
+test('refuses inherited external credentials without printing their values', () => {
+  for (const key of ['GOOGLE_APPLICATION_CREDENTIALS', 'FIREBASE_TOKEN', 'GOOGLE_OAUTH_ACCESS_TOKEN']) {
+    assert.throws(() => requireSyntheticTestTarget({[key]:'synthetic-marker'}), error =>
+      /Remove external credentials/.test(error.message) && !error.message.includes('synthetic-marker'));
+  }
+});
