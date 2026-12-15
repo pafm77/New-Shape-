@@ -106,3 +106,20 @@ CI 48881520500 no SHA 9835f60: quatro jobs aprovados, android-runtime falhou ant
 - 2026-12-13 — NS-TASK-009/P2: proprietário aprova exclusivamente Conquistas entre as cinco novas funcionalidades propostas. Candidato Android/web: atalho Conquistas no início da Agenda do aluno, expansível, reutilizando as oito medalhas existentes da Avaliação, sem retirar o acesso anterior. Abrir/recolher não chama Firestore. Se treino/avaliação não estiverem prontos, botão explícito reutiliza os carregadores existentes, sem force; pode gerar leituras quando falta cache. Aviso de histórico parcial; sem persistir medalhas, sem rankings, sem consulta histórica adicional. Corrigida contagem de sessões futuras e duplicadas para medalhas de assiduidade; mantém critério existente de confirmadas sem falta. Três testes unitários em cada plataforma, CI e QA visual pendentes. Não implementar as restantes quatro propostas. Tema e dados preservados.
 
 - 2026-12-14 — NS-TASK-009/006: CI 49110581710 do SHA 93097690bf91cb25bf7a81640aa97f123d78c3f5 aprovado nos cinco jobs após reexecução Android; 35/35 testes web. Candidato de teste funcional browser usa Vista Aluno de dois PT fictícios em emuladores, verifica estado fechado, abertura, oito medalhas, ausência de histórico, carregamento complementar se disponível, fecho, reabertura e reset após troca de conta. CI novo pendente; não valida login externo, PIN real, interface Android nem consumo faturado. Sem mudanças de código funcional, regras, produção ou tema.
+
+## Ponto de situação de 15 de dezembro de 2026
+
+O [registo da intervenção](INTERVENCAO-2026-12-15.md) reúne alterações, commits, ficheiros, medições e resultados do CI. Este quadro atualiza as entradas históricas iniciais.
+
+| Tarefa | Estado | Próxima verificação |
+|---|---|---|
+| NS-TASK-001 e 002 | Branch isolada e bloqueio no repositório confirmado | Reconfirmar o remoto antes de integrar qualquer alteração e manter a publicação bloqueada. |
+| NS-TASK-003 | Compilação e execução isoladas demonstradas no CI | Manter verificações de origem, manifesto, tráfego e credenciais. |
+| NS-TASK-004 | Em curso | [Escolher o fluxo de ativação](DECISIONS.md), completar autorização individual no servidor e testar as operações de todos os perfis. |
+| NS-TASK-005 | Medições sintéticas parciais | Medir a utilização total por fluxo e testar agrupamentos de muitos planos com a política experimental. |
+| NS-TASK-006 | Testes de regressão ampliados | Cobrir rede instável, dados antigos e concorrência em mais operações da agenda. |
+| NS-TASK-007 | Tema atual mantido | Sem alterações estéticas autorizadas. |
+| NS-TASK-008 | [Procedimento de recuperação isolada](RECUPERACAO-ISOLADA.md) | Confirmar viabilidade, cobertura e custo de uma cópia integral antes de propor qualquer operação real. |
+| NS-TASK-009 | Agenda e oito medalhas verificadas nas duas plataformas com dados fictícios | Validar usabilidade em diferentes tamanhos de ecrã e a compreensão do aviso de histórico parcial. |
+
+Nenhum dos resultados anteriores autoriza uma publicação.

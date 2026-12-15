@@ -65,3 +65,11 @@ CI 48964168430: cinco jobs aprovados; benchmark sintético confirmou igualdade d
 ## NS-TASK-005 — carregamento diferido Android
 
 CI 48967347637: cinco jobs aprovados, 30/30 testes unitários web e build. Candidato Android adia avaliações até abrir ficha, solicita treino e avaliações nesse contexto e distingue carregamento inicial/falha de coleção vazia. A exportação PDF fica indisponível até ambos concluírem com sucesso; permite nova tentativa, e mostra estado de carregamento dos planos. Pagamentos, agenda, planos globais, cópias e atribuições preservados. Três testes JUnit de disponibilidade do relatório. CI e regressão UI pendentes; não há medição de poupança faturada.
+
+## 15 de dezembro de 2026 — NS-TASK-005
+
+A medição do portal externo com um aluno fictício confirmou 30 documentos na consulta anterior e 9 no conjunto seletivo das medalhas. As consultas complementares evitam o catálogo de planos e os respetivos itens. A comparação de treino já existente usa 12 alunos e devolve 21 documentos para a seleção de um deles. São cenários distintos. Ver [método e limitações](INTERVENCAO-2026-12-15.md).
+
+A reconciliação de vagas verifica as divergências por agregação no servidor. A gravação é condicional e a comparação evita aplicar um valor quando a sessão já mudou. Esta proteção acrescenta consultas nos casos de divergência. Uma escrita em lote continua a contabilizar operações por documento.
+
+Na próxima medição distinguir abertura, sessão já carregada, reconexão, alteração de conta e atualização manual. Comparar resultados equivalentes, separando leituras iniciais, atualizações de subscrições, agregações, escritas e custos da política de acesso. Não extrapolar poupança global nem prometer cumprimento de uma quota a partir dos testes atuais.

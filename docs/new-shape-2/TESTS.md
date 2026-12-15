@@ -138,3 +138,14 @@ Cinco jobs aprovados, 82/82 testes Node e build/testes Android. Novo cenário Pl
 - 2026-12-13 — NS-TASK-009: três casos unitários por plataforma para contagem de sessões próprias confirmadas não ausentes, exclusão de futuras/duplicadas/estranhas e sequência semanal. Validação CI e teste funcional do botão Conquistas (abrir, fechar, troca de perfil, dados parciais e carregamento explícito) pendentes. Não são medições faturadas.
 
 - 2026-12-14 — NS-TASK-009: cinco jobs do CI 49110581710 aprovados. Adicionado cenário browser para Conquistas na Agenda, com duas contas PT fictícias e Vista Aluno; verificar oito medalhas, histórico vazio, estado expansível e reinicialização de contexto. Carregamento adicional testado se o botão estiver disponível. Execução pendente no novo SHA; não representa autorização integral nem teste do portal externo ou Android.
+
+## 15 de dezembro de 2026 — NS-TASK-006 e 009
+
+O [registo da intervenção](INTERVENCAO-2026-12-15.md) identifica o SHA de cada execução, os ficheiros e os resultados observados. Os testes locais sem rede passaram em ambiente sem credenciais externas. Os resultados da web, Android e Firebase Emulator estão discriminados por trabalho do CI.
+
+| Área | Evidência | Limite |
+|---|---|---|
+| Abertura das medalhas | Navegador com dois treinadores fictícios e portal externo. Componente Compose na Agenda, fecho, reabertura e mudança de aluno e estúdio. | A instrumentação Compose monta o componente com dados fictícios. Não percorre todo o arranque da aplicação com contas reais. |
+| Cálculo | Os mesmos limiares em React e Compose, incluindo registos alheios, progressão de carga, avaliações e feedback. Casos unitários para faltas, duplicados e sessões futuras. | Posição e legibilidade em todos os formatos de ecrã não verificadas. A contagem depende do histórico carregado. |
+| Contas e acesso | Sessão do aluno, desativação no navegador, revogação individual, expiração e isolamento na política experimental. | Sem serviço de identidade implementado em produção. |
+| Integridade | Alteração concorrente do PIN e divergências da ocupação com SDK Android e web. [Ensaio de restauro](RECUPERACAO-ISOLADA.md) separado. | Faltam operações concorrentes em maior escala, cobertura de falhas de rede e recuperação integral. |

@@ -90,3 +90,10 @@
 - NS-TASK-009: acesso direto a Conquistas na Agenda do aluno Android/web, com medalhas existentes, cálculo local, carregamento complementar explícito e aviso de histórico parcial. Sem alteração de esquema, regras, produção ou tema. CI pendente.
 
 - NS-TASK-009/006: regressão browser do acesso às Conquistas na Agenda em duas sessões fictícias, com histórico vazio, navegação e reset de estado. CI pendente. Nenhuma alteração funcional.
+
+## 15 de dezembro de 2026
+
+- Reforçadas as sessões do estúdio e do aluno na web e no Android. Atualizações concorrentes de PIN e de ocupação têm verificações adicionais.
+- Separados os carregamentos complementares e simplificado o cálculo de progressão das medalhas. Acrescentados testes de abertura, mudança de perfil e limiares das oito medalhas.
+- Corrigida a compilação DEX na navegação Android. Ampliadas as verificações de autorização e recuperação em emuladores descartáveis.
+- [Registo técnico por commit, resultados e limitações](INTERVENCAO-2026-12-15.md). Produção inalterada.

@@ -1,0 +1,53 @@
+# Ensaio de recuperação isolada
+
+**NS-TASK-008 · 15 de dezembro de 2026** — Âmbito exclusivo dos emuladores descartáveis da branch `development/new-shape-2`. Nunca utilizar dados reais, contas externas, credenciais de serviço ou uma exportação de produção neste procedimento.
+
+## Preparação
+
+1. Confirmar a branch, o SHA e o isolamento do ambiente. Verificar os ficheiros `firebase.test.json`, `scripts/firestore-test-target.cjs` e o trabalho `firestore` em `.github/workflows/new-shape-isolated.yml`.
+2. Usar um executor limpo, com as versões do workflow, sem credenciais externas. Reservar exclusivamente para o ensaio as portas locais 8085 para Firestore e 9099 para Auth. Se alguma estiver ocupada por outro serviço, interromper o ensaio nesse executor. Nunca limpar uma instância desconhecida.
+3. Executar os testes de guarda. O único projeto permitido é `demo-new-shape`. É obrigatório confirmar o destino antes de executar qualquer operação de teste.
+4. Usar a etapa `Rehearse synthetic Firestore backup and restore` do workflow. A pasta de trabalho temporária e a remoção no fim estão limitadas ao executor. Não arquivar exportações, ficheiros de identidade, credenciais ou tokens nos resultados do CI.
+
+## Execução automatizada
+
+| Fase | Ação | Critério de passagem |
+|---|---|---|
+| Origem | Iniciar os dois emuladores vazios. Executar `scripts/synthetic-recovery.cjs seed`. | As 27 referências fictícias estão inicialmente livres. As escritas são agrupadas. Todos os valores lidos do servidor e as contagens das coleções de teste coincidem. |
+| Identidade | Executar `scripts/synthetic-auth-recovery.cjs seed` com o caminho temporário definido no workflow. | Conta criada no emulador, autorização individual válida, autorização antiga sem acesso e contador de tentativas preservado. UID e endereço fictício ficam num ficheiro temporário de acesso restrito. |
+| Exportação | Encerrar a primeira instância com exportação conjunta de Auth e Firestore. | Existem metadados de exportação e o ficheiro temporário de identidade. |
+| Destino | Iniciar outra instância descartável com a importação e executar os dois programas em modo `verify`. | Cada valor, tipo, relação e identificador coincide. Esta fase não volta a criar os dados em falta. |
+| Acesso | Autenticar a identidade restaurada, obter o token apenas em memória e testar a política experimental. | UID preservado, palavra-passe e PIN corretos aceites, incorretos recusados. O plano, item, carga, feedback, avaliação e pagamento próprios estão acessíveis. O plano de outro aluno, o mesmo identificador noutro estúdio, a integração administrativa e o acesso com versão expirada são recusados. |
+| Encerramento | Confirmar a conclusão do trabalho e a limpeza da pasta temporária. | Registar só o SHA, ID do CI, contagens previstas, resultado e eventuais limitações. |
+
+### O que é comparado
+
+O conjunto principal contém 27 documentos. Cobre as 21 subcoleções nomeadas nas regras do estúdio de teste, incluindo referências duplicadas entre dois estúdios, uma conta PT fictícia, perfis com e sem PIN e um registo aninhado. Os testes conservam strings de telemóvel com zeros iniciais ou prefixo, tipos numéricos, datas, listas e valores nulos. Não são usados segredos de integração. O inventário inclui apenas os nomes explícitos no formato atual do ficheiro de regras.
+
+Com as dependências de teste e variáveis de isolamento do workflow, `node scripts/synthetic-recovery.cjs inventory` verifica os nomes e a unicidade dos caminhos em memória sem iniciar o Firebase. O ensaio completo de exportação e importação permanece obrigatório.
+
+O segundo programa valida separadamente a conta de teste, duas autorizações do protótipo e um contador. A política experimental é carregada de novo no ensaio. A configuração das regras não é recuperada a partir da cópia.
+
+### Falha ou divergência
+
+- Interromper a validação. Preservar a referência de código e o identificador do trabalho sem copiar valores sensíveis. Não reconstruir o destino em modo `seed` para fazer passar a verificação.
+- Distinguir problemas de instalação, exportação, integridade e permissões. Reproduzir com novos emuladores vazios. Verificar também uma tentativa de acesso recusada.
+- Se a correção exigir recuar código, trabalhar apenas na branch autorizada, verificar o SHA remoto, preparar um commit de correção reversível e voltar a executar a matriz. Nunca reescrever o histórico, restaurar dados reais ou promover uma versão.
+
+## Cobertura a completar antes de uma versão candidata
+
+O inventário seguinte resulta do código e das regras versionadas. Não houve consulta a uma base real. Uma coleção referida no código pode não existir em todos os estúdios.
+
+| Área | Casos ainda por demonstrar além da amostra |
+|---|---|
+| Contas e acessos | Diversos prestadores de identidade, privilégios reais, recuperação de conta sem PIN e reativação autorizada entre dispositivos. |
+| Agenda | Relações entre várias semanas, sessões privadas, faltas, substituições e reconciliação de ocupação sob concorrência. |
+| Treino e avaliações | Planos sem aluno ou agendados, histórico extenso, formatos antigos de avaliações e consistência de todas as relações. |
+| Gestão | Fidelizações sobrepostas, pagamentos parciais, integração externa desativada em segurança e reconciliação de referências externas. |
+| Configuração | Definições por estúdio, índices, versões das regras, recursos externos e ficheiros quando aplicável. Inventariar referências a segredos sem copiar o seu conteúdo. |
+
+Antes de qualquer ação real faltam aprovação expressa, solução de cópia integral com limite de custo comprovado, cifragem, retenção, controlo de acesso, janela consistente de escrita, tolerâncias de perda e recuperação e prova de reversão numa instância independente. O sucesso deste ensaio só atesta o conjunto fictício identificado.
+
+## Resultado de 15 de dezembro
+
+A etapa de recuperação no [CI 49486137568](https://github.com/pafm77/New-Shape-/actions/runs/49486137568), commit `1d3a444a10fc62626f76408e6b946ea67f084936`, terminou com sucesso para a amostra de 27 documentos principais, três documentos de controlo do protótipo e uma conta Auth fictícia. O inventário local confirmou 21 nomes de subcoleções. O resultado não demonstra que o universo de dados reais se limita a estas estruturas.

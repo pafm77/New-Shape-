@@ -26,3 +26,7 @@ Preparado ensaio automatizado no CI: instância Firestore descartável com oito 
 Candidato amplia o ensaio descartável para exportar e importar simultaneamente Auth e Firestore, criar uma conta fictícia de email/senha, confirmar o mesmo UID e autenticação após recuperação e recusar senha incorreta. O UID fictício fica apenas numa pasta temporária eliminada no final. Nenhuma credencial real, token persistido ou acesso a produção. CI pendente. Não representa recuperação de contas reais, provedores Google/telefone, claims, MFA, configuração de segurança ou ligação de todos os registos reais. Gate de publicação e aprovação do backup real mantidos.
 
 - CI 48963420884 e 48963564061: recuperação Auth+Firestore sintética aprovada, oito registos e uma conta com UID e credenciais preservados. Não equivale a backup real. Gates de release inalterados.
+
+## 15 de dezembro de 2026 — publicação bloqueada
+
+Consultar o [ensaio de recuperação](RECUPERACAO-ISOLADA.md) e as [evidências da intervenção](INTERVENCAO-2026-12-15.md). A branch continua configurada para emuladores e o Android mantém desativada a variante de produção. Não promover esta branch diretamente. Faltam a decisão sobre autenticação individual, a cobertura integral de autorização, a validação de compatibilidade e a recuperação completa com custo demonstrado. Qualquer publicação precisa de autorização expressa adicional.

@@ -43,3 +43,9 @@ Consultadas fontes oficiais em 2026-12-12: Cloud Functions requer plano Blaze pa
 ## Política experimental — itens de plano de treino
 
 Ampliado o protótipo de leitura individual aos itens de planos de treino por relação com o documento pai. Quatro novos testes sintéticos: leitura/consulta própria, pequenas listas de IDs, separação, revogação, relações ausentes e negação de escrita. CI pendente. Não alterar regras atuais, esquema ou consultas da app; é necessário validar o limite de consultas dependentes das regras (incluindo os agrupamentos atuais de 30 IDs), custos e compatibilidade antes de qualquer integração. Sem publicação.
+
+## 15 de dezembro de 2026 — proteção da sessão e ensaio de autorização
+
+A seleção do aluno está vinculada à ficha ativa e à versão confirmada do PIN. A autorização efetiva tem de ser aplicada em ambiente de confiança. A política em `security/` permanece exclusiva do ensaio com dados fictícios e não foi instalada num projeto real. A matriz exercita 18 cenários da política experimental e dez da associação, incluindo o envio de feedback para um plano próprio, a expiração de várias sessões e a conservação das revogações no [ensaio de recuperação](RECUPERACAO-ISOLADA.md).
+
+A atribuição de identidade e a autorização integral de todas as operações continuam em aberto. Antes de integrar, resolver a [decisão sobre ativação individual](DECISIONS.md), o tratamento de registos antigos sem PIN, a recuperação e os limites de utilização. A validação de feedback com plano atribuído ainda não cobre todas as variantes de títulos, nomes antigos e registos sem plano. A aplicação atual mantém a compatibilidade existente. Não promover o protótipo diretamente.
