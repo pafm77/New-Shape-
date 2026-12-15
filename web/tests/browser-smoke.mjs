@@ -49,15 +49,19 @@ try {
   }
   assert.ok(ready, 'Local server not ready');
   browser = await chromium.launch({ args: ['--disable-background-networking', '--disable-component-update', '--no-first-run'] });
-  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 900 } });
   const blocked = [];
   const observed = new Set();
-  await context.route('**/*', async route => {
-    const url = new URL(route.request().url());
-    if (!allowed.has(url.origin)) { blocked.push(url.origin); await route.abort(); return; }
-    observed.add(url.origin);
-    await route.continue();
-  });
+  async function desktopContext() {
+    const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 900 } });
+    await context.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (!allowed.has(url.origin)) { blocked.push(url.origin); await route.abort(); return; }
+      observed.add(url.origin);
+      await route.continue();
+    });
+    return context;
+  }
+  const context = await desktopContext();
   const page = await context.newPage();
   await page.goto(origin + '/tests/sdk-smoke.html');
   await page.waitForFunction(() => document.getElementById('result')?.textContent !== 'Pendente', undefined, { timeout: 60000 });
@@ -327,7 +331,9 @@ try {
   stage = 'student cancels the pending booking';
   assert.deepEqual(await weekAction(mobile.tab,'cancel'),{statuses:[],unavailable:false});
   stage = 'separate trainer session for concurrent decisions';
-  const trainer = await context.newPage();
+  // Separate storage, cookies and browser session from both student devices.
+  const trainerContext = await desktopContext();
+  const trainer = await trainerContext.newPage();
   await trainer.goto(origin+'/painel');
   await trainer.getByPlaceholder('pt@newshape.pt').fill(approvedEmail);
   await trainer.getByPlaceholder('Mínimo 6 caracteres').fill(password);
@@ -369,7 +375,17 @@ try {
     const {testNotice} = await import('/tests/portal-probes.mjs');
     return testNotice(args.studio,args.id,args.action);
   },{studio,id,action});
-  const noticeId = await notice(trainer,'create');
+  const created = await notice(trainer,'create');
+  if (!created.id) {
+    const code = ['permission-denied','unauthenticated','unavailable','invalid-argument',
+      'failed-precondition','aborted','internal','identity'].includes(created.error)
+      ? created.error : 'other';
+    stage = 'synthetic notice creation failed - '+code;
+    assert.fail();
+  }
+  const noticeId = created.id;
+  stage = 'trainer confirms active notice on server';
+  assert.equal(await notice(trainer,'active',noticeId),true);
   stage = 'two student devices acknowledge one synthetic notice';
   await Promise.all([notice(page,'mark',noticeId),notice(mobile.tab,'mark',noticeId)]);
   const receipts = await notice(trainer,'read',noticeId);
@@ -378,7 +394,9 @@ try {
   await notice(page,'mark',noticeId);
   assert.deepEqual(await notice(mobile.tab,'read',noticeId),receipts);
   await notice(trainer,'close',noticeId);
-  await trainer.close();
+  stage = 'trainer confirms closed notice on server';
+  assert.equal(await notice(trainer,'active',noticeId),false);
+  await trainerContext.close();
   stage = 'switch student on shared mobile device';
   const currentDevice = tab => tab.evaluate(async ()=>(await import('/src/firebase.ts')).auth.currentUser.uid);
   const oldDevice = await currentDevice(mobile.tab);

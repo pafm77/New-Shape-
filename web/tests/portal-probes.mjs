@@ -62,9 +62,21 @@ export async function testBooking(studio,action) {
 
 export async function testNotice(studio,id,action) {
   const repo = await import('../src/services/firestoreRepository.ts');
-  if (action==='create') return repo.createStudioAnnouncement(studio,{
-    title:'Ensaio',message:'Aviso de teste',durationDays:1
-  });
+  if (action==='create') {
+    if (auth.currentUser?.uid!==studio) return {error:'identity'};
+    try {
+      return {id:await repo.createStudioAnnouncement(studio,{
+        title:'Ensaio',message:'Aviso de teste',durationDays:1
+      })};
+    } catch (error) {
+      return {error:error.code};
+    }
+  }
+  if (action==='active') {
+    const snapshot = await getDocFromServer(doc(db,'users',studio,'studio_announcements',id));
+    if (!snapshot.exists() || snapshot.get('userId')!==studio) throw Error('Notice missing');
+    return snapshot.get('active');
+  }
   const clientId = 'pin-client';
   if (action==='mark') return repo.markAnnouncementRead(studio,{announcementId:id,clientId,clientName:'Teste Local'});
   if (action==='close') return repo.closeStudioAnnouncement(studio,id);
