@@ -302,6 +302,7 @@ export function App() {
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [weeks, setWeeks] = useState<TrainingWeekRecord[]>([]);
   const [sessions, setSessions] = useState<TrainingSessionRecord[]>([]);
+  const [bookingsReady, setBookingsReady] = useState(false);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [weekResponses, setWeekResponses] = useState<WeekResponseRecord[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -356,6 +357,7 @@ export function App() {
   );
   const [lockedByWhatsApp, setLockedByWhatsApp] = useState(false);
   const [undoSnapshot, setUndoSnapshot] = useState<{
+    studioUid: string;
     clientName: string;
     bookings: BookingRecord[];
   } | null>(null);
@@ -648,6 +650,7 @@ export function App() {
     }
 
     let disposed = false;
+    setBookingsReady(false);
     const uid = authUser.uid;
     const current = () => !disposed && auth.currentUser?.uid === uid;
     const scoped = <T,>(setter: (value: T) => void) => (value: T) => {
@@ -673,7 +676,10 @@ export function App() {
         },
         weeks: scoped(setWeeks),
         sessions: scoped(setSessions),
-        bookings: scoped(setBookings),
+        bookings: scoped((list: BookingRecord[]) => {
+          setBookings(list);
+          setBookingsReady(true);
+        }),
         weekResponses: scoped(setWeekResponses),
         fidelizacoes: scoped(setFidelizacoes),
         waitlistEntries: scoped(setWaitlistEntries),
@@ -742,6 +748,8 @@ export function App() {
     loadedBundlesRef.current = empty;
     setLoadedBundles(empty);
     lastBookedSyncSigRef.current = '';
+    setUndoSnapshot(null);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
     setExercises([]);
     setWorkoutPlans([]);
     setWorkoutPlanItems([]);
@@ -895,44 +903,32 @@ export function App() {
     loadSecondaryBundle,
   ]);
 
-  // Self-healing PT bookedCount sync: backfills legacy sessions and heals any drift
+  // Let both listeners settle. Only a discrepancy needs a server check.
   useEffect(() => {
-    if (!studioUid || !isStudioOwner || !isPtApproved || !dataLoaded || isExternalStudentPortal) {
-      return;
+    if (!studioUid || !isStudioOwner || !isPtApproved || !dataLoaded || !bookingsReady ||
+        isExternalStudentPortal || !sessions.length) return;
+    const totals = new Map<string, number>();
+    for (const b of bookings) {
+      if (b.status === 'CONFIRMED') totals.set(b.sessionId, (totals.get(b.sessionId) ?? 0) + 1);
     }
-    if (sessions.length === 0) return;
-
-    const confirmedBySession = new Map<string, number>();
-    bookings.forEach((b) => {
-      if (b.status === 'CONFIRMED') {
-        confirmedBySession.set(b.sessionId, (confirmedBySession.get(b.sessionId) ?? 0) + 1);
-      }
-    });
-
-    const mismatches: Array<{ sessionId: string; bookedCount: number }> = [];
-    sessions.forEach((s) => {
-      const actual = confirmedBySession.get(s.id) ?? 0;
-      if (typeof s.bookedCount !== 'number' || s.bookedCount !== actual) {
-        mismatches.push({ sessionId: s.id, bookedCount: actual });
-      }
-    });
-
-    if (mismatches.length === 0) {
+    const candidates = sessions
+      .filter(s => s.bookedCount !== (totals.get(s.id) ?? 0))
+      .map(s => ({ sessionId: s.id, observed: s.bookedCount, visible: totals.get(s.id) ?? 0 }));
+    if (!candidates.length) {
       lastBookedSyncSigRef.current = '';
       return;
     }
 
-    const sig = mismatches
-      .map((m) => `${m.sessionId}:${m.bookedCount}`)
-      .sort()
-      .join('|');
+    const sig = JSON.stringify([studioUid, candidates]);
     if (sig === lastBookedSyncSigRef.current) return;
-    lastBookedSyncSigRef.current = sig;
-
-    void repo.syncSessionBookedCounts(studioUid, mismatches).catch(() => {
-      lastBookedSyncSigRef.current = '';
-    });
-  }, [studioUid, isStudioOwner, isPtApproved, dataLoaded, isExternalStudentPortal, sessions, bookings]);
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void repo.syncSessionBookedCounts(studioUid, candidates, () => active)
+        .then(() => { if (active) lastBookedSyncSigRef.current = sig; })
+        .catch(() => { if (active) lastBookedSyncSigRef.current = ''; });
+    }, 500);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [studioUid, isStudioOwner, isPtApproved, dataLoaded, bookingsReady, isExternalStudentPortal, sessions, bookings]);
 
   // Automatically initialize the 30-day birth date reminder window once when PT/Admin loads
   useEffect(() => {
@@ -1117,13 +1113,14 @@ export function App() {
     const snapshots = card.items.map((i) => ({ ...i.booking }));
     const sessionsById = new Map(sessions.map((s) => [s.id, s]));
     await repo.confirmClientBookings(studioUid, snapshots, sessionsById);
-    setUndoSnapshot({ clientName: card.client.name, bookings: snapshots });
+    if (auth.currentUser?.uid !== studioUid) return;
+    setUndoSnapshot({ studioUid, clientName: card.client.name, bookings: snapshots });
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
     undoTimerRef.current = window.setTimeout(() => setUndoSnapshot(null), 10000);
   };
 
   const handleUndoConfirmation = async () => {
-    if (!studioUid || !undoSnapshot) return;
+    if (!studioUid || !isPtApproved || auth.currentUser?.uid !== studioUid || undoSnapshot?.studioUid !== studioUid) return;
     const sessionsById = new Map(sessions.map((s) => [s.id, s]));
     await repo.restoreBookings(studioUid, undoSnapshot.bookings, sessionsById);
     setUndoSnapshot(null);
@@ -1773,7 +1770,7 @@ export function App() {
             </div>
           )}
 
-          {undoSnapshot && (
+          {undoSnapshot && undoSnapshot.studioUid === studioUid && (
             <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#22C55E]/50 bg-[#143521] px-4 py-3 text-xs text-[#86EFAC]">
               <span>
                 Confirmado para <strong>{undoSnapshot.clientName}</strong>.

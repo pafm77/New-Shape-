@@ -56,6 +56,31 @@ class SandboxFirebaseInstrumentedTest {
                 val updated = ref.get(Source.SERVER).await()
                 assertEquals(nextHash, updated.getString("loginPinHash"))
                 assertEquals(saved.getString("phone"), updated.getString("phone"))
+
+                val studio = db.collection("users").document(uid)
+                val session = studio.collection("sessions").document("local-session")
+                val common = mapOf(
+                    "userId" to uid, "weekKey" to "2026-W50",
+                    "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()
+                )
+                session.set(common + mapOf(
+                    "dayOfWeek" to 1, "dateLabel" to "Segunda", "timeLabel" to "12:00",
+                    "durationMinutes" to 60, "capacity" to 6, "note" to "",
+                    "startMillis" to System.currentTimeMillis(), "bookedCount" to 2
+                )).await()
+                for (status in listOf("CONFIRMED", "PENDING")) {
+                    studio.collection("bookings").document("local-$status").set(common + mapOf(
+                        "sessionId" to session.id, "clientId" to ref.id,
+                        "status" to status, "requestedAtMillis" to 1L
+                    )).await()
+                }
+                suspend fun checkCount(observed: Int, expected: Long) {
+                    repository.syncSessionBookedCounts(uid, mapOf(session.id to observed)).getOrThrow()
+                    assertEquals(expected, session.get(Source.SERVER).await().getLong("bookedCount") ?: -1L)
+                }
+                checkCount(3, 2L)
+                checkCount(2, 1L)
+                checkCount(1, 1L)
             } finally {
                 auth.signOut()
             }

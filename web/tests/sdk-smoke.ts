@@ -1,7 +1,7 @@
 import { auth, db, firebaseApp } from '../src/firebase';
 import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, getDocFromServer, setDoc, serverTimestamp } from 'firebase/firestore';
-import { updateClientPinHash } from '../src/services/firestoreRepository';
+import { syncSessionBookedCounts, updateClientPinHash } from '../src/services/firestoreRepository';
 import { hashStudentPin, verifyStudentPin } from '../src/services/pinCrypto';
 
 async function main() {
@@ -24,6 +24,24 @@ async function main() {
   if (!staleRejected || current?.loginPinHash !== replacement || current?.phone !== result.data().phone) {
     throw Error('Concurrent PIN change not preserved');
   }
+  const sessionId = 'local-session';
+  const session = doc(db,'users',user.uid,'sessions',sessionId);
+  const timestamps = {createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
+  await setDoc(session, {userId:user.uid,weekKey:'2026-W50',dayOfWeek:1,dateLabel:'Segunda',
+    timeLabel:'12:00',durationMinutes:60,capacity:6,note:'',startMillis:Date.now(),bookedCount:2,...timestamps});
+  for (const status of ['CONFIRMED','PENDING']) {
+    await setDoc(doc(db,'users',user.uid,'bookings','local-'+status), {
+      userId:user.uid,weekKey:'2026-W50',sessionId,clientId:ref.id,status,requestedAtMillis:1,...timestamps,
+    });
+  }
+  async function checkOccupancy(observed: number, active: boolean, expected: number) {
+    await syncSessionBookedCounts(user.uid, [{sessionId,observed}], () => active);
+    if ((await getDocFromServer(session)).get('bookedCount') !== expected) throw Error('Occupancy check failed');
+  }
+  await checkOccupancy(2,false,2);
+  await checkOccupancy(3,true,2);
+  await checkOccupancy(2,true,1);
+  await checkOccupancy(1,true,1);
   await signOut(auth);
   document.getElementById('result')!.textContent = 'PASS';
 }

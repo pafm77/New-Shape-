@@ -251,7 +251,8 @@ class NewShapeViewModel(
     private val paymentsFetched get() = !isSuperAdmin || paymentsGate.hasStartedOrLoaded
     private val assessmentsFetched get() = assessmentsGate.hasStartedOrLoaded
     private val announcementsFetched get() = announcementsGate.hasStartedOrLoaded
-    private var lastSyncedBookedCountSig = ""
+    private var bookedSyncJob: Job? = null
+    private var lastBookedCandidates: Map<String, Pair<Int?, Int>> = emptyMap()
 
     private var undoTimerJob: Job? = null
 
@@ -551,34 +552,27 @@ class NewShapeViewModel(
             }
             emit(StudioStreamState.Error(displayMsg))
         }
-        // PT self-healing sync: keep session.bookedCount aligned with confirmed bookings
+        // A window of bookings can only flag drift. Verify counts on the server.
         .onEach { st ->
-            val data = (st as? StudioStreamState.Ready)?.data ?: return@onEach
-            if (!data.isPtApproved || data.sessions.isEmpty()) return@onEach
-            val confirmedBySession = mutableMapOf<String, Int>()
-            data.bookings.forEach { b ->
-                if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
-                    confirmedBySession[b.sessionId] = (confirmedBySession[b.sessionId] ?: 0) + 1
+            val data = (st as? StudioStreamState.Ready)?.data
+            val candidates = mutableMapOf<String, Pair<Int?, Int>>()
+            if (data != null && data.isPtApproved && data.sessions.isNotEmpty()) {
+                val visible = data.bookings.asSequence()
+                    .filter { it.status == BookingStatus.CONFIRMED.name }
+                    .groupingBy { it.sessionId }.eachCount()
+                for (session in data.sessions) {
+                    val count = visible[session.id] ?: 0
+                    if (session.bookedCount != count) candidates[session.id] = session.bookedCount to count
                 }
             }
-            val updates = linkedMapOf<String, Int>()
-            data.sessions.forEach { s ->
-                val actual = confirmedBySession[s.id] ?: 0
-                if (s.bookedCount == null || s.bookedCount != actual) {
-                    updates[s.id] = actual
-                }
-            }
-            if (updates.isEmpty()) {
-                lastSyncedBookedCountSig = ""
-                return@onEach
-            }
-            val sig = updates.entries.sortedBy { it.key }.joinToString("|") { "${it.key}:${it.value}" }
-            if (sig == lastSyncedBookedCountSig) return@onEach
-            lastSyncedBookedCountSig = sig
-            viewModelScope.launch {
-                repository.syncSessionBookedCounts(updates).onFailure {
-                    if (lastSyncedBookedCountSig == sig) lastSyncedBookedCountSig = ""
-                }
+            if (candidates == lastBookedCandidates) return@onEach
+            bookedSyncJob?.cancel()
+            lastBookedCandidates = candidates
+            if (candidates.isEmpty()) return@onEach
+            bookedSyncJob = viewModelScope.launch {
+                delay(500L)
+                repository.syncSessionBookedCounts(currentUserId, candidates.mapValues { it.value.first })
+                    .onFailure { if (lastBookedCandidates == candidates) lastBookedCandidates = emptyMap() }
             }
         }
         .stateIn(

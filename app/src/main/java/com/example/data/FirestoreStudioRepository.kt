@@ -4,6 +4,7 @@ import com.example.data.model.*
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -12,6 +13,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
@@ -372,26 +374,33 @@ class FirestoreStudioRepository(
                 .limit(200)
         ) { it.sortedByDescending { r -> r.readAtMillis } }
 
-    suspend fun syncSessionBookedCounts(updates: Map<String, Int>): Result<Unit> = try {
-        if (updates.isEmpty()) {
-            Result.success(Unit)
-        } else {
-            val uid = requireUserId()
-            updates.entries.toList().chunked(400).forEach { chunk ->
-                val batch = db.batch()
-                chunk.forEach { (sessionId, count) ->
-                    batch.update(
-                        userDoc(uid).collection("sessions").document(sessionId),
-                        mapOf(
-                            "bookedCount" to count.coerceIn(0, 200),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
+    suspend fun syncSessionBookedCounts(
+        uid: String,
+        candidates: Map<String, Int?>
+    ): Result<Unit> = try {
+        val scope = kotlinx.coroutines.currentCoroutineContext()
+        for ((sessionId, observed) in candidates) {
+            scope.ensureActive()
+            check(requireUserId() == uid)
+            val count = userDoc(uid).collection("bookings")
+                .whereEqualTo("sessionId", sessionId)
+                .whereEqualTo("status", BookingStatus.CONFIRMED.name)
+                .count().get(AggregateSource.SERVER).await().count
+            if (count == observed?.toLong() || count !in 0L..200L) continue
+            val ref = userDoc(uid).collection("sessions").document(sessionId)
+            db.runTransaction { tx ->
+                val current = tx.get(ref)
+                scope.ensureActive()
+                if (current.exists() && requireUserId() == uid &&
+                    current.getLong("bookedCount") == observed?.toLong()) {
+                    tx.update(ref, mapOf(
+                        "bookedCount" to count, "updatedAt" to FieldValue.serverTimestamp()
+                    ))
                 }
-                batch.commit().await()
-            }
-            Result.success(Unit)
+                Unit
+            }.await()
         }
+        Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

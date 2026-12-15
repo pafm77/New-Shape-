@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   increment,
@@ -19,7 +20,7 @@ import {
   Query,
   Unsubscribe,
 } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import { canReplacePin } from './studentSession';
 import {
   AnnouncementReadRecord,
@@ -132,22 +133,26 @@ function notifyBundleDirty(bundle: SecondaryBundleKey): void {
   });
 }
 
+// A window of recent booking requests is not an authoritative attendance count.
+// Confirm only suspected differences against the complete session on the server.
 export async function syncSessionBookedCounts(
   uid: string,
-  updates: Array<{ sessionId: string; bookedCount: number }>
+  updates: Array<{ sessionId: string; observed: number | undefined }>,
+  isCurrent: () => boolean
 ): Promise<void> {
-  if (updates.length === 0) return;
-  for (let i = 0; i < updates.length; i += 400) {
-    const chunk = updates.slice(i, i + 400);
-    const batch = writeBatch(db);
-    chunk.forEach(({ sessionId, bookedCount }) => {
-      const safeCount = Math.max(0, Math.min(200, Math.round(bookedCount)));
-      batch.update(doc(subcol(uid, 'sessions'), sessionId), {
-        bookedCount: safeCount,
-        updatedAt: serverTimestamp(),
-      });
+  const active = () => isCurrent() && auth.currentUser?.uid === uid;
+  for (const {sessionId, observed} of updates) {
+    if (!active()) return;
+    const source = query(subcol(uid, 'bookings'),
+      where('sessionId', '==', sessionId), where('status', '==', 'CONFIRMED'));
+    const count = (await getCountFromServer(source)).data().count;
+    if (count === observed || count > 200 || !active()) continue;
+    const ref = doc(subcol(uid, 'sessions'), sessionId);
+    await runTransaction(db, async tx => {
+      const current = await tx.get(ref);
+      if (!active() || !current.exists() || current.data().bookedCount !== observed) return;
+      tx.update(ref, { bookedCount: count, updatedAt: serverTimestamp() });
     });
-    await batch.commit();
   }
 }
 
