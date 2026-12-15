@@ -40,6 +40,7 @@ import {
   getClientFidelizacaoStatus,
 } from '../data/seedCatalog';
 import { BrandCard, FieldLabel, GoldButton, Input, Modal, SecondaryButton, StatusPill, Textarea } from './UiPrimitives';
+import { achievementLoadProgress } from '../services/achievementLoadProgress';
 import { achievementAttendance } from '../services/achievementAttendance';
 
 // --- Date & Birthday Utilities ---
@@ -706,24 +707,7 @@ export const StudentAchievementsCard: React.FC<{
   const badges = useMemo<StudentBadgeItem[]>(() => {
     const { totalWorkouts, bestStreak } = achievementAttendance(client.id, bookings, sessions, goal, Date.now());
 
-    const clientLogs = workoutLoadLogs.filter((l) => l.clientId === client.id && l.numericKg > 0);
-    const logsByEx = new Map<string, WorkoutLoadLogRecord[]>();
-    clientLogs.forEach((l) => {
-      const k = l.exerciseName.trim().toLowerCase();
-      if (!k) return;
-      const arr = logsByEx.get(k) ?? [];
-      arr.push(l);
-      logsByEx.set(k, arr);
-    });
-    let prProgressionCount = 0;
-    logsByEx.forEach((list) => {
-      const sorted = [...list].sort((a, b) => a.loggedAtMillis - b.loggedAtMillis);
-      if (sorted.length >= 2) {
-        const maxKg = Math.max(...sorted.map((x) => x.numericKg));
-        if (maxKg > sorted[0].numericKg + 0.05) prProgressionCount += 1;
-      }
-    });
-    const loggedExercisesCount = logsByEx.size;
+    const { prProgressionCount, loggedExercisesCount } = achievementLoadProgress(client.id, workoutLoadLogs);
     const prMetric = Math.max(prProgressionCount, loggedExercisesCount >= 3 ? 1 : 0);
     const assessCount = assessments.filter((a) => a.clientId === client.id).length;
     const fbCount = feedbackItems.filter((f) => f.clientId === client.id).length;

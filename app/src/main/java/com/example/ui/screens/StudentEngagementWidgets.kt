@@ -32,6 +32,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.SeedCatalog
 import com.example.data.model.*
 import com.example.ui.achievementAttendance
+import com.example.ui.achievementLoadProgress
 import com.example.ui.components.BrandCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatShortDate
@@ -951,15 +952,7 @@ fun StudentAchievementsCard(
             client.id, bookings, sessions, goal, System.currentTimeMillis()
         )
 
-        val clientLogs = workoutLoadLogs.filter { it.clientId == client.id && it.exerciseName.isNotBlank() && it.numericKg > 0.0 }
-        val prProgressionCount = clientLogs
-            .groupBy { it.exerciseName.trim().lowercase() }
-            .values
-            .count { list ->
-                val sorted = list.sortedBy { it.loggedAtMillis }
-                sorted.size >= 2 && sorted.maxOf { it.numericKg } > sorted.first().numericKg + 0.05
-            }
-        val loggedExercisesCount = clientLogs.map { it.exerciseName.trim().lowercase() }.distinct().size
+        val (prProgressionCount, loggedExercisesCount) = achievementLoadProgress(client.id, workoutLoadLogs)
         val prMetric = maxOf(prProgressionCount, if (loggedExercisesCount >= 3) 1 else 0)
         val assessCount = assessments.count { it.clientId == client.id }
         val fbCount = feedbackItems.count { it.clientId == client.id }
