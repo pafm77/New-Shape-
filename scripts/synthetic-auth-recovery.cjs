@@ -40,15 +40,20 @@ async function checkStudentAccess(uid, token) {
     await env.withSecurityRulesDisabled(async context => {
       const db = context.firestore();
       if (mode === 'seed') {
+        await db.doc(root + 'student_access/old-device').set({clientId, active:true, accessVersion:0});
         assert.equal(await establishStudentBinding(db, {studioId, clientId, memberUid:uid}, '0123', () => 1000), true);
       }
       const read = async path => (await db.doc(root + path).get({source:'server'})).data();
-      assert.deepEqual(await read('student_access/' + uid), {clientId, active:true});
+      assert.deepEqual(await read('student_access/' + uid), {clientId, active:true, accessVersion:1});
+      assert.deepEqual(await read('student_access/old-device'), {clientId, active:true, accessVersion:0});
       assert.deepEqual(await read('student_attempts/' + clientId), {startMs:1000, count:1});
       const client = await read('clients/' + clientId);
       assert.equal(await verifyCompatiblePin('0123', client.loginPinHash), true);
       assert.equal(await verifyCompatiblePin('9876', client.loginPinHash), false);
     });
+    const stale = env.authenticatedContext('old-device').firestore();
+    await assert.rejects(stale.doc(root + 'workout_plans/synthetic-plan').get({source:'server'}),
+      error => error.code === 'permission-denied');
     const base = 'http://' + host + ':' + port + '/v1/projects/' + projectId +
       '/databases/(default)/documents/' + root;
     for (const [path, status] of [

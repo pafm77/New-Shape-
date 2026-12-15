@@ -14,7 +14,7 @@ require('firebase/compat/firestore');
 const root = 'users/synthetic-backup-pt/';
 const hash = 'pbkdf2_sha256$50000$00112233445566778899aabbccddeeff$b6465f75bbdaf958c4d968e628f782c17d2dca877fefe3004c40b67aeb0e4fb3';
 const fixtures = [
-  ['clients/synthetic-a', { name: 'Aluno Fictício A', phone: '000000001', loginPinHash: hash, active: true, birthDate: '', notes: '' }],
+  ['clients/synthetic-a', { name: 'Aluno Fictício A', phone: '000000001', loginPinHash: hash, active: true, accessVersion: 1, birthDate: '', notes: '' }],
   ['clients/synthetic-b', { name: 'Aluno Fictício B', phone: '+000000002', loginPinHash: '', active: false, birthDate: '2000-01-01', notes: '' }],
   ['workout_plans/synthetic-plan', { clientId: 'synthetic-a', title: 'Plano fictício', createdAtMillis: 1000 }],
   ['workout_plans/synthetic-other-plan', { clientId: 'synthetic-b', title: 'Plano fictício B', createdAtMillis: 1001 }],

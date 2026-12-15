@@ -6,12 +6,19 @@ service cloud.firestore {
     function grantPath(studio) {
       return /databases/$(database)/documents/users/$(studio)/student_access/$(request.auth.uid);
     }
+    function currentBinding(grant, profile) {
+      let required = profile.get('accessVersion', 0);
+      let issued = grant.get('accessVersion', 0);
+      return grant.active == true && profile.active == true &&
+        required is int && required >= 0 && required <= 2147483647 &&
+        issued is int && issued == required;
+    }
     function student(studio, client) {
       return signedIn() && client is string && client.matches('^[a-zA-Z0-9_-]{1,128}$') &&
         exists(grantPath(studio)) &&
-        get(grantPath(studio)).data.active == true &&
         get(grantPath(studio)).data.clientId == client &&
-        get(/databases/$(database)/documents/users/$(studio)/clients/$(client)).data.active == true;
+        currentBinding(get(grantPath(studio)).data,
+          get(/databases/$(database)/documents/users/$(studio)/clients/$(client)).data);
     }
     function planPath(studio, plan) {
       return /databases/$(database)/documents/users/$(studio)/workout_plans/$(plan);
