@@ -51,7 +51,7 @@ async function revokeStudentBinding(db, identity) {
   });
 }
 
-async function establishStudentBinding(db, identity, pin, trustedNow = Date.now) {
+async function establishStudentBinding(db, identity, pin, trustedNow = Date.now, expected = null) {
   if (!validIdentity(identity)) return false;
   const { studioId, clientId, memberUid } = identity;
   if (!await reserveStoredAttempt(db, studioId, clientId, trustedNow)) return false;
@@ -60,6 +60,7 @@ async function establishStudentBinding(db, identity, pin, trustedNow = Date.now)
   const candidate = await clientRef.get();
   const client = candidate.data();
   if (!candidate.exists || client.active !== true || versionOf(client) === null ||
+      (expected && (expected.phone !== client.phone || expected.version !== versionOf(client))) ||
       !await verifyCompatiblePin(pin, client.loginPinHash)) return false;
   return db.runTransaction(async tx => {
     const current = await tx.get(clientRef);
@@ -67,7 +68,7 @@ async function establishStudentBinding(db, identity, pin, trustedNow = Date.now)
     const data = current.data();
     if (!current.exists || data.active !== true || data.loginPinHash !== client.loginPinHash) return false;
     const version = versionOf(data);
-    if (version === null || version !== versionOf(client)) return false;
+    if (version === null || version !== versionOf(client) || data.phone !== client.phone) return false;
     // Never reassign or reactivate a previously revoked binding through login.
     if (grant.exists) {
       const previous = grant.data();

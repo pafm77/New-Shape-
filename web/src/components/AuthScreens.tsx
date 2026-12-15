@@ -12,6 +12,7 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
+import type { PortalAccess, PortalChallenge } from '../services/portalAccess';
 import { ClientRecord } from '../types/studio';
 import {
   formatRgpdConsentStamp,
@@ -277,12 +278,14 @@ export const AuthRoleScreen: React.FC<{
   onEnterPt: () => void;
   onEnterStudent: (clientId: string, verifiedPinHash?: string) => void;
   onSetStudentPin: (clientId: string, loginPinHash: string) => Promise<void>;
-  onLookupStudentByPhone?: (cleanPhone: string) => Promise<ClientRecord | null>;
+  portalAccess?: PortalAccess;
+  onProfileVerified?: (id: string) => Promise<ClientRecord>;
   onRegisterNewStudent: (
     fullName: string,
     cleanPhone: string,
     rgpdConsentNote: string,
-    loginPinHash?: string
+    loginPinHash?: string,
+    ticket?: string
   ) => Promise<void>;
 }> = ({
   clients,
@@ -295,7 +298,8 @@ export const AuthRoleScreen: React.FC<{
   onEnterPt,
   onEnterStudent,
   onSetStudentPin,
-  onLookupStudentByPhone,
+  portalAccess,
+  onProfileVerified,
   onRegisterNewStudent,
 }) => {
   const [roleTab, setRoleTab] = useState<'PT' | 'STUDENT'>(
@@ -308,7 +312,10 @@ export const AuthRoleScreen: React.FC<{
   const [pendingClientId, setPendingClientId] = useState<string | null>(
     initialPendingPinClientId
   );
-  const [lookedUpClient, setLookedUpClient] = useState<ClientRecord | null>(null);
+  const [challenge, setChallenge] = useState<PortalChallenge | null>(null);
+  const [registration, setRegistration] = useState<{phone:string; ticket:string} | null>(null);
+  const [registrationDraft, setRegistrationDraft] = useState<{name:string; phone:string; notes:string; hash?:string} | null>(null);
+  const codeStep = challenge?.mode === 'code';
   const [phone, setPhone] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -323,6 +330,19 @@ export const AuthRoleScreen: React.FC<{
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    if (initialPendingPinClientId && portalAccess) {
+      let current = true;
+      setSubmitting(true);
+      portalAccess.hint(initialPendingPinClientId).then(result => {
+        if (!current) return;
+        if (result.mode === 'pin') {
+          setChallenge(result);
+          setStudentStep('verify_pin');
+        } else setStudentStep('phone');
+      }).catch(() => { if (current) setStudentStep('phone'); })
+        .finally(() => { if (current) setSubmitting(false); });
+      return () => { current = false; };
+    }
     if (initialPendingPinClientId) {
       setRoleTab('STUDENT');
       setIsRegisterMode(false);
@@ -332,7 +352,7 @@ export const AuthRoleScreen: React.FC<{
       setError(null);
       setInfo(null);
     }
-  }, [initialPendingPinClientId]);
+  }, [initialPendingPinClientId, portalAccess]);
 
   useEffect(() => {
     if (lockoutUntilMs <= Date.now()) return;
@@ -347,10 +367,7 @@ export const AuthRoleScreen: React.FC<{
   }, [lockoutUntilMs]);
 
   const lockoutRemainingSec = Math.max(0, Math.ceil((lockoutUntilMs - nowMs) / 1000));
-  const selectedClient = pendingClientId
-    ? clients.find((c) => c.id === pendingClientId) ||
-      (lookedUpClient?.id === pendingClientId ? lookedUpClient : null)
-    : null;
+  const selectedClient = pendingClientId ? clients.find(c => c.id === pendingClientId) : null;
   const pendingClient = selectedClient?.active ? selectedClient : null;
   const pendingFirstName = pendingClient
     ? pendingClient.name.trim().split(/\s+/)[0] || pendingClient.name
@@ -359,7 +376,9 @@ export const AuthRoleScreen: React.FC<{
   const resetToPhoneStep = () => {
     setStudentStep('phone');
     setPendingClientId(null);
-    setLookedUpClient(null);
+    setChallenge(null);
+    setRegistration(null);
+    setRegistrationDraft(null);
     setPinInput('');
     setPinConfirmInput('');
     setFailedAttempts(0);
@@ -368,17 +387,14 @@ export const AuthRoleScreen: React.FC<{
     setInfo(null);
   };
 
-  const resolveClientByPhone = async (clean: string): Promise<ClientRecord | null> => {
-    const localMatch = clients.find((c) => c.phone === clean);
-    if (localMatch) return localMatch;
-    if (onLookupStudentByPhone) {
-      const remoteMatch = await onLookupStudentByPhone(clean);
-      if (remoteMatch) {
-        setLookedUpClient(remoteMatch);
-        return remoteMatch;
-      }
-    }
-    return null;
+  const beginPortalAccess = async (clean: string) => {
+    if (!portalAccess) return;
+    const next = await portalAccess.begin(clean);
+    setChallenge(next);
+    setIsRegisterMode(false);
+    setPinInput('');
+    setPinConfirmInput('');
+    setStudentStep('verify_pin');
   };
 
   const handleStudentLogin = async (e: React.FormEvent) => {
@@ -392,7 +408,11 @@ export const AuthRoleScreen: React.FC<{
     }
     setSubmitting(true);
     try {
-      const existing = await resolveClientByPhone(clean);
+      if (portalAccess) {
+        await beginPortalAccess(clean);
+        return;
+      }
+      const existing = clients.find(c => c.phone === clean);
       if (existing && !existing.active) {
         setError('Não foi possível iniciar sessão. Contacta o teu treinador.');
         setSubmitting(false);
@@ -423,6 +443,40 @@ export const AuthRoleScreen: React.FC<{
   const handleVerifyPinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (portalAccess) {
+      if (!challenge || !onProfileVerified || submitting) return;
+      setSubmitting(true);
+      setPinInput('');
+      try {
+        const result = await portalAccess.verify(challenge.ticket, pinInput);
+        if ('mode' in result) {
+          if (result.mode === 'invalid') {
+            setError(codeStep ? 'Código incorreto. Tenta novamente.' : 'PIN incorreto. Tenta novamente.');
+            return;
+          }
+          setChallenge(null);
+          if (registrationDraft) {
+            const {name,phone,notes,hash} = registrationDraft;
+            await onRegisterNewStudent(name,phone,notes,hash,result.ticket);
+          } else {
+            setRegistration({phone:normalizePortuguesePhone(phone),ticket:result.ticket});
+            setIsRegisterMode(true);
+            setStudentStep('phone');
+          }
+          return;
+        }
+        const profile = await onProfileVerified(result.clientId);
+        setChallenge(null);
+        if (result.setup) {
+          setPendingClientId(profile.id);
+          setStudentStep('setup_pin');
+        } else onEnterStudent(profile.id,profile.loginPinHash);
+      } catch {
+        resetToPhoneStep();
+        setError('Não foi possível confirmar o acesso. Volta a introduzir o telemóvel.');
+      } finally { setSubmitting(false); }
+      return;
+    }
     if (!pendingClient) {
       resetToPhoneStep();
       return;
@@ -514,7 +568,7 @@ export const AuthRoleScreen: React.FC<{
     }
     setSubmitting(true);
     try {
-      const existing = await resolveClientByPhone(clean);
+      const existing = portalAccess ? null : clients.find(c => c.phone === clean);
       if (existing && !existing.active) {
         setError('Não foi possível iniciar sessão. Contacta o teu treinador.');
         setSubmitting(false);
@@ -552,7 +606,14 @@ export const AuthRoleScreen: React.FC<{
     setSubmitting(true);
     try {
       const pinHash = pinInput.length === 4 ? await hashStudentPin(pinInput) : undefined;
-      await onRegisterNewStudent(`${f} ${l}`, clean, formatRgpdConsentStamp(), pinHash);
+      const name = `${f} ${l}`;
+      const notes = formatRgpdConsentStamp();
+      if (portalAccess && registration?.phone !== clean) {
+        setRegistrationDraft({name,phone:clean,notes,hash:pinHash});
+        await beginPortalAccess(clean);
+        return;
+      }
+      await onRegisterNewStudent(name, clean, notes, pinHash, registration?.ticket);
     } catch (err) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err
@@ -651,35 +712,35 @@ export const AuthRoleScreen: React.FC<{
               </GoldButton>
             </div>
           </BrandCard>
-        ) : !isRegisterMode && studentStep === 'verify_pin' && pendingClient ? (
+        ) : !isRegisterMode && studentStep === 'verify_pin' && (portalAccess ? challenge : pendingClient) ? (
           <BrandCard highlight>
             <div className="flex items-center gap-2.5">
               <div className="rounded-xl bg-[#3D3314] p-2.5 text-[#FACC15]">
                 <Lock className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-[#F4F4F5]">Olá, {pendingFirstName}!</h2>
+                <h2 className="text-xl font-bold text-[#F4F4F5]">{portalAccess ? 'Olá!' : `Olá, ${pendingFirstName}!`}</h2>
                 <p className="text-xs text-[#A1A1AA]">
-                  Introduz o teu PIN de 4 dígitos para entrar na tua conta.
+                  {codeStep ? 'Introduz o código de 6 dígitos do emulador. Não foi enviado um SMS real.' : 'Introduz o teu PIN de 4 dígitos para entrar na tua conta.'}
                 </p>
               </div>
             </div>
 
             <form onSubmit={handleVerifyPinSubmit} className="mt-4 space-y-3">
               <div>
-                <FieldLabel>PIN de 4 dígitos</FieldLabel>
+                <FieldLabel>{codeStep ? 'Código de confirmação' : 'PIN de 4 dígitos'}</FieldLabel>
                 <Input
                   type="password"
                   inputMode="numeric"
                   pattern="[0-9]*"
                   autoComplete="one-time-code"
-                  maxLength={4}
+                  maxLength={codeStep ? 6 : 4}
                   value={pinInput}
                   onChange={(e) => {
-                    setPinInput(normalizePinInput(e.target.value));
+                    setPinInput(codeStep ? e.target.value.replace(/\D/g, '').slice(0,6) : normalizePinInput(e.target.value));
                     setError(null);
                   }}
-                  placeholder="••••"
+                  placeholder={codeStep ? '••••••' : '••••'}
                   className="text-center text-2xl tracking-[0.6em] font-bold"
                   autoFocus
                 />
@@ -690,22 +751,23 @@ export const AuthRoleScreen: React.FC<{
               <GoldButton
                 fullWidth
                 type="submit"
-                disabled={submitting || lockoutRemainingSec > 0 || pinInput.length < 4}
+                disabled={submitting || lockoutRemainingSec > 0 || pinInput.length < (codeStep ? 6 : 4)}
               >
                 <KeyRound className="h-4 w-4" />
                 {lockoutRemainingSec > 0
                   ? `Aguarda ${lockoutRemainingSec}s...`
                   : submitting
                   ? 'A verificar...'
-                  : 'Entrar com PIN'}
+                  : codeStep ? 'Confirmar código' : 'Entrar com PIN'}
               </GoldButton>
 
               <p className="rounded-xl border border-[#323238] bg-[#18181B] px-3 py-2 text-[11px] text-[#A1A1AA]">
-                Esqueceste-te do PIN? Pede ao teu Personal Trainer para repor o PIN na tua ficha.
+                {codeStep ? 'O código é temporário e só funciona neste dispositivo.' : 'Esqueceste-te do PIN? Pede ao teu Personal Trainer para repor o PIN na tua ficha.'}
               </p>
 
               <button
                 type="button"
+                disabled={submitting}
                 onClick={resetToPhoneStep}
                 className="flex w-full items-center justify-center gap-1.5 py-2 text-xs font-medium text-[#A1A1AA] hover:text-white"
               >

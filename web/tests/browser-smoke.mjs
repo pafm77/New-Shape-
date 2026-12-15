@@ -11,6 +11,35 @@ const origin = 'http://127.0.0.1:5173';
 const allowed = new Set([origin, 'http://127.0.0.1:9099', 'http://127.0.0.1:8085']);
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5173', '--strictPort'], { cwd: 'web', stdio: 'inherit' });
 let browser;
+let stage = 'initial checks';
+async function openDevice(browser, studio) {
+  const device = await browser.newContext({serviceWorkers:'block', viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await device.route('**/*', route => allowed.has(new URL(route.request().url()).origin)
+    ? route.continue() : route.abort());
+  const tab = await device.newPage();
+  await tab.goto(origin + '/aluno?pt=' + encodeURIComponent(studio) + '&code=synthetic-local-only');
+  return {device,tab};
+}
+async function enterPhone(tab,phone) {
+  await tab.getByPlaceholder('912 345 678').fill(phone);
+  await tab.getByRole('button',{name:'Continuar',exact:true}).click();
+}
+async function deniedProfile(tab, studio, clientId) {
+  const code = await tab.evaluate(async ({studio,clientId}) => {
+    const {tryReadProfile} = await import('/tests/portal-probes.mjs');
+    return tryReadProfile(studio,clientId);
+  },{studio,clientId});
+  assert.equal(code,'permission-denied');
+}
+async function verificationCode(phone) {
+  const response = await fetch('http://127.0.0.1:9099/emulator/v1/projects/demo-new-shape/verificationCodes',
+    {redirect:'error',signal:AbortSignal.timeout(8000)});
+  assert.equal(response.status,200);
+  const codes = (await response.json()).verificationCodes;
+  const entry = codes.findLast(item => item.phoneNumber === '+351'+phone);
+  if (!entry || !/^\d{6}$/.test(entry.code)) throw Error('Missing local verification');
+  return entry.code;
+}
 try {
   let ready = false;
   for (let i = 0; i < 80; i++) {
@@ -159,18 +188,27 @@ try {
   await checkAchievements(approvedEmail,clientName,clientPhone);
   await checkAchievements(otherApprovedEmail,otherClientName,otherClientPhone);
   console.log('PASS: student home achievements open/close/reopen, eight medals, empty history, optional data load, reset after account switch');
+  stage = 'fresh student device';
   // External student path, separate from the trainer's student preview.
   await page.goto(origin + '/aluno?pt=' + encodeURIComponent(studio) + '&code=synthetic-local-only&cid=pin-client');
   const pin = page.getByPlaceholder('••••', {exact:true});
   const submitPin = page.getByRole('button',{name:'Entrar com PIN',exact:true});
   const home = page.getByTestId('student_home_achievements');
+  await enterPhone(page,'900000003');
+  stage = 'initial challenge';
+  await pin.waitFor();
+  stage = 'pre-confirmation isolation';
+  await deniedProfile(page,studio,'pin-client');
+  stage = 'incorrect PIN';
   await pin.fill('1234');
   await submitPin.click();
   await page.getByText(/PIN incorreto/).waitFor();
   assert.equal(await home.count(),0);
+  stage = 'correct PIN';
   await pin.fill('0123');
   await submitPin.click();
   await home.click();
+  stage = 'medal request';
   await page.locator('#student-home-achievements').getByText('1/8',{exact:true}).waitFor();
   const medals = page.locator('#student-home-achievements');
   const more = medals.getByRole('button',{name:'Carregar dados de treino e avaliação',exact:true});
@@ -212,6 +250,7 @@ try {
   assert.deepEqual(comparison,{before:30,after:9,equal:true});
   console.log('PASS: synthetic medal inputs identical, 30 vs 9 documents returned');
   assert.equal(await page.evaluate(() => localStorage.getItem('newshape_pin_ok_pin-client')),null);
+  stage = 'returning device';
   await page.reload();
   await submitPin.waitFor();
   assert.equal(await home.count(),0);
@@ -219,14 +258,42 @@ try {
   await pin.fill('0123');
   await submitPin.click();
   await home.waitFor();
+  stage = 'profile deactivation';
   await setFixtureStudentActive(tools, studio, false);
   await home.waitFor({state:'detached'});
   await setFixtureStudentActive(tools, studio, true);
   await submitPin.waitFor();
   assert.equal(await home.count(),0);
   console.log('PASS: deactivation closes the portal and reactivation needs a fresh PIN');
+  stage = 'new mobile device';
+  const mobile = await openDevice(browser,studio);
+  await enterPhone(mobile.tab,'+351 900 000 003');
+  await mobile.tab.getByPlaceholder('••••',{exact:true}).fill('0123');
+  await mobile.tab.getByRole('button',{name:'Entrar com PIN',exact:true}).click();
+  await mobile.tab.getByTestId('student_home_achievements').waitFor();
+  await deniedProfile(mobile.tab,studio,'ui-client');
+  await mobile.device.close();
+  stage = 'legacy phone ownership';
+  const legacy = await openDevice(browser,studio);
+  await enterPhone(legacy.tab,clientPhone);
+  const otp = legacy.tab.getByPlaceholder('••••••',{exact:true});
+  await otp.waitFor();
+  stage = 'verification code';
+  const code = await verificationCode(clientPhone);
+  await otp.fill(code);
+  await legacy.tab.getByRole('button',{name:'Confirmar código',exact:true}).click();
+  stage = 'optional PIN after verified phone';
+  await legacy.tab.getByRole('button',{name:'Agora não · Entrar sem PIN',exact:true}).click();
+  await legacy.tab.getByTestId('student_home_achievements').waitFor();
+  await deniedProfile(legacy.tab,studio,'pin-client');
+  await legacy.device.close();
+  console.log('PASS: new device and verified legacy phone access without trainer action');
   assert.deepEqual(blocked, [], 'External HTTP requests blocked');
   console.log('PASS: local Auth, Firestore, synthetic student/PIN, login screen; no nonlocal routed HTTP requests');
+} catch {
+  // Report only a fixed test stage. Never log inputs, credentials, DOM or tokens.
+  console.error('::error::Synthetic browser test failed at ' + stage);
+  process.exitCode = 1;
 } finally {
   if (browser) await browser.close();
   server.kill();

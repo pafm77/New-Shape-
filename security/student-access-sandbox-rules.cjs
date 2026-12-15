@@ -1,0 +1,69 @@
+'use strict';
+// Compose the web emulator policy in memory. Keep the existing field and
+// operation validations, adding per-student checks. Nothing is written to disk.
+function sandboxRules(source) {
+  const marker = '    function isStudioMember(userId) {';
+  if (source.split(marker).length !== 2) throw Error('Review studio policy');
+  const end = source.indexOf('    function canAccessStudio(userId)', source.indexOf(marker));
+  if (end < 0) throw Error('Review access policy');
+  let result = source.slice(0,source.indexOf(marker)) + `
+    function studentGrant(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)/student_access/$(request.auth.uid)).data;
+    }
+    function validStudentGrant(userId) {
+      let grant = studentGrant(userId);
+      let profile = get(/databases/$(database)/documents/users/$(userId)/clients/$(grant.clientId)).data;
+      let version = profile.get('accessVersion', 0);
+      return grant.active == true && grant.get('locked', false) == false && profile.active == true &&
+             version is int && version >= 0 && grant.get('accessVersion', 0) == version &&
+             get(/databases/$(database)/documents/pt_accounts/$(userId)).data.status == 'APPROVED' &&
+             get(/databases/$(database)/documents/users/$(userId)/portal_members/$(request.auth.uid)).data.inviteCode ==
+             get(/databases/$(database)/documents/users/$(userId)/settings/studio).data.studentPortalCode;
+    }
+    function isStudentRecord(userId, clientId) {
+      return isStudioMember(userId) && studentGrant(userId).clientId == clientId;
+    }
+    function isStudentPlan(userId, planId) {
+      return isStudentRecord(userId, get(/databases/$(database)/documents/users/$(userId)/workout_plans/$(planId)).data.clientId);
+    }
+    function isStudioMember(userId) {
+      return isSignedIn() && validStudentGrant(userId);
+    }
+    ` + source.slice(end);
+  const privateKinds = new Set(['clients','bookings','week_responses','payments','fidelizacoes',
+    'workout_plans','workout_plan_items','physical_assessments','workout_load_logs',
+    'waitlist_entries','announcement_reads','workout_feedback']);
+  let kind;
+  let wrapping = false;
+  const seen = new Set();
+  result = result.split('\n').map(line => {
+    const header = /^      match \/([a-z_]+)\//.exec(line);
+    if (header) kind = header[1];
+    if (!privateKinds.has(kind)) return line;
+    const match = /^(        allow (get|list|create|update|delete): if )(.+)$/.exec(line);
+    if (!match) {
+      if (!wrapping || !line.includes(';')) return line;
+      wrapping = false;
+      return line.replace(';', ');');
+    }
+    if (wrapping) throw Error('Review multiline access condition');
+    const [,prefix,op,rest] = match;
+    if (op === 'get' || op === 'list') seen.add(kind + ':' + op);
+    let restriction;
+    if (kind === 'clients') {
+      restriction = op === 'create' || op === 'list' ? 'false' : 'isStudentRecord(userId,clientId)';
+    } else {
+      const field = kind === 'workout_plan_items' ? 'planId' : 'clientId';
+      const check = kind === 'workout_plan_items' ? 'isStudentPlan' : 'isStudentRecord';
+      const own = data => check + '(userId,' + data + '.' + field + ')';
+      restriction = op === 'create' ? own('request.resource.data') : own('resource.data');
+      if (op === 'update') restriction += ' && ' + own('request.resource.data');
+    }
+    wrapping = !rest.includes(';');
+    return prefix + '(isOwner(userId) || (' + restriction + ')) && (' + rest.replace(';', ');');
+  }).join('\n');
+  if (seen.size !== privateKinds.size * 2) throw Error('Review student collection coverage');
+  if (wrapping) throw Error('Incomplete rule');
+  return result;
+}
+module.exports = {sandboxRules};

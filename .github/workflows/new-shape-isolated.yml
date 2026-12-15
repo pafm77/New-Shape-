@@ -11,6 +11,7 @@ on:
       - 'settings.gradle.kts'
       - 'firestore.test.js'
       - 'security/student-read-policy*'
+      - 'security/student-access-*'
       - 'security/pin-verification-prototype*'
       - 'security/pin-attempt-store-prototype*'
       - 'security/student-binding-prototype*'

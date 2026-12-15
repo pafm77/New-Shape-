@@ -62,6 +62,7 @@ import {
   pickDefaultWeekForDate,
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
+import { createPortalAccess } from './services/portalAccess';
 import { matchesStudentSession, validStudentId, type StudentSession } from './services/studentSession';
 import { createRequestGate } from './services/requestGate';
 import { trainingAndAssessmentDemand, trainingReads, withBundleReadiness } from './services/secondaryBundleDemand';
@@ -602,6 +603,8 @@ export function App() {
   const confirmedClientId = role === 'STUDENT' && activeStudent && isConfirmed(activeStudent)
     ? activeStudent.id : null;
   const portalLocked = isExternalStudentPortal && !confirmedClientId;
+  const portalAccess = useMemo(() => createPortalAccess(studioUid, authUser?.uid ?? ''),
+    [studioUid, authUser?.uid]);
 
   // A URL or a remembered client ID is only a hint for the login screen.
   // Synchronize once per confirmed selection, never on a profile refresh.
@@ -644,6 +647,11 @@ export function App() {
   // Bind primary subscriptions to the active identity and dispose before paint.
   useLayoutEffect(() => {
     if (!studioUid || !authUser) return;
+    if (portalLocked) {
+      // No profile, settings or private streams before a trusted confirmation.
+      setDataLoaded(true);
+      return;
+    }
     if (isStudioOwner && !isPtApproved) {
       setDataLoaded(false);
       return;
@@ -726,7 +734,6 @@ export function App() {
         includePtNotifications: isStudioOwner,
         scopedClientId: externalScopedClientId,
         minimalAuthOnly: isExternalStudentPortal && !externalScopedClientId,
-        profileOnly: portalLocked,
         includeFullHistory,
       }
     );
@@ -1363,65 +1370,26 @@ export function App() {
         initialRoleTab="STUDENT"
         lockedStudentOnly
         weekSlugLabel={pathInfo.weekSlug}
-        initialPendingPinClientId={pendingPinId}
+        initialPendingPinClientId={studentId}
         onSignOut={handleSignOut}
         onEnterPt={() => setRole('PT')}
         onEnterStudent={handleEnterStudent}
         onSetStudentPin={handleSetStudentPin}
-        onLookupStudentByPhone={async (cleanPhone) => {
-          const found = await repo.findClientByPhone(studioUid, cleanPhone);
-          if (!authUser || auth.currentUser?.uid !== authUser.uid) return null;
-          if (found) setClients([found]);
-          return found;
+        portalAccess={portalAccess}
+        onProfileVerified={async (cid) => {
+          const profile = await repo.getAuthorizedStudent(studioUid, cid);
+          if (!authUser || auth.currentUser?.uid !== authUser.uid) throw Error('Sessão inválida.');
+          setClients([profile]);
+          return profile;
         }}
-        onRegisterNewStudent={async (fullName, cleanPhone, rgpdConsentNote, loginPinHash) => {
-          let newId: string;
-          try {
-            newId = await repo.addClient(studioUid, {
-              name: fullName,
-              phone: cleanPhone,
-              notes: rgpdConsentNote,
-              newClient: true,
-              loginPinHash,
-            });
-          } catch (err) {
-            const errCode =
-              typeof err === 'object' && err !== null && 'code' in err
-                ? String((err as { code?: unknown }).code)
-                : '';
-            const isPermErr =
-              errCode === 'permission-denied' ||
-              (err instanceof Error && /permission/i.test(err.message));
-            const currentUser = auth.currentUser;
-            if (
-              isPermErr &&
-              currentUser &&
-              pathInfo.portalPtUid &&
-              pathInfo.portalCode &&
-              currentUser.uid !== pathInfo.portalPtUid
-            ) {
-              await repo.joinStudioPortal(
-                pathInfo.portalPtUid,
-                pathInfo.portalCode,
-                currentUser.uid
-              );
-              newId = await repo.addClient(studioUid, {
-                name: fullName,
-                phone: cleanPhone,
-                notes: rgpdConsentNote,
-                newClient: true,
-                loginPinHash,
-              });
-            } else {
-              throw err;
-            }
-          }
-          handleEnterStudent(newId, loginPinHash);
-          showBanner(
-            loginPinHash
-              ? 'Conta criada com PIN e consentimento RGPD! Bem-vindo ao New Shape.'
-              : 'Conta criada com consentimento RGPD! Bem-vindo ao New Shape.'
-          );
+        onRegisterNewStudent={async (name, phone, notes, hash, ticket) => {
+          if (!ticket) throw Error('Confirma primeiro o teu telemóvel.');
+          const { clientId } = await portalAccess.register(ticket, name, phone, notes, hash);
+          const profile = await repo.getAuthorizedStudent(studioUid,clientId);
+          if (!authUser || auth.currentUser?.uid !== authUser.uid) return;
+          setClients([profile]);
+          handleEnterStudent(clientId, profile.loginPinHash);
+          showBanner('Conta criada com consentimento RGPD! Bem-vindo à New Shape.');
         }}
       />
     );

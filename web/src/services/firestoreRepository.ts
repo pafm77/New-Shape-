@@ -4,6 +4,7 @@ import {
   doc,
   getCountFromServer,
   getDoc,
+  getDocFromServer,
   getDocs,
   increment,
   limit,
@@ -183,17 +184,11 @@ function mapClientRecord(uid: string, id: string, d: Record<string, unknown>): C
   };
 }
 
-/** Targeted 1-read phone lookup for Student Portal login (avoids reading the full clients collection). */
-export async function findClientByPhone(
-  uid: string,
-  cleanPhone: string
-): Promise<ClientRecord | null> {
-  const snap = await getDocs(
-    query(subcol(uid, 'clients'), where('phone', '==', cleanPhone), limit(1))
-  );
-  if (snap.empty) return null;
-  const first = snap.docs[0];
-  return mapClientRecord(uid, first.id, first.data() as Record<string, unknown>);
+/** Called only after the emulator confirmed the PIN or phone proof. */
+export async function getAuthorizedStudent(uid: string, clientId: string): Promise<ClientRecord> {
+  const snap = await getDocFromServer(doc(subcol(uid, 'clients'), clientId));
+  if (!snap.exists() || snap.data().active !== true) throw Error('Sessão indisponível.');
+  return mapClientRecord(uid, snap.id, snap.data());
 }
 
 export interface StudioStreams {
@@ -336,7 +331,10 @@ export function subscribeStudioData(
           }
           handlers.clients([mapClientRecord(uid, snap.id, snap.data() as Record<string, unknown>)]);
         },
-        (err) => handlers.onError(err)
+        (err) => {
+          handlers.clients([]);
+          handlers.onError(err);
+        }
       )
     );
   } else {
@@ -570,6 +568,7 @@ export function subscribeStudioData(
     listenQuery<WaitlistEntryRecord>(
       query(
         subcol(uid, 'waitlist_entries'),
+        ...(scopedClientId ? [where('clientId', '==', scopedClientId)] : []),
         where('createdAtMillis', '>=', startOfIsoWeekWeeksAgoMillis(scopedClientId ? 2 : 4))
       ),
       (id, d) => ({
@@ -714,8 +713,9 @@ export async function fetchTrainingBundle(
   } else if (scopedClientId && workoutPlans.length > 0) {
     const planIds = Array.from(new Set(workoutPlans.map((p) => p.id)));
     const chunks: string[][] = [];
-    for (let i = 0; i < planIds.length; i += 30) {
-      chunks.push(planIds.slice(i, i + 30));
+    // Bound parent-plan checks alongside the session and studio rule lookups.
+    for (let i = 0; i < planIds.length; i += 5) {
+      chunks.push(planIds.slice(i, i + 5));
     }
     const itemSnaps = await Promise.all(
       chunks.map((chunk) =>
