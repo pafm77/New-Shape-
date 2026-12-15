@@ -157,3 +157,22 @@ A [matriz de acesso autónomo](ACESSO-AUTONOMO.md) complementa os testes da pol�
 A verificação do portal inclui duas falhas provocadas no navegador de teste. Na primeira, verifica-se diretamente no emulador o estado da sessão anterior depois de interromper o pedido de saída ao serviço local. Na segunda, desliga-se também o SDK Firestore do dispositivo fictício. O teste exige a remoção dos dados da página, um aviso sobre a falta de confirmação remota e nova autenticação ao voltar a ligar. O trabalho web inspeciona ainda os ficheiros JavaScript gerados para detetar identificadores exclusivos do serviço de teste.
 
 - 2026-12-15 — NS-TASK-006: novo cenário SDK web para agenda e reconexão. Consulta vazia inicialmente carregada; desativação da rede do SDK, submissão rejeitada, reconexão e verificação de documentos/ocupação/resposta semanal, nova tentativa, confirmação, cancelamento desatualizado recusado e cancelamento atualizado. A executar no CI; não equivale a teste de dois dispositivos independentes ou produção.
+
+## 15 de dezembro de 2026 — agenda e reconexão
+
+O [registo da agenda](AGENDA-CONCORRENCIA.md) associa a cada commit os testes e os resultados do GitHub Actions. O cenário web de reconexão introduzido em `13de0b3` passou no [CI 49565039769](https://github.com/pafm77/New-Shape-/actions/runs/49565039769). Os testes de dois contextos de navegador e os testes dos SDK do treinador têm identidades e objetivos distintos.
+
+### Comparação local de decisões em `3d98d51`
+
+Um ensaio pontual fora da aplicação comparou, linha a linha, os resultados de `bookingChanges.ts` e `BookingChanges.kt` com Node e Kotlin 2.4.21. Houve 23 051 resultados coincidentes, incluindo as recusas previstas. A comparação avalia a paridade das funções puras. A correção das transações e das permissões precisa dos testes separados nos emuladores.
+
+| Componente | Combinações | Recusas coincidentes |
+|---|---:|---:|
+| Confirmar, desfazer ou remover | 7 203 | 6 890 |
+| Seleção de horários do aluno ou indisponibilidade | 14 406 | 6 192 |
+| Contador de lugares | 1 421 | 20 |
+| Geração de três identificadores | 21 | 0 |
+
+Para repetir a matriz, formar 49 possibilidades por marcação. Incluir a ausência do documento e o produto dos quatro estados, três valores da compensação (ausente, verdadeiro, falso), duas presenças (vazia, presente) e duas sessões. Usar cada par ordenado como estado apresentado e atual nas três ações do PT. Comparar a operação e a variação do contador, tratando a remoção confirmada como eliminação com variação −1.
+
+Para o aluno, usar os mesmos pares como dois registos de identificadores distintos, ignorar ausências e apresentar a lista pela ordem inversa. Comparar o novo estado, as remoções, as indicações de cancelamento e as adições. Usar seleção vazia, cada sessão isolada, ambas pela ordem inversa, uma terceira sessão e indisponibilidade sem seleção. Para o contador, variar o valor observado de −1 a 201 e a variação de −3 a 3. Para os identificadores, variar de 0 a 20 os documentos existentes, com nomes `old-0`, `old-1` e seguintes em ordem inversa. Esta matriz foi executada em memória, sem operações Firestore.

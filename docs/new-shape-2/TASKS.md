@@ -125,3 +125,16 @@ O [registo da intervenção](INTERVENCAO-2026-12-15.md) reúne alterações, com
 Nenhum dos resultados anteriores autoriza uma publicação.
 
 - 2026-12-15 — NS-TASK-006/P1: confirmado SHA 1a668e4 e cinco jobs aprovados no CI 49548399629. Candidato amplia SDK web isolado: submissão semanal sem rede, ausência de efeitos no servidor, recuperação da ligação, nova submissão única, confirmação pelo PT, rejeição de cancelamento com seleção desatualizada e cancelamento com estado atual. Apenas dados fictícios e autenticação do proprietário do estúdio de teste; não prova autorização do portal externo nem reconexão Android. CI próprio pendente.
+
+## 15 de dezembro de 2026 — integridade das marcações
+
+O [registo da agenda](AGENDA-CONCORRENCIA.md) reúne alterações, ficheiros, commits, testes, falhas corrigidas e limites do ensaio. A reconexão web de `13de0b3` passou nos cinco trabalhos do GitHub Actions.
+
+| Tarefa | Progresso | Próxima verificação |
+|---|---|---|
+| NS-TASK-004 · P0 | A política experimental liga a nova resposta à semana e ao aluno autenticado. | Completar a matriz de autorização das escritas. Confirmar a viabilidade da verificação autónoma de identidade sem custos. |
+| NS-TASK-005 · P1 | A consulta semanal devolveu 2 documentos num histórico fictício com 24. | Medir o consumo de todo o percurso, incluindo transações e subscrições. |
+| NS-TASK-006 · P0/P1 | Confirmações, remoções, trocas e lista de espera com validação do estado atual. Comparadas 23 051 decisões em Kotlin e TypeScript. | Ensaiar combinações adicionais de ações do aluno e do PT em simultâneo. |
+| NS-TASK-008 · P0 | Recuperação de 28 documentos principais, cinco de controlo e uma identidade de teste. | Verificar cobertura e custo de uma cópia integral antes de qualquer proposta que envolva dados reais. |
+
+O [CI 49607551337](https://github.com/pafm77/New-Shape-/actions/runs/49607551337) de `3d98d517d69303f8426eac9e81048fe288771557` terminou com os cinco trabalhos aprovados. O ensaio de reconexão no dispositivo Android virtual e os testes das oito medalhas passaram. Os resultados continuam limitados ao ambiente isolado.

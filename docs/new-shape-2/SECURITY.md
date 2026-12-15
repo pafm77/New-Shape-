@@ -55,3 +55,7 @@ O [acesso autónomo](DECISIONS.md) foi aprovado e tem um [ensaio isolado no port
 No emulador, a confirmação tem uma validade experimental de oito horas para novos pedidos. A duração é uma escolha técnica de ensaio. Uma nova confirmação válida invalida os pedidos anteriores do mesmo dispositivo. A referência à ficha só é escrita pelo serviço após confirmação.
 
 Ao sair, a aplicação retira os dados do ecrã e a identidade local. Se o serviço de acesso falhar, tenta confirmar no emulador Firestore o bloqueio da própria sessão. A permissão de recurso permite apenas bloquear. Uma indisponibilidade total impede garantir o fecho remoto imediato. Nesse caso a aplicação deve informar o aluno de que falta a confirmação do servidor. A validade avaliada pelas regras em cada pedido não garante o encerramento instantâneo de uma subscrição já aberta.
+
+## 15 de dezembro de 2026 — integridade da agenda
+
+O portal de ensaio valida a associação entre a resposta semanal, a semana e o aluno. O repositório Android limita o diagnóstico do Firestore à operação e ao código de erro. Os testes de [concorrência da agenda](AGENDA-CONCORRENCIA.md) usam exclusivamente identidades e informações fictícias. As verificações da aplicação complementam a autorização no servidor. A revisão integral das permissões continua aberta.

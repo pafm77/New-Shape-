@@ -89,3 +89,11 @@ O teste `security/student-access-emulator.test.cjs` usa um adaptador em memória
 Antes, a aplicação web pedia uma escrita da associação após cada uma das duas entradas válidas, fora do serviço. Essas duas chamadas foram identificadas na revisão do fluxo e estão excluídas da coluna de escritas anterior. Agora a associação é gravada pelo serviço na transação de confirmação da primeira entrada. Uma segunda entrada com a mesma associação não volta a gravá-la. O teste no navegador compara a data de atualização das duas entradas.
 
 A validação do convite, da conta do treinador e do membro é feita dentro da transação que concede o acesso. O exemplo poupou três leituras na tentativa incorreta. O ensaio não mede faturação, leituras das regras, autenticação, apresentação do perfil, agenda ou subscrições. Faltam medições completas antes de estimar uma percentagem para toda a aplicação.
+
+## 15 de dezembro de 2026 — consulta semanal de marcações
+
+O [ensaio da agenda](AGENDA-CONCORRENCIA.md) devolveu 2 documentos em vez de 24 ao pedir ao servidor a semana de um aluno fictício. Os dois identificadores coincidiram com os do filtro local. O total de operações do portal continua por medir. A validação de ocupação lê dados adicionais em transações, que o SDK pode repetir se houver alterações simultâneas. O histórico usado pelas conquistas mantém o seu âmbito anterior.
+
+### Limite de custo para a versão candidata
+
+A verificação de telemóvel e a exportação foram exercitadas em emuladores. O acesso às páginas públicas de preços e condições do Firebase e do Google Cloud a partir deste ambiente devolveu HTTP 403 em 15 de dezembro. Ficaram por verificar os [limites de autenticação](https://firebase.google.com/docs/auth/limits), os [preços](https://firebase.google.com/pricing) e as [condições de exportação](https://firebase.google.com/docs/firestore/manage-data/export-import). Não se pressupõe a existência de SMS ou cópias integrais gratuitas. Não foi iniciada sessão num projeto real nem ativada faturação.

@@ -13,7 +13,7 @@
 
 | Fase | Ação | Critério de passagem |
 |---|---|---|
-| Origem | Iniciar os dois emuladores vazios. Executar `scripts/synthetic-recovery.cjs seed`. | As 27 referências fictícias estão inicialmente livres. As escritas são agrupadas. Todos os valores lidos do servidor e as contagens das coleções de teste coincidem. |
+| Origem | Iniciar os dois emuladores vazios. Executar `scripts/synthetic-recovery.cjs seed`. | As 28 referências fictícias estão inicialmente livres. As escritas são agrupadas. Todos os valores lidos do servidor e as contagens das coleções de teste coincidem. |
 | Identidade | Executar `scripts/synthetic-auth-recovery.cjs seed` com o caminho temporário definido no workflow. | Conta criada no emulador, autorização individual válida, autorização antiga sem acesso e contador de tentativas preservado. UID e endereço fictício ficam num ficheiro temporário de acesso restrito. |
 | Exportação | Encerrar a primeira instância com exportação conjunta de Auth e Firestore. | Existem metadados de exportação e o ficheiro temporário de identidade. |
 | Destino | Iniciar outra instância descartável com a importação e executar os dois programas em modo `verify`. | Cada valor, tipo, relação e identificador coincide. Esta fase não volta a criar os dados em falta. |
@@ -22,7 +22,7 @@
 
 ### O que é comparado
 
-O conjunto principal contém 27 documentos. Cobre as 21 subcoleções nomeadas nas regras do estúdio de teste, incluindo referências duplicadas entre dois estúdios, uma conta PT fictícia, perfis com e sem PIN e um registo aninhado. Os testes conservam strings de telemóvel com zeros iniciais ou prefixo, tipos numéricos, datas, listas e valores nulos. Não são usados segredos de integração. O inventário inclui apenas os nomes explícitos no formato atual do ficheiro de regras.
+O conjunto principal contém 28 documentos. Uma marcação cancelada com identificador novo e o campo opcional de compensação acompanha uma marcação com o formato anterior. Cobre as 21 subcoleções nomeadas nas regras do estúdio de teste, incluindo referências duplicadas entre dois estúdios, uma conta PT fictícia, perfis com e sem PIN e um registo aninhado. Os testes conservam strings de telemóvel com zeros iniciais ou prefixo, tipos numéricos, datas, listas e valores nulos. Não são usados segredos de integração. O inventário inclui apenas os nomes explícitos no formato atual do ficheiro de regras.
 
 Com as dependências de teste e variáveis de isolamento do workflow, `node scripts/synthetic-recovery.cjs inventory` verifica os nomes e a unicidade dos caminhos em memória sem iniciar o Firebase. O ensaio completo de exportação e importação permanece obrigatório.
 
@@ -53,3 +53,5 @@ Antes de qualquer ação real faltam aprovação expressa, solução de cópia i
 A etapa de recuperação no [CI 49486137568](https://github.com/pafm77/New-Shape-/actions/runs/49486137568), commit `1d3a444a10fc62626f76408e6b946ea67f084936`, terminou com sucesso para a amostra de 27 documentos principais, três documentos de controlo do protótipo e uma conta Auth fictícia. O inventário local confirmou 21 nomes de subcoleções. O resultado não demonstra que o universo de dados reais se limita a estas estruturas.
 
 Com o [acesso autónomo](ACESSO-AUTONOMO.md), o [CI 49498085902](https://github.com/pafm77/New-Shape-/actions/runs/49498085902) passou o ensaio ampliado de 27 documentos principais, cinco documentos de controlo e uma identidade Auth fictícia. A autorização bloqueada e a reserva do registo foram recuperadas na nova instância. O dispositivo bloqueado continuou sem poder consultar o plano.
+
+O trabalho Firestore do [CI 49607551337](https://github.com/pafm77/New-Shape-/actions/runs/49607551337), commit `3d98d517d69303f8426eac9e81048fe288771557`, passou o ensaio com 28 documentos principais. A nova amostra inclui o identificador, estado de cancelamento, campo de compensação e datas de uma marcação fictícia. Continuam a ser verificados os cinco registos de controlo e uma identidade Auth.

@@ -106,3 +106,9 @@
 - Acrescentadas verificações de expiração e saída com ligação interrompida. A associação do aluno ao dispositivo passa a ser confirmada na transação de acesso. O navegador testa que uma nova entrada no mesmo dispositivo preserva a data dessa associação.
 
 - NS-TASK-006: ensaio SDK web de reconexão e integridade de uma marcação semanal fictícia. Sem alteração funcional; CI pendente.
+
+### Agenda, integridade e recuperação de ligação
+
+- A confirmação, reposição, remoção, troca de horários, marcação manual e promoção da lista de espera passam a validar o estado atual do servidor na web e no Android.
+- A submissão semanal consulta apenas a semana do aluno. Os testes cobrem seleção desatualizada, indisponibilidade, dois dispositivos e recuperação de ligação. O campo opcional de compensação passou a fazer parte do ensaio de recuperação de dados.
+- O teste de reconexão web de `13de0b3` passou. Consultar os [resultados por commit](AGENDA-CONCORRENCIA.md) e a [comparação das duas plataformas](TESTS.md).
