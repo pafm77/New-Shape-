@@ -67,8 +67,9 @@ test('a weekly response belongs to its student and week before and after the fir
   require('firebase/compat/firestore');
   const stamp = firebase.firestore.FieldValue.serverTimestamp();
   const weekKey = '2026-W50';
-  const db = env.authenticatedContext(member).firestore();
+  const db = env.authenticatedContext(member,{nsWeekWriter:true}).firestore();
   const path = root+'week_responses/'+weekKey+'_';
+  const direct = env.authenticatedContext(member).firestore().doc(path+'a');
   const reply = db.doc(path+'a');
   const foreign = db.doc(path+'b');
   const data = {userId:studio,weekKey,clientId:'a',status:'UNAVAILABLE',createdAt:stamp,updatedAt:stamp};
@@ -78,7 +79,10 @@ test('a weekly response belongs to its student and week before and after the fir
   await denied(foreign.set(data));
   await denied(foreign.set({...data,clientId:'b'}));
   await denied(reply.set({...data,weekKey:'2026-W51'}));
+  await denied(direct.set(data));
   await reply.set(data);
+  await denied(direct.delete());
+  await denied(direct.update({status:'REMINDED',updatedAt:stamp}));
   assert.equal((await reply.get(server)).get('clientId'),'a');
   await denied(reply.update({clientId:'b',updatedAt:stamp}));
   await reply.delete();
@@ -165,4 +169,60 @@ test('the client cannot claim or replace the profile link in a membership',async
   });
   await denied(ref.update({clientId:'b',updatedAt:stamp}));
   assert.equal((await ref.get(server)).get('clientId'),'a');
+});
+
+test('weekly transactions require current membership and a distinct service context',async()=>{
+  const firebase = require('firebase/compat/app');
+  require('firebase/compat/firestore');
+  const stamp = firebase.firestore.FieldValue.serverTimestamp();
+  const weekKey = '2026-W48';
+  const sessionId = 'local-public';
+  const writer = {nsWeekWriter:true};
+  const direct = env.authenticatedContext(member).firestore();
+  const service = env.authenticatedContext(member,writer).firestore();
+  const pending = env.authenticatedContext('unconfirmed',writer).firestore();
+  const reader = env.authenticatedContext(member,{nsAgendaReader:true}).firestore();
+  const owner = env.authenticatedContext(studio).firestore();
+  const common = {userId:studio,weekKey,createdAt:stamp,updatedAt:stamp};
+  const path = root+'sessions/'+sessionId;
+  await owner.doc(path).set({...common,capacity:6,bookedCount:1,note:'',startMillis:Date.now()+3600000,
+    dayOfWeek:3,dateLabel:'Quarta',timeLabel:'12:00',durationMinutes:60});
+  const booking = root+'bookings/local-request';
+  const data = {...common,clientId:'a',sessionId,status:'PENDING',requestedAtMillis:123};
+  for (const db of [direct,pending,reader]) {
+    await denied(db.doc(booking).set(data));
+    await denied(db.doc(path).update({bookedCount:0,updatedAt:stamp}));
+  }
+  await denied(service.doc(booking).set({...data,clientId:'b'}));
+  await denied(service.doc(booking).set({...data,status:'CONFIRMED'}));
+  await service.doc(booking).set(data);
+  await denied(direct.doc(booking).update({status:'ALTERED',updatedAt:stamp}));
+  await denied(direct.doc(booking).delete());
+  await denied(service.doc(booking).update({status:'ALTERED',attendanceStatus:'PRESENT',updatedAt:stamp}));
+  await denied(service.doc(path).update({capacity:3,updatedAt:stamp}));
+  assert.equal((await owner.doc(path).get(server)).get('bookedCount'),1);
+  assert.equal((await owner.doc(booking).get(server)).get('status'),'PENDING');
+  await owner.doc(booking).update({status:'CONFIRMED',updatedAt:stamp});
+  const batch = service.batch();
+  batch.update(service.doc(path),{bookedCount:0,updatedAt:stamp});
+  batch.update(service.doc(booking),{status:'CANCELLED',updatedAt:stamp});
+  await batch.commit();
+  assert.equal((await owner.doc(path).get(server)).get('bookedCount'),0);
+  assert.equal((await owner.doc(booking).get(server)).get('status'),'CANCELLED');
+});
+
+test('notifications to the trainer are scoped to the current student',async()=>{
+  const firebase = require('firebase/compat/app');
+  require('firebase/compat/firestore');
+  const stamp = firebase.firestore.FieldValue.serverTimestamp();
+  const db = env.authenticatedContext(member).firestore();
+  const ref = db.doc(root+'pt_notifications/synthetic-alert');
+  const data = {userId:studio,clientId:'a',clientName:'Teste',type:'ALTERED',summary:'Alteração de teste',
+    weekKey:'2026-W50',read:false,timestampMillis:1,createdAt:stamp,updatedAt:stamp};
+  await denied(ref.set({...data,clientId:'b'}));
+  await ref.set(data);
+  await denied(ref.get(server));
+  await denied(ref.update({read:true,updatedAt:stamp}));
+  const trainer = env.authenticatedContext(studio).firestore();
+  assert.equal((await trainer.doc(ref.path).get(server)).get('clientId'),'a');
 });

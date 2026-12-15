@@ -3,6 +3,8 @@
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { savePortalWeek } from './student-week-emulator.mjs';
+import { getEffectiveCutoffMinutes } from './src/data/seedCatalog.ts';
 import { isPtOnlyPersonalSession } from './src/types/studio.ts';
 
 function agendaRow(doc) {
@@ -48,11 +50,21 @@ export function studentAccessPlugin() {
     const {initializeTestEnvironment} = load('@firebase/rules-unit-testing');
     const firebase = load('firebase/compat/app');
     load('firebase/compat/firestore');
-    const access = createAccessService({serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp()});
+    const serverTimestamp = () => firebase.firestore.FieldValue.serverTimestamp();
     // Fail closed before serving the app, including direct Firestore SDK calls.
     const {projectId,host,port} = requireSyntheticTestTarget();
     const rules = sandboxRules(readFileSync(join(process.cwd(),'../firestore.rules'),'utf8'));
     const env = await initializeTestEnvironment({projectId, firestore:{host,port,rules}});
+    const access = createAccessService({
+      serverTimestamp,
+      async saveWeek(uid,body) {
+        const scope = await initializeTestEnvironment({projectId, firestore:{host,port}});
+        try {
+          const db = scope.authenticatedContext(uid,{nsWeekWriter:true}).firestore();
+          return await savePortalWeek(db,body,serverTimestamp,getEffectiveCutoffMinutes);
+        } finally { await scope.cleanup(); }
+      }
+    });
     server.middlewares.use('/__ns/student', async (req,res) => {
       res.setHeader('Cache-Control','no-store');
       res.setHeader('Content-Type','application/json');

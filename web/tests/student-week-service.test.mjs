@@ -1,0 +1,135 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {savePortalWeek} from '../student-week-emulator.mjs';
+import {studentWeekDigest,studentBookingIds} from '../src/services/bookingChanges.ts';
+
+// Decision tests use a strict memory store. Rules, SDK retries and independent
+// trainer/student sessions are covered by the separate emulator jobs.
+const clientId = 'a';
+const studioId = 'pt';
+const weekKey = '2026-W51';
+const booking = {id:'old',clientId,weekKey,userId:studioId,sessionId:'one',status:'CONFIRMED',requestedAtMillis:22};
+const slot = {userId:studioId,weekKey,startMillis:Date.now()+3600000,capacity:4,dayOfWeek:1,bookedCount:1};
+const base = {studioId,clientId,weekKey,selected:['one'],unavailable:false,digest:await studentWeekDigest([])};
+const stamp = ()=>123;
+function fixture() {
+  const values = new Map([
+    ['clients/a',{userId:studioId,active:true}],
+    ['settings/studio',{userId:studioId,clientsCanEdit:true,cutoffMinutes:5}],
+    ['weeks/'+weekKey,{userId:studioId,weekKey,published:true}],
+    ['sessions/one',{...slot}], ['sessions/two',{...slot,dayOfWeek:2,bookedCount:0}]
+  ]);
+  const writes = [];
+  const reads = [];
+  let beforeTransaction;
+  const snapshot = path=>({id:path.split('/').pop(),exists:values.has(path),data:()=>values.get(path)});
+  const db = {
+    doc(path) {
+      assert.equal(path,'users/pt');
+      return {collection:name=>({
+        doc:id=>name+'/'+id,
+        where:(...args)=>{
+          assert.equal(name,'bookings');
+          assert.deepEqual(args,['clientId','==',clientId]);
+          return {where:(...week)=>{
+            assert.deepEqual(week,['weekKey','==',weekKey]);
+            return {get:async options=>{
+              assert.equal(options.source,'server');
+              return {docs:[...values.keys()].filter(k=>k.startsWith('bookings/')).map(snapshot)};
+            }};
+          }};
+        }
+      })};
+    },
+    async runTransaction(work) {
+      beforeTransaction?.();
+      return work({
+        get:async path=>{assert.equal(writes.length,0);reads.push(path);return snapshot(path);},
+        set:(path,data)=>writes.push(['set',path,data]),
+        update:(path,data)=>writes.push(['update',path,data]),
+        delete:path=>writes.push(['delete',path])
+      });
+    }
+  };
+  return {values,writes,reads,interleave:fn=>{beforeTransaction=fn;},
+    save:options=>savePortalWeek(db,{...base,...options},stamp,settings=>settings.cutoffMinutes)};
+}
+
+test('invalid inputs never reach the database',async()=>{
+  for (const change of [{clientId:'a/b'},{weekKey:'..'},{studioId:'studio/path'},{digest:null},
+    {selected:['one','one']},{selected:['one/other']},{selected:[1]}, {unavailable:true}]) {
+    assert.deepEqual(await savePortalWeek(null,{...base,...change},stamp,()=>0),{saved:false});
+  }
+});
+
+test('server decisions use current session, publication, profile and trainer settings',async()=>{
+  for (const [key,change] of [
+    ['weeks/'+weekKey,{published:false}],['weeks/'+weekKey,{weekKey:'other'}],
+    ['settings/studio',{clientsCanEdit:false}],['settings/studio',{cutoffMinutes:90}],
+    ['clients/a',{active:false}],['clients/a',{userId:'other'}],
+    ['sessions/one',{ptPrivatePersonal:true}],['sessions/one',{capacity:1}],
+    ['sessions/one',{note:'Personalizado'}],['sessions/one',{weekKey:'2026-W52'}],
+    ['sessions/one',{startMillis:0}],['sessions/one',{userId:'other'}]
+  ]) {
+    const {save,values,writes} = fixture();
+    Object.assign(values.get(key),change);
+    assert.deepEqual(await save(),{saved:false});
+    assert.deepEqual(writes,[]);
+  }
+});
+
+test('session limits and duplicate days are checked without trusting a supplied count',async()=>{
+  for (const restricted of [true,false]) {
+    const {save,values,writes} = fixture();
+    if (restricted) values.get('clients/a').weeklySessionLimit=1;
+    else values.get('sessions/two').dayOfWeek=1;
+    assert.deepEqual(await save({selected:['one','two'],weeklySessionLimit:2}),{saved:false});
+    assert.deepEqual(writes,[]);
+  }
+  const {save,writes} = fixture();
+  assert.deepEqual(await save({selected:['one','two'],status:'CONFIRMED',bookedCount:100}),{saved:true});
+  assert.equal(writes.length,2);
+  assert.deepEqual(writes.map(r=>r[2].status),['PENDING','PENDING']);
+  assert.notEqual(writes[0][1],writes[1][1]);
+});
+
+test('a concurrent trainer insertion takes precedence over stale unavailability',async()=>{
+  const {interleave,save,values,writes} = fixture();
+  const [id] = await studentBookingIds(studioId,weekKey,clientId,[],1);
+  interleave(()=>values.set('bookings/'+id,{...booking,id}));
+  assert.deepEqual(await save({selected:[],unavailable:true}),{saved:false});
+  assert.deepEqual(writes,[]);
+});
+
+test('a concurrent confirmation or attendance change invalidates the displayed selection',async()=>{
+  for (const change of [{status:'CONFIRMED'},{attendanceStatus:'PRESENT'},{makeup:true}]) {
+    const {save,interleave,values,writes} = fixture();
+    const old = {...booking,status:'PENDING'};
+    values.set('bookings/old',old);
+    interleave(()=>values.set('bookings/old',{...old,...change}));
+    assert.deepEqual(await save({selected:[],digest:await studentWeekDigest([old])}),{saved:false});
+    assert.deepEqual(writes,[]);
+  }
+});
+
+test('a valid cancellation adjusts occupancy once and excludes private bookings',async()=>{
+  const {save,values,writes,reads} = fixture();
+  values.set('bookings/old',booking);
+  values.set('bookings/private',{...booking,id:'private',sessionId:'two'});
+  values.get('sessions/two').ptPrivatePersonal=true;
+  const result = await save({selected:[],digest:await studentWeekDigest([booking])});
+  assert.equal(result.saved,true);
+  assert.equal(reads.filter(r=>r==='sessions/one').length,1);
+  assert.deepEqual(writes.map(([op,key,d])=>[op,key,d.bookedCount ?? d.status]),
+    [['update','sessions/one',0],['update','bookings/old','CANCELLED']]);
+});
+
+test('a no-op week does not write or clear an unrelated reply',async()=>{
+  const {save,values,writes} = fixture();
+  values.set('bookings/old',booking);
+  const digest = await studentWeekDigest([booking]);
+  assert.deepEqual(await save({digest}),{saved:true});
+  values.set('week_responses/'+weekKey+'_a',{userId:studioId,weekKey,clientId:'other'});
+  assert.deepEqual(await save({digest}),{saved:false});
+  assert.deepEqual(writes,[]);
+});

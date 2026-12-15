@@ -79,6 +79,21 @@ export function planStudentWeek(
   return {removed,added:[...selected].filter(id=>!seen.has(id)),newStatus:changed?'ALTERED':'PENDING'};
 }
 
+async function digestHex(text:string):Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)));
+  return Array.from(digest,x=>x.toString(16).padStart(2,'0')).join('');
+}
+
+// Compare only fields that affect a booking decision. No student record is
+// sent back to the server as an instruction to create, edit or remove it.
+export async function studentWeekDigest(bookings:BookingRecord[]):Promise<string> {
+  const ordered = [...bookings].sort((a,b)=>a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return digestHex(JSON.stringify(ordered.map(b=>[
+    b.id,b.userId,b.weekKey,b.clientId,b.sessionId,b.status,b.attendanceStatus ?? '',
+    b.makeup ?? null,b.requestedAtMillis
+  ])));
+}
+
 // Two concurrent submissions against the same set of existing IDs contend
 // for the same first new document. Existing identifiers are never rewritten.
 export async function studentBookingIds(
@@ -86,8 +101,6 @@ export async function studentBookingIds(
 ):Promise<string[]> {
   const base = [uid,weekKey,clientId,...[...ids].sort()].join('\0');
   return Promise.all(Array.from({length:count},async (_,i)=>{
-    const bytes = new TextEncoder().encode(base+'\0'+i);
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
-    return 'ns2_'+Array.from(digest,x=>x.toString(16).padStart(2,'0')).join('');
+    return 'ns2_'+await digestHex(base+'\0'+i);
   }));
 }

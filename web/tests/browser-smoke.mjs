@@ -323,6 +323,36 @@ try {
   assert.deepEqual(await weekAction(mobile.tab,'read'),{statuses:['PENDING'],unavailable:false});
   stage = 'student cancels the pending booking';
   assert.deepEqual(await weekAction(mobile.tab,'cancel'),{statuses:[],unavailable:false});
+  stage = 'separate trainer session for concurrent decisions';
+  const trainer = await context.newPage();
+  await trainer.route('**/tests/pt-session.html', route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));
+  await trainer.goto(origin+'/tests/pt-session.html');
+  assert.equal(await trainer.evaluate(async ({email,password})=>{
+    const {enterSyntheticTrainer} = await import('/tests/portal-probes.mjs');
+    return enterSyntheticTrainer(email,password);
+  },{email:approvedEmail,password}),studio);
+  assert.equal(await weekAction(mobile.tab,'request'),'saved');
+  for (const tab of [trainer,mobile.tab]) assert.deepEqual(await weekAction(tab,'remember'),['PENDING']);
+  stage = 'trainer confirmation races student withdrawal';
+  const [accepted,withdrawn] = await Promise.all([
+    weekAction(trainer,'confirm'),weekAction(mobile.tab,'cancelPrior')
+  ]);
+  assert.deepEqual([accepted,withdrawn].sort(),['conflict','saved']);
+  if (withdrawn==='saved') {
+    assert.deepEqual(await weekAction(page,'read'),{statuses:[],unavailable:false});
+    assert.equal(await weekAction(trainer,'count'),0);
+    assert.equal(await weekAction(mobile.tab,'request'),'saved');
+    for (const tab of [trainer,mobile.tab]) assert.deepEqual(await weekAction(tab,'remember'),['PENDING']);
+    assert.equal(await weekAction(trainer,'confirm'),'saved');
+  }
+  stage = 'stale student withdrawal cannot remove confirmation';
+  assert.equal(await weekAction(mobile.tab,'cancelPrior'),'conflict');
+  assert.deepEqual(await weekAction(page,'read'),{statuses:['CONFIRMED'],unavailable:false});
+  assert.equal(await weekAction(trainer,'count'),1);
+  stage = 'fresh student cancellation reconciles occupancy';
+  assert.deepEqual(await weekAction(mobile.tab,'cancel'),{statuses:['CANCELLED'],unavailable:false});
+  assert.equal(await weekAction(trainer,'count'),0);
+  await trainer.close();
   stage = 'switch student on shared mobile device';
   const currentDevice = tab => tab.evaluate(async ()=>(await import('/src/firebase.ts')).auth.currentUser.uid);
   const oldDevice = await currentDevice(mobile.tab);

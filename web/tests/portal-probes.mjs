@@ -16,6 +16,14 @@ export async function confirmedLinkTime(studio,clientId) {
   return link?.clientId===clientId ? link.updatedAt.toMillis() : null;
 }
 
+let prior;
+export async function enterSyntheticTrainer(email,password) {
+  const {signInWithEmailAndPassword} = await import('firebase/auth');
+  if (auth.emulatorConfig?.host!=='127.0.0.1' || auth.emulatorConfig?.port!==9099)
+    throw Error('Expected the local test emulator');
+  return (await signInWithEmailAndPassword(auth,email,password)).user.uid;
+}
+
 export async function testBooking(studio,action) {
   const {collection,getDocsFromServer,query,where} = await import('firebase/firestore');
   const repo = await import('../src/services/firestoreRepository.ts');
@@ -29,12 +37,19 @@ export async function testBooking(studio,action) {
       where('clientId','==',client),where('weekKey','==',week)));
     return snapshot.docs.map(d=>({...d.data(),id:d.id}));
   };
-  if (action==='request') {
+  if (action==='remember') {
+    prior = await read();
+    return prior.map(b=>b.status);
+  }
+  if (action==='count') return (await getDocFromServer(doc(db,'users',studio,'sessions',id))).get('bookedCount');
+  if (['request','confirm','cancelPrior'].includes(action)) {
     try {
-      await repo.submitStudentBookings(studio,week,client,new Set([id]),[],days,sessions);
+      if (action==='confirm') await repo.confirmClientBookings(studio,prior);
+      else if (action==='cancelPrior') await repo.submitStudentBookings(studio,week,client,new Set(),prior,days,sessions);
+      else await repo.submitStudentBookings(studio,week,client,new Set([id]),[],days,sessions);
       return 'saved';
     } catch (error) {
-      if (error.code==='permission-denied' || error.message==='A marcação foi alterada. Atualiza a agenda antes de continuar.') return 'conflict';
+      if (error.message==='A marcação foi alterada. Atualiza a agenda antes de continuar.') return 'conflict';
       return 'unexpected';
     }
   }

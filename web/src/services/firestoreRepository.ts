@@ -23,7 +23,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { nextBookedCount, planBookingChange, planStudentWeek, studentBookingIds, type BookingAction } from './bookingChanges';
+import { nextBookedCount, planBookingChange, planStudentWeek, studentBookingIds, studentWeekDigest, type BookingAction } from './bookingChanges';
 import { createPortalAccess } from './portalAccess';
 import { canReplacePin } from './studentSession';
 import {
@@ -2393,6 +2393,16 @@ async function saveStudentWeek(
         if (seenDays.has(day)) throw Error('Só podes marcar 1 treino por dia.');
         seenDays.add(day);
       }
+    }
+    // The local portal service derives the changes from server records. Only
+    // the trainer's own preview may use the owner transaction below.
+    if (member!==uid) {
+      const digest = await studentWeekDigest(previous);
+      const result = await createPortalAccess(uid,member).saveWeek(
+        clientId,weekKey,[...selected],unavailable,digest
+      );
+      if (result?.saved!==true) throw Error('A marcação foi alterada. Atualiza a agenda antes de continuar.');
+      return;
     }
     const bookings = subcol(uid,'bookings');
     const result = await getDocsFromServer(query(bookings,where('clientId','==',clientId),where('weekKey','==',weekKey)));

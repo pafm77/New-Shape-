@@ -34,6 +34,9 @@ function sandboxRules(source) {
              get(/databases/$(database)/documents/users/$(userId)/portal_members/$(request.auth.uid)).data.inviteCode ==
              get(/databases/$(database)/documents/users/$(userId)/settings/studio).data.studentPortalCode;
     }
+    function isWeekWriter(userId) {
+      return isSignedIn() && request.auth.token.get('nsWeekWriter', false) == true && validStudentGrant(userId);
+    }
     function isStudentRecord(userId, clientId) {
       return isStudioMember(userId) && studentGrant(userId).clientId == clientId;
     }
@@ -51,6 +54,7 @@ function sandboxRules(source) {
   let wrapping = false;
   let scopedAgenda = false;
   const guardedMemberWrites = new Set();
+  const writeGuards = new Set();
   const seen = new Set();
   result = result.split('\n').map(line => {
     const header = /^      match \/([a-z_]+)\//.exec(line);
@@ -71,6 +75,19 @@ function sandboxRules(source) {
       scopedAgenda = true;
       return "        allow list: if isOwner(userId) || (isStudioMember(userId) && request.auth.token.get('nsAgendaReader',false) == true);";
     }
+    if (kind === 'sessions' && line.startsWith('        allow get: if ')) {
+      // The service needs to exclude private bookings inside its transaction.
+      writeGuards.add('sessions:get');
+      return line.replace(': if isOwner(userId) || ',': if isOwner(userId) || isWeekWriter(userId) || ');
+    }
+    if (kind === 'sessions' && line.startsWith('        allow update: if ')) {
+      writeGuards.add('sessions:update');
+      return line.replace(': if ',': if (isOwner(userId) || isWeekWriter(userId)) && ');
+    }
+    if (kind === 'pt_notifications' && line.startsWith('        allow create: if ')) {
+      writeGuards.add('pt_notifications:create');
+      return line.replace(': if ',': if (isOwner(userId) || isStudentRecord(userId,incoming().clientId)) && ');
+    }
     if (!privateKinds.has(kind)) return line;
     const match = /^(        allow (get|list|create|update|delete): if )(.+)$/.exec(line);
     if (!match) {
@@ -89,6 +106,9 @@ function sandboxRules(source) {
       const check = kind === 'workout_plan_items' ? 'isStudentPlan' : 'isStudentRecord';
       const own = data => check + '(userId,' + data + '.' + field + ')';
       restriction = op === 'create' ? own('request.resource.data') : own('resource.data');
+      if (kind === 'bookings' && op === 'get') {
+        restriction = "(resource == null && isWeekWriter(userId)) || " + restriction;
+      }
       if (kind === 'week_responses' && op === 'get') {
         // A student's first booking may precede any weekly response.
         restriction = "(resource == null && isStudioMember(userId) && isValidId(studentGrant(userId).clientId) && responseId.matches('^.+_' + studentGrant(userId).clientId + '$')) || " + restriction;
@@ -97,10 +117,15 @@ function sandboxRules(source) {
         restriction += " && responseId == request.resource.data.weekKey + '_' + request.resource.data.clientId";
       }
       if (op === 'update') restriction += ' && ' + own('request.resource.data');
+      if (['bookings','week_responses'].includes(kind) && !['get','list'].includes(op)) {
+        writeGuards.add(kind+':'+op);
+        restriction = 'isWeekWriter(userId) && ('+restriction+')';
+      }
     }
     wrapping = !rest.includes(';');
     return prefix + '(isOwner(userId) || (' + restriction + ')) && (' + rest.replace(';', ');');
   }).join('\n');
+  if (writeGuards.size !== 9) throw Error('Review weekly write coverage');
   if (guardedMemberWrites.size !== 2 || !scopedAgenda || seen.size !== privateKinds.size * 2) throw Error('Review student collection coverage');
   if (wrapping) throw Error('Incomplete rule');
   return result;

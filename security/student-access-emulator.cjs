@@ -62,7 +62,7 @@ async function resolvePhone(studio, phone) {
 
 // Short-lived, one-use capabilities never include the PIN, profile or token
 // in the response. A ticket only works in the Auth session which requested it.
-function createAccessService({serverTimestamp, now = Date.now}) {
+function createAccessService({serverTimestamp, now = Date.now, saveWeek}) {
   const tickets = new Map();
   const windows = new Map();
   function limit(key, ceiling) {
@@ -193,6 +193,12 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     if (!validId(studioId) || uid === studioId) return unavailable();
     if (action === 'lock') return lock(db,db.doc('users/'+studioId),uid);
     limit('uid:'+uid,30);
+    if (action === 'week') {
+      if (typeof saveWeek !== 'function') return unavailable();
+      // The callback creates a separate, rule-bound Firestore context. Never
+      // forward the administrative test context or a caller-supplied identity.
+      return saveWeek(uid,body);
+    }
     if (action === 'agenda') {
       // Only for the middleware. The Firestore listener itself runs with
       // member rules and will reject a missing or inactive grant.

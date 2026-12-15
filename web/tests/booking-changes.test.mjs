@@ -90,3 +90,15 @@ test('two devices compute the same first new ID for one week state, independentl
   assert.notEqual(ids[0],(await studentBookingIds('studio','2026-W51','student',['abc','z'],1))[0]);
   assert.notEqual(ids[0],(await studentBookingIds('studio','2026-W50','student',['abc'],1))[0]);
 });
+
+test('the weekly screen digest is order independent and binds all displayed booking fields',async()=>{
+  const {studentWeekDigest} = await import('../src/services/bookingChanges.ts');
+  const other = {...pending,id:'other'};
+  const a = await studentWeekDigest([pending,other]);
+  assert.match(a,/^[0-9a-f]{64}$/);
+  assert.equal(a,await studentWeekDigest([other,{...pending,attendanceStatus:undefined,createdAt:123}]));
+  for (const change of [{id:'new'},{userId:'other'},{clientId:'other'},{weekKey:'other'},
+    {sessionId:'other'},{status:'CONFIRMED'},{attendanceStatus:'ABSENT'},{makeup:false},{requestedAtMillis:124}]) {
+    assert.notEqual(a,await studentWeekDigest([{...pending,...change},other]));
+  }
+});

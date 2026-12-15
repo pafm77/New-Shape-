@@ -89,6 +89,8 @@ export function createPortalAccess(studioId: string, memberUid: string) {
   return {
     subscribeAgenda,
     closeSession,
+    saveWeek: (clientId:string, weekKey:string, selected:string[], unavailable:boolean, digest:string):
+      Promise<{saved:boolean}> => send({action:'week',clientId,weekKey,selected,unavailable,digest}),
     lock: (): Promise<{locked:true}> => send({action:'lock'}),
     begin: (phone: string): Promise<PortalChallenge> => send({action:'begin',phone}),
     hint: (hint: string): Promise<PortalChallenge | {mode:'phone'}> => send({action:'begin',hint}),

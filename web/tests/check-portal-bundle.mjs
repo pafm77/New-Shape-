@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 const assets = new URL('../dist/assets/',import.meta.url);
 const files = readdirSync(assets).filter(name=>name.endsWith('.js'));
-const forbidden = ['withSecurityRulesDisabled','nsAgendaReader','student_attempts',
+const forbidden = ['withSecurityRulesDisabled','nsAgendaReader','nsWeekWriter','student-week-emulator.mjs','student_attempts',
   'student_registrations','emulator-only','initializeTestEnvironment','student-access-emulator.cjs'];
 let client = false;
 for (const name of files) {
