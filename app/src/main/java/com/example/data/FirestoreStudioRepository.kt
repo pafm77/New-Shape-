@@ -1897,7 +1897,7 @@ class FirestoreStudioRepository(
             val count = nextBookedCount(destination.get("bookedCount"), 1)
             val origin = confirmed?.let { studio.collection("sessions").document(it.sessionId) }
             val old = origin?.let { tx.get(it) }?.takeIf { it.exists() }
-            check(old == null || (old.getString("userId") == uid && old.getString("weekKey") == booking?.weekKey)) { stale }
+            check(old == null || (old.getString("userId") == uid && old.getString("weekKey") == booking.weekKey)) { stale }
             val remaining = nextBookedCount(old?.get("bookedCount"), -1)
 
             scope.ensureActive()
@@ -2147,9 +2147,11 @@ class FirestoreStudioRepository(
                     Triple(ref, count, nextBookedCount(count, delta))
                 }
                 for (id in plan.added) {
-                    val slot = tx.get(studio.collection("sessions").document(id))
-                        .toObject(TrainingSessionRecord::class.java)
+                    val snapshot = tx.get(studio.collection("sessions").document(id))
+                    val slot = snapshot.toObject(TrainingSessionRecord::class.java)
+                    val count = snapshot.get("bookedCount")
                     check(slot != null && slot.weekKey == weekKey && !slot.isPtOnlyPersonalSession() &&
+                        (count == null || (count is Long && count >= 0L && count < slot.capacity)) &&
                         (noSchedule || days[id] == slot.dayOfWeek)) { "O horário foi alterado. Atualiza a agenda." }
                 }
                 scope.ensureActive()

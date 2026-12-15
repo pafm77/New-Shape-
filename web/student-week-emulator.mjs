@@ -1,7 +1,7 @@
 // Dev and preview server only. Use a short-lived member context with the
 // sandbox week-writer claim, never the administrative test context.
 import {
-  nextBookedCount, planStudentWeek, studentBookingIds, studentWeekDigest
+  acceptsStudentRequest, nextBookedCount, planStudentWeek, studentBookingIds, studentWeekDigest
 } from './src/services/bookingChanges.ts';
 import { isPtOnlyPersonalSession } from './src/types/studio.ts';
 
@@ -67,6 +67,10 @@ export async function savePortalWeek(db,body,stamp,cutoffMinutes) {
       const day = visible.get(id)?.dayOfWeek;
       if (!Number.isInteger(day) || day<1 || day>7 || days.has(day)) return refused;
       days.add(day);
+    }
+    for (const id of added) {
+      const session = visible.get(id);
+      if (!session || !acceptsStudentRequest(session.capacity,session.bookedCount)) return refused;
     }
     const now = Date.now();
     const cutoff = cutoffMinutes({cutoffMinutes:policy.cutoffMinutes,cutoffHours:policy.cutoffHours ?? 0});

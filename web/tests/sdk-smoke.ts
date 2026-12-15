@@ -137,6 +137,12 @@ async function main() {
       (await getDocFromServer(reconnectAnswer)).exists() ||
       (await getDocFromServer(reconnectSlot)).get('bookedCount')!==0)
     throw Error('Offline submission changed server state');
+  const fullSlot = doc(db,'users',owner,'sessions','local-full');
+  await setDoc(fullSlot,{...baseSlot,weekKey:reconnectWeek,bookedCount:baseSlot.capacity,...timestamps});
+  await expectRejected(()=>choose([],new Set([fullSlot.id])),'Full session accepted');
+  if (!(await getDocsFromServer(reconnectBookings)).empty ||
+      (await getDocFromServer(fullSlot)).get('bookedCount')!==baseSlot.capacity)
+    throw Error('Rejected request changed the week');
   await choose([],new Set([reconnectSlot.id]));
   const requested = (await getDocsFromServer(reconnectBookings)).docs;
   if (requested.length!==1 || requested[0].get('status')!=='PENDING') throw Error('Retry did not create one request');

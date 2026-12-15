@@ -43,6 +43,14 @@ export function planBookingChange(
   return current.status === 'CANCELLED' ? {operation:'delete',delta:0} : {operation:'confirm',delta:1};
 }
 
+// Only applies to newly requested slots. Older schedules can omit the
+// counter and still use the existing server reconciliation.
+export function acceptsStudentRequest(capacity:unknown, count:unknown):boolean {
+  return typeof capacity==='number' && Number.isSafeInteger(capacity) && capacity>1 &&
+    (count===undefined || (typeof count==='number' && Number.isSafeInteger(count) &&
+      count>=0 && count<capacity));
+}
+
 export function nextBookedCount(observed: unknown, delta: number): number | undefined {
   // Older schedules without a counter use the existing server reconciliation.
   if (observed === undefined) return undefined;

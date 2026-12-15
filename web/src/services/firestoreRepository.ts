@@ -23,7 +23,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { nextBookedCount, planBookingChange, planStudentWeek, rethrowConfirmationError, studentBookingIds, studentWeekDigest, type BookingAction } from './bookingChanges';
+import { acceptsStudentRequest, nextBookedCount, planBookingChange, planStudentWeek, rethrowConfirmationError, studentBookingIds, studentWeekDigest, type BookingAction } from './bookingChanges';
 import { createPortalAccess } from './portalAccess';
 import { canReplacePin } from './studentSession';
 import {
@@ -2439,6 +2439,7 @@ async function saveStudentWeek(
       await Promise.all(added.map(async id=>{
         const session = (await tx.get(doc(subcol(uid,'sessions'),id))).data();
         if (!session || session.weekKey!==weekKey || (days && days.get(id)!==session.dayOfWeek) ||
+            !acceptsStudentRequest(session.capacity,session.bookedCount) ||
             isPtOnlyPersonalSession({capacity:session.capacity,note:session.note,ptPrivatePersonal:session.ptPrivatePersonal}))
           throw Error('O horário foi alterado. Atualiza a agenda.');
       }));

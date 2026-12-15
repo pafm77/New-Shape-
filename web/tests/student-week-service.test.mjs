@@ -171,3 +171,25 @@ test('one weekly query and no duplicate reads or writes inside each transaction 
     assert.deepEqual([reads.length,writes.length],c.expected);
   }
 });
+
+test('the last place is rechecked when requesting a new slot, not when keeping or leaving it',async()=>{
+  for (const count of [4,5,-1,'bad']) {
+    const {save,values,interleave,writes} = fixture();
+    interleave(()=>{ values.get('sessions/one').bookedCount=count; });
+    assert.deepEqual(await save(),{saved:false});
+    assert.deepEqual(writes,[]);
+  }
+  for (const selected of [['one'],[]]) {
+    const {save,values,writes} = fixture();
+    values.set('bookings/old',booking);
+    values.get('sessions/one').bookedCount=4;
+    assert.deepEqual(await save({selected,digest:await studentWeekDigest([booking])}),{saved:true});
+    if (selected.length) assert.deepEqual(writes,[]);
+    else assert.equal(writes[0][2].bookedCount,3);
+  }
+  const {save,values,writes} = fixture();
+  delete values.get('sessions/one').bookedCount;
+  assert.deepEqual(await save(),{saved:true});
+  assert.equal(writes.length,1);
+  assert.equal(writes[0][2].status,'PENDING');
+});
