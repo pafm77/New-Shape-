@@ -27,8 +27,23 @@ service cloud.firestore {
       allow list: if owner(studio);
       allow write: if false;
     }
-    // Read-only policy prototype for private records. Writes and all other
-    // collections intentionally remain denied, including for the owner.
+    // Emulator prototype only. The only permitted write is new feedback
+    // for an assigned plan. Do not infer identity from display names.
+    function ownFeedback(studio, data) {
+      return data.keys().hasOnly(['userId', 'clientId', 'clientName', 'planId', 'planTitle',
+                                  'rpe', 'feeling', 'note', 'timestampMillis', 'createdAt', 'updatedAt']) &&
+        data.userId == studio && student(studio, data.clientId) &&
+        data.planId is string && data.planId.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+        get(planPath(studio, data.planId)).data.clientId == data.clientId &&
+        data.planTitle is string && data.planTitle.size() > 0 && data.planTitle.size() <= 120 &&
+        get(planPath(studio, data.planId)).data.title == data.planTitle &&
+        data.clientName is string && data.clientName.size() > 0 && data.clientName.size() <= 100 &&
+        get(/databases/$(database)/documents/users/$(studio)/clients/$(data.clientId)).data.name == data.clientName &&
+        data.rpe is int && data.rpe >= 1 && data.rpe <= 10 &&
+        data.feeling in ['LEVE', 'IDEAL', 'PESADO'] && data.note is string && data.note.size() <= 400 &&
+        data.timestampMillis is int && data.timestampMillis >= 0 &&
+        data.createdAt == request.time && data.updatedAt == request.time;
+    }
     match /users/{studio}/payments/{record} {
       allow read: if (owner(studio) && request.auth.token.get('billingAdmin', false) == true) || student(studio, resource.data.clientId);
     }
@@ -45,6 +60,7 @@ service cloud.firestore {
       allow read: if owner(studio) || student(studio, resource.data.clientId);
     }
     match /users/{studio}/workout_feedback/{record} {
+      allow create: if record.matches('^[a-zA-Z0-9_-]{1,128}$') && ownFeedback(studio, request.resource.data);
       allow read: if owner(studio) || student(studio, resource.data.clientId);
     }
     match /{document=**} {

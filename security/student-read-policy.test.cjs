@@ -198,3 +198,68 @@ test('inactive and missing student profiles suspend grants including inherited p
     await assertSucceeds(records(dbFor(memberB),'workout_plans').doc('b').get({source:'server'}));
   }
 });
+
+async function feedbackFixture() {
+  const {serverTimestamp} = require('firebase/firestore');
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await records(db,'clients').doc('client-a').update({name:'Aluno A'});
+    await records(db,'workout_plans').doc('a').update({title:'Plano A'});
+    await records(db,'workout_plans').doc('b').update({title:'Plano B'});
+  });
+  return {
+    userId:studio, clientId:'client-a', clientName:'Aluno A', planId:'a', planTitle:'Plano A',
+    rpe:7, feeling:'IDEAL', note:'', timestampMillis:Date.now(),
+    createdAt:serverTimestamp(), updatedAt:serverTimestamp()
+  };
+}
+
+test('linked student can submit immutable feedback for an assigned plan', async () => {
+  const data = await feedbackFixture();
+  const ref = records(dbFor(memberA),'workout_feedback').doc('submitted');
+  await assertSucceeds(ref.set(data));
+  assert.equal((await assertSucceeds(ref.get())).get('rpe'), 7);
+  await assertFails(records(dbFor(memberB),'workout_feedback').doc('submitted').get());
+  await assertFails(ref.set(data));
+  await assertFails(ref.update({rpe:1}));
+  await assertFails(ref.delete());
+});
+
+test('feedback cannot cross identity, plan, studio or trust boundaries', async () => {
+  const data = await feedbackFixture();
+  const db = dbFor(memberA);
+  for (const change of [
+    {clientId:'client-b'}, {userId:otherStudio}, {planId:'b',planTitle:'Plano B'},
+    {planId:'missing'}, {planId:''}, {clientName:'Aluno B'}, {planTitle:'Plano B'}
+  ]) await assertFails(records(db,'workout_feedback').doc().set({...data,...change}));
+  await assertFails(records(db,'workout_feedback',otherStudio).doc().set({...data,userId:otherStudio}));
+  for (const unauthorized of [env.unauthenticatedContext().firestore(),dbFor(memberB),dbFor(studio)]) {
+    await assertFails(records(unauthorized,'workout_feedback').doc().set(data));
+  }
+});
+
+test('invalid fields and client-supplied server timestamps are denied', async () => {
+  const data = await feedbackFixture();
+  const col = records(dbFor(memberA),'workout_feedback');
+  for (const change of [
+    {rpe:0}, {rpe:11}, {rpe:1.5}, {feeling:'OUTRO'}, {note:'a'.repeat(401)},
+    {extra:true}, {timestampMillis:-1}, {createdAt:new Date(0)}, {updatedAt:new Date(0)}
+  ]) await assertFails(col.doc().set({...data,...change}));
+  const {note,...missingField} = data;
+  await assertFails(col.doc().set(missingField));
+});
+
+test('feedback writes stop when the profile or its grant is disabled', async () => {
+  const data = await feedbackFixture();
+  const col = records(dbFor(memberA),'workout_feedback');
+  await env.withSecurityRulesDisabled(async context => {
+    await records(context.firestore(),'clients').doc('client-a').update({active:false});
+  });
+  await assertFails(col.doc().set(data));
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await records(db,'clients').doc('client-a').update({active:true});
+    await grant(db,memberA).update({active:false});
+  });
+  await assertFails(col.doc().set(data));
+});
