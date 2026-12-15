@@ -32,7 +32,10 @@ before(async()=>{
     batch.set(db.doc(root+'student_access/'+member),{active:true,clientId:'a',accessVersion:0,confirmedAt:new Date(Date.now()-60000)});
     for (const clientId of ['a','b']) {
       for (const kind of kinds) {
-        const data = kind==='clients' ? {active:true} : kind==='workout_plan_items' ? {planId:clientId} : {clientId};
+        const data = kind==='clients' ? {
+          userId:studio,name:'Teste',active:true,phone:'000000001',notes:'',newClient:false,
+          birthDate:'',loginPinHash:'',createdAt:new Date(),updatedAt:new Date()
+        } : kind==='workout_plan_items' ? {planId:clientId} : {clientId};
         batch.set(db.doc(root+kind+'/'+clientId),data);
       }
     }
@@ -240,12 +243,8 @@ function writeFixture() {
 }
 
 test('profile updates keep the phone, identity and administrative fields intact',async()=>{
-  const {db,owner,common,stamp} = writeFixture();
+  const {db,stamp} = writeFixture();
   const client = db.doc(root+'clients/a');
-  for (const id of ['a','b']) {
-    await owner.doc(root+'clients/'+id).set({...common,name:'Teste',active:true,phone:'000000001',
-      notes:'',newClient:false,birthDate:'',loginPinHash:''},{merge:true});
-  }
   await client.update({birthDate:'2000-01-02',updatedAt:stamp});
   await denied(db.doc(root+'clients/b').update({birthDate:'2000-01-02',updatedAt:stamp}));
   for (const change of [{phone:'000000002'},{active:false},{monthlyFeeEur:1},{weeklySessionLimit:2},

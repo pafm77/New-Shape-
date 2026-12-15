@@ -21,6 +21,7 @@ function fixture() {
   ]);
   const writes = [];
   const reads = [];
+  const counts = {queries:0,documents:0};
   let beforeTransaction;
   const snapshot = path=>({id:path.split('/').pop(),exists:values.has(path),data:()=>values.get(path)});
   const db = {
@@ -35,7 +36,10 @@ function fixture() {
             assert.deepEqual(week,['weekKey','==',weekKey]);
             return {get:async options=>{
               assert.equal(options.source,'server');
-              return {docs:[...values.keys()].filter(k=>k.startsWith('bookings/')).map(snapshot)};
+              const docs = [...values.keys()].filter(k=>k.startsWith('bookings/')).map(snapshot);
+              counts.queries++;
+              counts.documents+=docs.length;
+              return {docs};
             }};
           }};
         }
@@ -51,7 +55,7 @@ function fixture() {
       });
     }
   };
-  return {values,writes,reads,interleave:fn=>{beforeTransaction=fn;},
+  return {values,writes,reads,counts,interleave:fn=>{beforeTransaction=fn;},
     save:options=>savePortalWeek(db,{...base,...options},stamp,settings=>settings.cutoffMinutes)};
 }
 
@@ -132,4 +136,38 @@ test('a no-op week does not write or clear an unrelated reply',async()=>{
   values.set('week_responses/'+weekKey+'_a',{userId:studioId,weekKey,clientId:'other'});
   assert.deepEqual(await save({digest}),{saved:false});
   assert.deepEqual(writes,[]);
+});
+
+test('one weekly query and no duplicate reads or writes inside each transaction attempt',async()=>{
+  const pending = {...booking,status:'PENDING'};
+  const personal = {...booking,id:'private',sessionId:'two'};
+  const answer = {weekKey,clientId,userId:studioId,status:'UNAVAILABLE'};
+  // The totals below count calls inside one transaction attempt, excluding
+  // the initial query and any rule checks. They do not predict billing.
+  const cases = [
+    {rows:[],selected:['one'],expected:[6,1]},
+    {rows:[],selected:['one','two'],expected:[8,2]},
+    {rows:[pending],selected:['one'],expected:[7,0]},
+    {rows:[pending],selected:[],expected:[7,1]},
+    {rows:[booking],selected:[],expected:[7,2]},
+    {rows:[booking],selected:['two'],expected:[8,3]},
+    {rows:[booking],selected:[],unavailable:true,expected:[7,3]},
+    {rows:[],selected:[],unavailable:true,answer,expected:[5,0]},
+    {rows:[],selected:['one'],answer,expected:[6,2]},
+    {rows:[booking],selected:[],screen:[pending],stale:true,expected:[7,0]},
+    {rows:[personal,booking],selected:[],unavailable:true,screen:[booking],expected:[9,3]},
+  ];
+  for (const c of cases) {
+    const {values,writes,reads,save,counts} = fixture();
+    if (c.answer) values.set('week_responses/'+weekKey+'_a',c.answer);
+    for (const row of c.rows) values.set('bookings/'+row.id,row);
+    if (c.rows.includes(personal)) values.get('sessions/two').ptPrivatePersonal=true;
+    const digest = await studentWeekDigest(c.screen ?? c.rows);
+    const result = await save({selected:c.selected,unavailable:c.unavailable ?? false,digest});
+    assert.equal(result.saved,!c.stale);
+    assert.deepEqual(counts,{queries:1,documents:c.rows.length});
+    assert.equal(new Set(reads).size,reads.length);
+    assert.equal(new Set(writes.map(r=>r[1])).size,writes.length);
+    assert.deepEqual([reads.length,writes.length],c.expected);
+  }
 });

@@ -8,13 +8,18 @@ case "${1:-}" in
 esac
 log="$(mktemp "${RUNNER_TEMP:?}/ns-android.XXXXXX")"
 build() {
-  bash ./gradlew :app:assembleDebug "$target" --no-daemon --stacktrace 2>&1 | tee "$log"
+  bash ./gradlew :app:assembleDebug "$target" --no-daemon --stacktrace "$@" 2>&1 | tee "$log"
 }
 if build; then exit 0; fi
 if grep -Eq 'Received status code 429 from server|Plugin .* was not found in any of the following sources:' "$log"; then
   echo "::warning::Dependency resolution failed; retrying the same build once after 20 seconds"
   sleep 20
-  if build; then exit 0; fi
+  if build --max-workers=2; then exit 0; fi
+  if grep -Fq 'Received status code 429 from server' "$log"; then
+    echo "::warning::Dependency server still rate limited. Final retry after 75 seconds"
+    sleep 75
+    if build --max-workers=1; then exit 0; fi
+  fi
 fi
 # Include location and category only. Do not copy raw diagnostic text, user
 # data, paths outside the source tree or environment values into annotations.

@@ -23,7 +23,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { nextBookedCount, planBookingChange, planStudentWeek, studentBookingIds, studentWeekDigest, type BookingAction } from './bookingChanges';
+import { nextBookedCount, planBookingChange, planStudentWeek, rethrowConfirmationError, studentBookingIds, studentWeekDigest, type BookingAction } from './bookingChanges';
 import { createPortalAccess } from './portalAccess';
 import { canReplacePin } from './studentSession';
 import {
@@ -2322,7 +2322,12 @@ export async function removeBooking(
 export async function confirmClientBookings(
   uid:string, bookings:BookingRecord[], _sessionsById?:Map<string,TrainingSessionRecord>
 ):Promise<void> {
-  return changeBookings(uid,'confirm',bookings.map(expected=>({id:expected.id,expected})));
+  try {
+    await changeBookings(uid,'confirm',bookings.map(expected=>({id:expected.id,expected})));
+  } catch (error) {
+    return rethrowConfirmationError(error,uid,bookings,()=>auth.currentUser?.uid,
+      async id=>!(await getDocFromServer(doc(subcol(uid,'bookings'),id))).exists());
+  }
 }
 
 export async function restoreBookings(

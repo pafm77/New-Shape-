@@ -102,3 +102,23 @@ test('the weekly screen digest is order independent and binds all displayed book
     assert.notEqual(a,await studentWeekDigest([{...pending,...change},other]));
   }
 });
+
+test('only a verified withdrawal changes the trainer error, never an unreadable or existing booking',async()=>{
+  const {rethrowConfirmationError} = await import('../src/services/bookingChanges.ts');
+  const failure = Object.assign(Error('rejected'),{code:'permission-denied'});
+  let current = 'studio';
+  const check = (probe,records=[pending],error=failure)=>rethrowConfirmationError(
+    error,'studio',records,()=>current,probe);
+  const original = e=>e===failure;
+  await assert.rejects(check(async id=>id===pending.id),/A marcação foi alterada/);
+  await assert.rejects(check(async()=>false),original);
+  await assert.rejects(check(async()=>{throw Error('offline');}),original);
+  let probes = 0;
+  const count = async()=>{ probes++; return true; };
+  await assert.rejects(check(count,[pending,confirmed]),original);
+  await assert.rejects(check(count,[cancelled]),original);
+  await assert.rejects(check(count,[pending],Error('offline')),/offline/);
+  await assert.rejects(check(async()=>{current='other';return true;}),original);
+  await assert.rejects(check(count),original);
+  assert.equal(probes,0);
+});

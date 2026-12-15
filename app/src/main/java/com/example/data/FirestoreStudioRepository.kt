@@ -2020,7 +2020,25 @@ class FirestoreStudioRepository(
     suspend fun confirmClientBookings(
         bookings: List<BookingRecord>,
         @Suppress("UNUSED_PARAMETER") sessionsById: Map<String, TrainingSessionRecord> = emptyMap()
-    ): Result<Unit> = changeBookings(BookingAction.CONFIRM, bookings.map { it.id to it })
+    ): Result<Unit> {
+        val result = changeBookings(BookingAction.CONFIRM, bookings.map { it.id to it })
+        val error = result.exceptionOrNull() as? FirebaseFirestoreException ?: return result
+        val booking = bookings.singleOrNull() ?: return result
+        val uid = booking.userId
+        if (error.code !in listOf(FirebaseFirestoreException.Code.PERMISSION_DENIED, FirebaseFirestoreException.Code.NOT_FOUND) ||
+            booking.status == BookingStatus.CANCELLED.name || auth.currentUser?.uid != uid) return result
+        // Confirm absence using the server, never a cached or denied result.
+        val current = try {
+            userDoc(uid).collection("bookings").document(booking.id)
+                .get(com.google.firebase.firestore.Source.SERVER).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return result
+        }
+        if (current.exists() || auth.currentUser?.uid != uid) return result
+        return Result.failure(IllegalStateException("A marcação foi alterada. Atualiza a agenda antes de continuar."))
+    }
 
     suspend fun restoreBookings(
         snapshots: List<BookingRecord>,

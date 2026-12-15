@@ -104,3 +104,19 @@ export async function studentBookingIds(
     return 'ns2_'+await digestHex(base+'\0'+i);
   }));
 }
+
+// A concurrent removal can make the emulator reject an update before it
+// reports a transaction conflict. Preserve a denial unless absence is proven.
+export async function rethrowConfirmationError(
+  error:unknown, uid:string, bookings:BookingRecord[], currentUser:()=>string|undefined,
+  missingOnServer:(id:string)=>Promise<boolean>
+):Promise<never> {
+  const code = (error as {code?:string})?.code;
+  const booking = bookings[0];
+  if ((code==='permission-denied' || code==='not-found') && bookings.length===1 &&
+      booking.userId===uid && booking.status!=='CANCELLED' && currentUser()===uid) {
+    const missing = await missingOnServer(booking.id).catch(()=>false);
+    if (missing && currentUser()===uid) return stale();
+  }
+  throw error;
+}
