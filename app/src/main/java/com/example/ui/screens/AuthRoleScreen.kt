@@ -48,7 +48,7 @@ fun AuthRoleScreen(
     userEmail: String,
     onSignOut: () -> Unit,
     onEnterPt: () -> Unit,
-    onEnterStudent: (String) -> Unit,
+    onEnterStudent: (String, String) -> Unit,
     onSetStudentPin: (String, String, (Boolean) -> Unit) -> Unit,
     onRegisterNewStudent: (String, String, String, String) -> Unit
 ) {
@@ -79,7 +79,7 @@ fun AuthRoleScreen(
     }
 
     val pendingClient = remember(clients, pendingClientId) {
-        pendingClientId?.let { id -> clients.find { it.id == id } }
+        pendingClientId?.let { id -> clients.find { it.id == id && it.active } }
     }
     val pendingFirstName = pendingClient?.name?.trim()?.split(" ")?.firstOrNull().orEmpty()
         .ifBlank { pendingClient?.name.orEmpty() }
@@ -277,7 +277,7 @@ fun AuthRoleScreen(
                         onClick = {
                             val target = pendingClient
                             if (target.loginPinHash.isBlank()) {
-                                onEnterStudent(target.id)
+                                onEnterStudent(target.id, target.loginPinHash)
                                 return@GoldPrimaryButton
                             }
                             if (System.currentTimeMillis() < lockoutUntilMs) {
@@ -296,7 +296,7 @@ fun AuthRoleScreen(
                                     failedAttempts = 0
                                     lockoutUntilMs = 0L
                                     pinInput = ""
-                                    onEnterStudent(target.id)
+                                    onEnterStudent(target.id, target.loginPinHash)
                                 } else {
                                     pinInput = ""
                                     val next = failedAttempts + 1
@@ -429,7 +429,7 @@ fun AuthRoleScreen(
                                     if (ok) {
                                         pinInput = ""
                                         pinConfirmInput = ""
-                                        onEnterStudent(targetId)
+                                        onEnterStudent(targetId, hash)
                                     } else {
                                         studentError = "Não foi possível guardar o PIN. Podes entrar sem PIN e tentar em Definições."
                                     }
@@ -443,7 +443,7 @@ fun AuthRoleScreen(
                     Spacer(Modifier.height(8.dp))
                     DarkSecondaryButton(
                         text = "Agora não · Entrar sem PIN",
-                        onClick = { onEnterStudent(pendingClient.id) },
+                        onClick = { onEnterStudent(pendingClient.id, "") },
                         modifier = Modifier.fillMaxWidth().testTag("student_setup_pin_skip_button")
                     )
 
@@ -654,6 +654,10 @@ fun AuthRoleScreen(
                                     return@GoldPrimaryButton
                                 }
                                 val existing = clients.find { it.phone == clean }
+                                if (existing?.active == false) {
+                                    studentError = "Não foi possível iniciar sessão. Contacta o teu treinador."
+                                    return@GoldPrimaryButton
+                                }
                                 if (existing != null) {
                                     pendingClientId = existing.id
                                     pinInput = ""
@@ -702,6 +706,10 @@ fun AuthRoleScreen(
                                     return@GoldPrimaryButton
                                 }
                                 val existing = clients.find { it.phone == clean }
+                                if (existing?.active == false) {
+                                    studentError = "Não foi possível iniciar sessão. Contacta o teu treinador."
+                                    return@GoldPrimaryButton
+                                }
                                 if (existing != null) {
                                     isRegisterMode = false
                                     pendingClientId = existing.id

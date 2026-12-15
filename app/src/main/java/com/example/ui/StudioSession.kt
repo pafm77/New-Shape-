@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
 import com.example.data.FirestoreStudioRepository
+import com.example.data.model.ClientRecord
 import com.example.data.model.PtAccountRecord
 import com.example.data.model.isSuperAdminEmail
 import com.google.firebase.auth.FirebaseAuth
@@ -72,4 +73,11 @@ internal class StudioSession(
         observer?.cancel()
         viewModelStore.clear()
     }
+}
+
+// In-memory confirmation scoped to this studio's ViewModel. Do not persist it
+// or include the verified value in logs, saved state or generated toString().
+internal class StudentSelection(val id: String, private val verifiedHash: String) {
+    fun resolve(clients: List<ClientRecord>): ClientRecord? =
+        clients.find { id.isNotBlank() && it.id == id && it.active && it.loginPinHash == verifiedHash }
 }

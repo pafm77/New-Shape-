@@ -98,7 +98,7 @@ data class StudioUiState(
             ?: SeedCatalog.pickDefaultWeekForDate(weeks)
 
     val activeStudent: ClientRecord?
-        get() = clients.find { it.id == activeStudentId }
+        get() = clients.find { it.id == activeStudentId && it.active }
 
     val pendingQueue: List<PendingConfirmationCard>
         get() {
@@ -208,7 +208,7 @@ class NewShapeViewModel(
     private val isSuperAdmin: Boolean = isSuperAdminEmail(currentUserEmail)
 
     private val _role = MutableStateFlow(AppRole.ROLE_SELECTOR)
-    private val _activeStudentId = MutableStateFlow<String?>(null)
+    private val studentSelection = MutableStateFlow<StudentSelection?>(null)
     private val _selectedWeekKey = MutableStateFlow(SeedCatalog.formatWeekKey(SeedCatalog.mondayOf()))
     private val _waitingWhatsApp = MutableStateFlow(false)
     private val _undoSnapshot = MutableStateFlow<UndoConfirmationSnapshot?>(null)
@@ -418,7 +418,9 @@ class NewShapeViewModel(
     }
 
     private val baseDataFlow = combine(
-        repository.observeClients(currentUserId),
+        repository.observeClients(currentUserId).onEach { clients ->
+            studentSelection.update { selection -> selection?.takeIf { it.resolve(clients) != null } }
+        },
         scheduleDataFlow
     ) { clients, sched ->
         BaseSlice(clients, sched.weeks, sched.sessions, sched.bookings, sched.weekResponses)
@@ -475,14 +477,14 @@ class NewShapeViewModel(
 
     private val controlFlow = combine(
         _role,
-        _activeStudentId,
+        studentSelection,
         _selectedWeekKey,
         _waitingWhatsApp,
         combine(_undoSnapshot, _includeFullHistory, _paymentsLoaded) { undo, fullHist, payLoaded ->
             Triple(undo, fullHist, payLoaded)
         }
-    ) { role, studentId, weekKey, waitingWa, (undo, fullHist, payLoaded) ->
-        ControlSlice(role, studentId, weekKey, waitingWa, undo, fullHist, payLoaded)
+    ) { role, selection, weekKey, waitingWa, (undo, fullHist, payLoaded) ->
+        ControlSlice(role, selection, weekKey, waitingWa, undo, fullHist, payLoaded)
     }
 
     val streamState: StateFlow<StudioStreamState> = combine(
@@ -504,7 +506,7 @@ class NewShapeViewModel(
             ptNotifications = admin.ptNotifications,
             pendingWhatsAppPrompt = admin.pendingWhatsAppPrompt,
             role = ctrl.role,
-            activeStudentId = ctrl.activeStudentId ?: base.clients.firstOrNull { it.active }?.id,
+            activeStudentId = ctrl.selection?.resolve(base.clients)?.id,
             selectedWeekKey = ctrl.selectedWeekKey.ifBlank {
                 SeedCatalog.pickDefaultWeekForDate(base.weeks)?.weekKey
                     ?: SeedCatalog.formatWeekKey(SeedCatalog.mondayOf())
@@ -589,8 +591,19 @@ class NewShapeViewModel(
         _role.value = AppRole.PT
     }
 
-    fun enterStudentMode(studentId: String? = null) {
-        if (studentId != null) _activeStudentId.value = studentId
+    // Only the explicit preview action of an approved trainer may choose
+    // an initial profile. A student session never substitutes a classmate.
+    fun enterStudentMode() {
+        val data = currentData ?: return
+        if (_role.value != AppRole.PT || !data.isPtApproved) return
+        val preview = data.activeStudent ?: data.clients.firstOrNull { it.active }
+        studentSelection.value = preview?.let { StudentSelection(it.id, it.loginPinHash) }
+        _role.value = AppRole.STUDENT
+    }
+
+    fun enterStudentMode(studentId: String, verifiedHash: String) {
+        if (_role.value != AppRole.ROLE_SELECTOR) return
+        studentSelection.value = StudentSelection(studentId, verifiedHash)
         _role.value = AppRole.STUDENT
     }
 
@@ -617,8 +630,7 @@ class NewShapeViewModel(
                 loginPinHash = loginPinHash
             )
                 .onSuccess { newId ->
-                    _activeStudentId.value = newId
-                    _role.value = AppRole.STUDENT
+                    enterStudentMode(newId, loginPinHash)
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage ?: "Erro ao registar aluno." }
         }
@@ -651,9 +663,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.deleteClientAccount(client.id)
                 .onSuccess {
-                    if (_activeStudentId.value == client.id) {
-                        _activeStudentId.value = null
-                    }
+                    studentSelection.update { it?.takeUnless { selected -> selected.id == client.id } }
                     if (paymentsFetched) ensurePaymentsLoaded(force = true)
                     if (trainingGate.hasStartedOrLoaded) ensureTrainingPlansLoaded(true)
                     if (logsGate.hasStartedOrLoaded) ensureLogsLoaded(true)
@@ -671,10 +681,14 @@ class NewShapeViewModel(
     }
 
     fun selectStudentProfile(studentId: String) {
-        _activeStudentId.value = studentId
+        val data = currentData ?: return
+        if (_role.value != AppRole.PT || !data.isPtApproved) return
+        val student = data.clients.find { it.id == studentId && it.active } ?: return
+        studentSelection.value = StudentSelection(student.id, student.loginPinHash)
     }
 
     fun backToRoleSelector() {
+        studentSelection.value = null
         _role.value = AppRole.ROLE_SELECTOR
     }
 
@@ -2257,7 +2271,7 @@ private data class ExtraSlice(
 
 private data class ControlSlice(
     val role: AppRole,
-    val activeStudentId: String?,
+    val selection: StudentSelection?,
     val selectedWeekKey: String,
     val waitingWhatsAppReturn: Boolean,
     val undoSnapshot: UndoConfirmationSnapshot?,

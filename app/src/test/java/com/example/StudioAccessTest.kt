@@ -3,6 +3,7 @@ package com.example
 import com.example.data.model.ClientRecord
 import com.example.data.model.PtAccountRecord
 import com.example.ui.StudioUiState
+import com.example.ui.StudentSelection
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -30,5 +31,24 @@ class StudioAccessTest {
         assertEquals(mine, selected.activeStudent)
         assertNull(selected.copy(clients = listOf(other)).activeStudent)
         assertNull(selected.copy(activeStudentId = null).activeStudent)
+    }
+
+    @Test fun studentConfirmationIsBoundToTheActiveProfileAndVerifiedPinVersion() {
+        val mine = ClientRecord(id = "mine", active = true, loginPinHash = "version-a")
+        val selected = StudentSelection(mine.id, mine.loginPinHash)
+        assertEquals(mine, selected.resolve(listOf(mine)))
+        assertNull(selected.resolve(listOf(mine.copy(id = "other"))))
+        assertNull(selected.resolve(listOf(mine.copy(active = false))))
+        assertNull(selected.resolve(listOf(mine.copy(loginPinHash = "version-b"))))
+        assertNull(selected.resolve(emptyList()))
+        assertNull(state.copy(activeStudentId = mine.id, clients = listOf(mine.copy(active = false))).activeStudent)
+    }
+
+    @Test fun optionalPinConfirmationStopsWhenAPinIsCreated() {
+        val legacy = ClientRecord(id = "legacy", active = true)
+        val selected = StudentSelection(legacy.id, "")
+        assertEquals(legacy, selected.resolve(listOf(legacy)))
+        assertNull(selected.resolve(listOf(legacy.copy(loginPinHash = "new"))))
+        assertNull(StudentSelection("", "").resolve(listOf(legacy.copy(id = ""))))
     }
 }

@@ -107,7 +107,7 @@ private fun AwaitingApproval(email: String, status: String, performSignOut: () -
             userEmail = email,
             onSignOut = performSignOut,
             onEnterPt = { showSelector = false },
-            onEnterStudent = { showSelector = false },
+            onEnterStudent = { _, _ -> showSelector = false },
             onSetStudentPin = { _, _, done -> done(false) },
             onRegisterNewStudent = { _, _, _, _ -> showSelector = false }
         )
@@ -200,7 +200,7 @@ private fun StudioRoles(
             userEmail = email,
             onSignOut = performSignOut,
             onEnterPt = { studioViewModel.enterPtMode() },
-            onEnterStudent = { id -> studioViewModel.enterStudentMode(id) },
+            onEnterStudent = { id, hash -> studioViewModel.enterStudentMode(id, hash) },
             onSetStudentPin = { clientId, pinHash, onDone ->
                 studioViewModel.updateClientPinHash(
                     clientId = clientId,
