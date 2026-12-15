@@ -1,3 +1,4 @@
+import { bookingClientFilter, selectedBookingClient } from '../services/bookingSelection';
 import React, { useEffect, useMemo, useState } from 'react';
 import { EyeOff, Plus, Search } from 'lucide-react';
 import { ClientRecord, trainingTypeShortLabel } from '../types/studio';
@@ -81,21 +82,11 @@ export const PrivatePersonalSessionModal: React.FC<PrivatePersonalSessionModalPr
     setClientId(preferred);
   }, [open, initialClientId, initialDateMs, sortedActiveClients]);
 
-  const filteredClients = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return sortedActiveClients;
-    return sortedActiveClients.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        (c.phone && c.phone.replace(/\D/g, '').includes(q.replace(/\D/g, '')))
-    );
-  }, [sortedActiveClients, search]);
-
-  const selectedClient =
-    filteredClients.find((c) => c.id === clientId) ||
-    sortedActiveClients.find((c) => c.id === clientId) ||
-    filteredClients[0] ||
-    null;
+  const filteredClients = useMemo(
+    () => sortedActiveClients.filter(bookingClientFilter(search)),
+    [sortedActiveClients, search]
+  );
+  const selectedClient = selectedBookingClient(filteredClients, clientId);
 
   const handleSave = async () => {
     if (!selectedClient) return;

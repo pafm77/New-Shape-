@@ -1,3 +1,4 @@
+import { bookingClientFilter, selectedBookingClient } from '../services/bookingSelection';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
@@ -156,29 +157,20 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
   const unbookedClientsCount = activeClients.length - bookedClientsCount;
 
   const filteredClients = useMemo(() => {
-    const q = clientQuery.trim().toLowerCase();
+    const matches = bookingClientFilter(clientQuery);
     return activeClients.filter((c) => {
       const st = clientWeekBookingCounts.get(c.id);
       const totalBooked = (st?.confirmed ?? 0) + (st?.pending ?? 0);
       if (bookingStatusFilter === 'BOOKED' && totalBooked === 0) return false;
       if (bookingStatusFilter === 'UNBOOKED' && totalBooked > 0) return false;
-      if (!q) return true;
-      return (
-        c.name.toLowerCase().includes(q) ||
-        (c.phone && c.phone.replace(/\D/g, '').includes(q.replace(/\D/g, '')))
-      );
+      return matches(c);
     });
   }, [activeClients, clientQuery, bookingStatusFilter, clientWeekBookingCounts]);
 
-  const effectiveClient = useMemo(() => {
-    return (
-      filteredClients.find((c) => c.id === selectedClientId) ||
-      filteredClients[0] ||
-      activeClients.find((c) => c.id === selectedClientId) ||
-      activeClients[0] ||
-      null
-    );
-  }, [activeClients, filteredClients, selectedClientId]);
+  const effectiveClient = useMemo(
+    () => selectedBookingClient(filteredClients, selectedClientId),
+    [filteredClients, selectedClientId]
+  );
 
   const weekSessions = useMemo(
     () =>

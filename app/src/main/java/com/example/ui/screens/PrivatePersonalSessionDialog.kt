@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.data.bookingClientFilter
+import com.example.data.selectedBookingClient
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -65,11 +67,7 @@ internal fun PrivatePersonalSessionDialog(
 
     var searchQuery by remember { mutableStateOf("") }
     val filteredClients = remember(sortedClients, searchQuery) {
-        val q = searchQuery.trim().lowercase()
-        if (q.isBlank()) sortedClients
-        else sortedClients.filter {
-            it.name.lowercase().contains(q) || it.phone.contains(q)
-        }
+        sortedClients.filter(bookingClientFilter(searchQuery))
     }
 
     var selectedClientId by remember(initialClientId, sortedClients) {
@@ -80,9 +78,7 @@ internal fun PrivatePersonalSessionDialog(
     }
     var clientMenuExpanded by remember { mutableStateOf(false) }
 
-    val selectedClient = filteredClients.find { it.id == selectedClientId }
-        ?: sortedClients.find { it.id == selectedClientId }
-        ?: filteredClients.firstOrNull()
+    val selectedClient = selectedBookingClient(filteredClients, selectedClientId)
 
     var dateMillis by remember(initialDateMillis) { mutableLongStateOf(normalizeDayStart(initialDateMillis)) }
     var hour by remember { mutableIntStateOf(18) }

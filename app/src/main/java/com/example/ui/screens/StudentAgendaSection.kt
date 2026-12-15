@@ -184,35 +184,44 @@ internal fun StudentAgendaSection(
     val context = LocalContext.current
     val bookingActionBusy by viewModel.bookingActionBusy.collectAsStateWithLifecycle()
     val firstName = student.name.trim().split(" ").firstOrNull().orEmpty()
-    val publishedWeeks = remember(state.weeks) { state.weeks.filter { it.published } }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    // Reuse the agenda clock for date changes. The history below still uses every week.
+    val today = remember(nowMs) {
+        Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val sunday = remember(today) { SeedCatalog.isSundayDate(today) }
+    val target = remember(today) { SeedCatalog.studentBookingTargetMillis(today) }
+    val allPublishedWeeks = remember(state.weeks) { state.weeks.filter { it.published } }
+    val publishedWeeks = remember(allPublishedWeeks, today) {
+        SeedCatalog.filterStudentBookingWeeks(allPublishedWeeks, today)
+    }
+    val defaultWeek = remember(allPublishedWeeks, today) {
+        SeedCatalog.pickStudentDefaultWeek(allPublishedWeeks, today)
+    }
     var subTab by remember { mutableIntStateOf(0) } // 0 = Horários (Marcar), 1 = Marcações (Confirmados)
     val expansion = rememberAchievementExpansion(state.currentUserId, student.id)
-    var selectedWeekKey by remember { mutableStateOf("") }
-    var userChangedWeek by remember { mutableStateOf(false) }
-
-    LaunchedEffect(publishedWeeks) {
-        if (publishedWeeks.isEmpty()) return@LaunchedEffect
-        val stillValid = publishedWeeks.any { it.weekKey == selectedWeekKey }
-        if (!userChangedWeek || !stillValid) {
-            selectedWeekKey = SeedCatalog.pickDefaultWeekForDate(publishedWeeks)?.weekKey.orEmpty()
-        }
-    }
-
-    val weekIndex = remember(publishedWeeks, selectedWeekKey) {
+    var selectedWeekKey by remember(today, student.id, state.currentUserId) { mutableStateOf("") }
+    val weekIndex = remember(publishedWeeks, selectedWeekKey, defaultWeek) {
         val idx = publishedWeeks.indexOfFirst { it.weekKey == selectedWeekKey }
-        if (idx >= 0) idx
-        else {
-            val def = SeedCatalog.pickDefaultWeekForDate(publishedWeeks)
-            publishedWeeks.indexOfFirst { it.weekKey == def?.weekKey }.coerceAtLeast(0)
-        }
+        if (idx >= 0) idx else publishedWeeks.indexOfFirst { it.weekKey == defaultWeek?.weekKey }.coerceAtLeast(0)
     }
     val currentWeek = publishedWeeks.getOrNull(weekIndex)
-    val todayPublishedWeek = remember(publishedWeeks) {
-        publishedWeeks.firstOrNull { SeedCatalog.isWeekContainingDate(it) }
+    val targetPublishedWeek = remember(publishedWeeks, target) {
+        publishedWeeks.firstOrNull { SeedCatalog.isWeekContainingDate(it, target) }
     }
-    val isViewingCurrentWeek = remember(currentWeek) {
-        SeedCatalog.isWeekContainingDate(currentWeek)
-    }
+    val isViewingTargetWeek = currentWeek != null && currentWeek.weekKey == targetPublishedWeek?.weekKey
 
     val studioDefaultLeadMinutes = state.settings.effectiveReminderLeadMinutes()
     var hasNotifPerm by remember { mutableStateOf(WorkoutNotificationHelper.hasNotificationPermission(context)) }
@@ -307,13 +316,6 @@ internal fun StudentAgendaSection(
     }
 
     val cutoffMs = state.settings.effectiveCutoffMinutes() * 60_000L
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000L)
-            nowMs = System.currentTimeMillis()
-        }
-    }
     val hasConfirmedInWeek = existingBookings.any { it.status == BookingStatus.CONFIRMED.name }
     val canEditExisting = existingBookings.isEmpty() || !hasConfirmedInWeek || state.settings.clientsCanEdit
     val weeklyLimit = student.weeklySessionLimit.coerceAtLeast(0)
@@ -729,8 +731,9 @@ internal fun StudentAgendaSection(
                 item {
                     EmptyStateBox(
                         icon = Icons.Default.EventBusy,
-                        title = "Sem semanas publicadas",
-                        subtitle = "O teu PT ainda está a preparar os horários desta semana."
+                        title = if (sunday) "Horários da próxima semana ainda não publicados" else "Sem semanas publicadas",
+                        subtitle = if (sunday) "O teu PT ainda está a preparar os horários da próxima semana."
+                            else "O teu PT ainda está a preparar os horários desta semana."
                     )
                 }
                 return@LazyColumn
@@ -749,7 +752,6 @@ internal fun StudentAgendaSection(
                             onClick = {
                                 val prev = publishedWeeks.getOrNull(weekIndex - 1)
                                 if (prev != null) {
-                                    userChangedWeek = true
                                     selectedWeekKey = prev.weekKey
                                 }
                             },
@@ -767,23 +769,26 @@ internal fun StudentAgendaSection(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = if (isViewingCurrentWeek) "Semana atual" else "Semana",
+                                    text = when {
+                                        !isViewingTargetWeek -> "Semana"
+                                        sunday -> "Próxima semana"
+                                        else -> "Semana atual"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = NewShapeGold
                                 )
-                                if (!isViewingCurrentWeek && todayPublishedWeek != null) {
+                                if (!isViewingTargetWeek && targetPublishedWeek != null) {
                                     Surface(
                                         onClick = {
-                                            userChangedWeek = true
-                                            selectedWeekKey = todayPublishedWeek.weekKey
+                                            selectedWeekKey = targetPublishedWeek.weekKey
                                         },
                                         color = NewShapeGoldMuted,
                                         shape = RoundedCornerShape(99.dp),
                                         border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.6f))
                                     ) {
                                         Text(
-                                            text = "Ir para atual",
+                                            text = if (sunday) "Ir para próxima" else "Ir para atual",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = NewShapeGoldBright,
@@ -808,7 +813,6 @@ internal fun StudentAgendaSection(
                             onClick = {
                                 val next = publishedWeeks.getOrNull(weekIndex + 1)
                                 if (next != null) {
-                                    userChangedWeek = true
                                     selectedWeekKey = next.weekKey
                                 }
                             },

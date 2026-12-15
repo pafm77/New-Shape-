@@ -1,4 +1,4 @@
-import { ExerciseRecord } from '../types/studio';
+import type { ExerciseRecord } from '../types/studio';
 
 function ex(
   csvId: number,

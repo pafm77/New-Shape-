@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import com.example.data.bookingClientFilter
+import com.example.data.selectedBookingClient
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -123,8 +125,7 @@ internal fun PtTrainingMarcacoesSection(
     val unbookedClientsCount = (activeClients.size - bookedClientsCount).coerceAtLeast(0)
 
     val filteredClients = remember(activeClients, searchQuery, bookingStatusFilter, clientWeekBookingCounts) {
-        val q = searchQuery.trim().lowercase()
-        val qDigits = q.filter(Char::isDigit)
+        val matches = bookingClientFilter(searchQuery)
         activeClients.filter { c ->
             val counts = clientWeekBookingCounts[c.id]
             val hasWeekBooking = ((counts?.first ?: 0) + (counts?.second ?: 0)) > 0
@@ -133,15 +134,10 @@ internal fun PtTrainingMarcacoesSection(
                 "UNBOOKED" -> !hasWeekBooking
                 else -> true
             }
-            val matchesSearch = q.isBlank() ||
-                c.name.lowercase().contains(q) ||
-                (qDigits.isNotEmpty() && c.phone.filter(Char::isDigit).contains(qDigits))
-            matchesStatus && matchesSearch
+            matchesStatus && matches(c)
         }
     }
-    val selectedClient = activeClients.find { it.id == selectedClientId }
-        ?: filteredClients.firstOrNull()
-        ?: activeClients.firstOrNull()
+    val selectedClient = selectedBookingClient(filteredClients, selectedClientId)
 
     var clientMenuExpanded by remember { mutableStateOf(false) }
 

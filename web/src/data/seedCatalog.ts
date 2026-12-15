@@ -1,4 +1,4 @@
-import {
+import type {
   ClientRecord,
   ExerciseRecord,
   FidelizacaoRecord,
@@ -7,7 +7,7 @@ import {
   TrainingSessionRecord,
   TrainingWeekRecord,
 } from '../types/studio';
-import { CSV_TABLE_EXERCISES, DEFAULT_MUSCLE_GROUPS } from './exerciseTableCatalog';
+import { CSV_TABLE_EXERCISES, DEFAULT_MUSCLE_GROUPS } from './exerciseTableCatalog.ts';
 
 export { DEFAULT_MUSCLE_GROUPS };
 
@@ -107,6 +107,49 @@ export function pickDefaultWeekForDate(
     .sort((a, b) => a.startDateMillis - b.startDateMillis)[0];
   if (upcoming) return upcoming;
   return [...weeks].sort((a, b) => b.startDateMillis - a.startDateMillis)[0] || null;
+}
+
+export function isSundayDate(date: Date = new Date()): boolean {
+  return date.getDay() === 0;
+}
+
+/**
+ * For student workout bookings ONLY:
+ * - On Sunday, returns tomorrow (Monday of the following week) so students always see next week's days.
+ * - Monday through Saturday, returns the current date unchanged.
+ */
+export function getStudentBookingTargetDate(now: Date = new Date()): Date {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0);
+  if (d.getDay() === 0) {
+    d.setDate(d.getDate() + 1);
+  }
+  return d;
+}
+
+/**
+ * On Sunday ONLY, restricts student booking weeks to next week onward so the finished week is never shown.
+ * Monday through Saturday, returns all published weeks unchanged.
+ */
+export function filterStudentBookingWeeks(
+  publishedWeeks: TrainingWeekRecord[],
+  now: Date = new Date()
+): TrainingWeekRecord[] {
+  if (!isSundayDate(now)) return publishedWeeks;
+  const targetDate = getStudentBookingTargetDate(now);
+  const nextMondayMs = getMondayOfWeek(targetDate).getTime();
+  return publishedWeeks.filter(
+    (w) =>
+      isWeekContainingDate(w, targetDate) ||
+      w.startDateMillis >= nextMondayMs - 12 * 3_600_000
+  );
+}
+
+export function pickStudentDefaultWeek(
+  publishedWeeks: TrainingWeekRecord[],
+  now: Date = new Date()
+): TrainingWeekRecord | null {
+  const eligible = filterStudentBookingWeeks(publishedWeeks, now);
+  return pickDefaultWeekForDate(eligible, getStudentBookingTargetDate(now));
 }
 
 export function formatDayDate(date: Date): string {
