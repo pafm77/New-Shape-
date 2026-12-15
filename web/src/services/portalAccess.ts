@@ -25,8 +25,8 @@ export function createPortalAccess(studioId: string, memberUid: string) {
     begin: (phone: string): Promise<PortalChallenge> => send({action:'begin',phone}),
     hint: (hint: string): Promise<PortalChallenge | {mode:'phone'}> => send({action:'begin',hint}),
     verify: (ticket:string, value:string): Promise<PortalResult> => send({action:'verify',ticket,value}),
-    register: (ticket:string,name:string,phone:string,notes:string,hash?:string): Promise<{clientId:string}> =>
-      send({action:'register',ticket,name,phone,notes,hash}),
+    register: (ticket:string,name:string,phone:string,consent:boolean,hash?:string): Promise<{clientId:string}> =>
+      send({action:'register',ticket,name,phone,consent,hash}),
   };
 }
 

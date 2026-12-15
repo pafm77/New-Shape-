@@ -61,7 +61,7 @@ jobs:
       - name: Verify synthetic test target without SDK or network
         run: node --test scripts/firestore-test-target.test.cjs
       - name: Test trusted PIN verification primitives without network
-        run: node --test security/pin-verification-prototype.test.cjs
+        run: node --test security/pin-verification-prototype.test.cjs security/student-access-emulator.test.cjs
       - name: Install test dependencies
         run: npm install --prefix "$RUNNER_TEMP/ns-tools" --no-audit --no-fund --save-exact firebase-tools@14.27.0 firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
       - name: Run existing rules tests on loopback only
@@ -75,7 +75,7 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
-          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test security/student-read-policy.test.cjs"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test --test-concurrency=1 security/student-read-policy.test.cjs security/student-access-policy.test.cjs"
       - name: Verify experimental atomic PIN attempt reservations
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"

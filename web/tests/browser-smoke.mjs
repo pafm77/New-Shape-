@@ -265,6 +265,7 @@ try {
   await setFixtureStudentActive(tools, studio, true);
   await submitPin.waitFor();
   assert.equal(await home.count(),0);
+  await deniedProfile(page,studio,'pin-client');
   console.log('PASS: deactivation closes the portal and reactivation needs a fresh PIN');
   stage = 'new mobile device';
   const mobile = await openDevice(browser,studio);

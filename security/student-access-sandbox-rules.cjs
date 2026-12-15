@@ -15,7 +15,8 @@ function sandboxRules(source) {
       let profile = get(/databases/$(database)/documents/users/$(userId)/clients/$(grant.clientId)).data;
       let version = profile.get('accessVersion', 0);
       return grant.active == true && grant.get('locked', false) == false && profile.active == true &&
-             version is int && version >= 0 && grant.get('accessVersion', 0) == version &&
+             version is int && version >= 0 && version <= 2147483647 &&
+             grant.get('accessVersion', 0) is int && grant.get('accessVersion', 0) == version &&
              get(/databases/$(database)/documents/pt_accounts/$(userId)).data.status == 'APPROVED' &&
              get(/databases/$(database)/documents/users/$(userId)/portal_members/$(request.auth.uid)).data.inviteCode ==
              get(/databases/$(database)/documents/users/$(userId)/settings/studio).data.studentPortalCode;

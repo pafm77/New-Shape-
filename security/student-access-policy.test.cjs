@@ -1,0 +1,97 @@
+'use strict';
+// Exercise the exact in-memory policy installed by the student web sandbox.
+const assert = require('node:assert/strict');
+const {test,before,after} = require('node:test');
+const fs = require('node:fs');
+const {requireSyntheticTestTarget} = require('../scripts/firestore-test-target.cjs');
+const {sandboxRules} = require('./student-access-sandbox-rules.cjs');
+const {projectId,host,port} = requireSyntheticTestTarget();
+assert.equal(process.env.GCP_PROJECT,projectId);
+assert.equal(process.env.FIRESTORE_EMULATOR_HOST,host+':'+port);
+const {initializeTestEnvironment} = require('@firebase/rules-unit-testing');
+const studio = 'test-portal-studio';
+const member = 'test-portal-member';
+const root = 'users/'+studio+'/';
+const kinds = ['clients','bookings','week_responses','payments','fidelizacoes','workout_plans',
+  'workout_plan_items','physical_assessments','workout_load_logs','waitlist_entries',
+  'announcement_reads','workout_feedback'];
+const server = {source:'server'};
+const denied = promise => assert.rejects(promise,error=>error.code==='permission-denied');
+let env;
+before(async()=>{
+  const rules = sandboxRules(fs.readFileSync(require.resolve('../firestore.rules'),'utf8'));
+  env = await initializeTestEnvironment({projectId,firestore:{host,port,rules}});
+  await env.withSecurityRulesDisabled(async context=>{
+    const db = context.firestore();
+    const batch = db.batch();
+    batch.set(db.doc('pt_accounts/'+studio),{uid:studio,status:'APPROVED'});
+    batch.set(db.doc(root+'settings/studio'),{studentPortalCode:'synthetic-only'});
+    for (const id of [member,'unconfirmed']) {
+      batch.set(db.doc(root+'portal_members/'+id),{memberUid:id,inviteCode:'synthetic-only',userId:studio,clientId:'a'});
+    }
+    batch.set(db.doc(root+'student_access/'+member),{active:true,clientId:'a',accessVersion:0});
+    for (const clientId of ['a','b']) {
+      for (const kind of kinds) {
+        const data = kind==='clients' ? {active:true} : kind==='workout_plan_items' ? {planId:clientId} : {clientId};
+        batch.set(db.doc(root+kind+'/'+clientId),data);
+      }
+    }
+    for (let i=0;i<5;i++) {
+      batch.set(db.doc(root+'workout_plans/plan-'+i),{clientId:'a'});
+      batch.set(db.doc(root+'workout_plan_items/item-'+i),{planId:'plan-'+i});
+    }
+    await batch.commit();
+  });
+});
+after(async()=>{if (env) await env.cleanup();});
+
+for (const kind of kinds) {
+  test('portal enforces own record and rejects broad reads for '+kind,async()=>{
+    const db = env.authenticatedContext(member).firestore();
+    const other = env.authenticatedContext('unconfirmed').firestore();
+    const col = db.collection(root+kind);
+    assert.ok((await col.doc('a').get(server)).exists);
+    await denied(col.doc('b').get(server));
+    await denied(other.doc(root+kind+'/a').get(server));
+    await denied(col.get(server));
+    if (kind!=='clients') {
+      const field = kind==='workout_plan_items' ? 'planId' : 'clientId';
+      assert.ok((await col.where(field,'==','a').get(server)).size>0);
+      await denied(col.where(field,'in',['a','b']).get(server));
+    }
+  });
+}
+
+test('five authorized parent plans fit one query, a foreign plan invalidates the batch',async()=>{
+  const items = env.authenticatedContext(member).firestore().collection(root+'workout_plan_items');
+  const plans = Array.from({length:5},(_,i)=>'plan-'+i);
+  assert.equal((await items.where('planId','in',plans).get(server)).size,5);
+  await denied(items.where('planId','in',[...plans.slice(0,4),'b']).get(server));
+});
+
+test('portal members cannot issue their own grant, change another profile or remove a foreign booking',async()=>{
+  const db = env.authenticatedContext(member).firestore();
+  await denied(db.doc(root+'student_access/'+member).set({active:true,clientId:'b'}));
+  await denied(db.doc(root+'clients/b').update({active:false}));
+  await denied(db.doc(root+'bookings/b').delete());
+  await denied(db.doc(root+'student_attempts/a').get(server));
+  await denied(db.doc(root+'student_registrations/a').get(server));
+});
+
+test('new invitation, trainer suspension and device lock each require a valid session',async()=>{
+  const student = env.authenticatedContext(member).firestore();
+  const read = ()=>student.doc(root+'clients/a').get(server);
+  await env.withSecurityRulesDisabled(async context=>{
+    const db = context.firestore();
+    for (const [path,field,blocked,allowed] of [
+      [root+'settings/studio','studentPortalCode','rotated-code','synthetic-only'],
+      ['pt_accounts/'+studio,'status','PENDING','APPROVED'],
+      [root+'student_access/'+member,'locked',true,false]
+    ]) {
+      await db.doc(path).update({[field]:blocked});
+      await denied(read());
+      await db.doc(path).update({[field]:allowed});
+      assert.ok((await read()).exists);
+    }
+  });
+});

@@ -285,7 +285,8 @@ export const AuthRoleScreen: React.FC<{
     cleanPhone: string,
     rgpdConsentNote: string,
     loginPinHash?: string,
-    ticket?: string
+    ticket?: string,
+    consent?: boolean
   ) => Promise<void>;
 }> = ({
   clients,
@@ -397,12 +398,17 @@ export const AuthRoleScreen: React.FC<{
     setStudentStep('verify_pin');
   };
 
+  // The shared normaliser truncates long numbers for display. Do not silently
+  // select a different account when someone types an extra digit.
+  const validLoginPhone = (value:string) =>
+    /^(?:(?:00)?351)?[92]\d{8}$/.test(value.replace(/\D/g, '')) && isValidPortuguesePhone(value);
+
   const handleStudentLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
     const clean = normalizePortuguesePhone(phone);
-    if (!isValidPortuguesePhone(clean)) {
+    if (!validLoginPhone(phone)) {
       setError('Indica um número de telemóvel válido (9 dígitos, começado por 9 ou 2).');
       return;
     }
@@ -457,7 +463,7 @@ export const AuthRoleScreen: React.FC<{
           setChallenge(null);
           if (registrationDraft) {
             const {name,phone,notes,hash} = registrationDraft;
-            await onRegisterNewStudent(name,phone,notes,hash,result.ticket);
+            await onRegisterNewStudent(name,phone,notes,hash,result.ticket,rgpdAccepted);
           } else {
             setRegistration({phone:normalizePortuguesePhone(phone),ticket:result.ticket});
             setIsRegisterMode(true);
@@ -562,7 +568,7 @@ export const AuthRoleScreen: React.FC<{
       setError('Preenche o teu primeiro nome e sobrenome.');
       return;
     }
-    if (!isValidPortuguesePhone(clean)) {
+    if (!validLoginPhone(phone)) {
       setError('Indica um número de telemóvel válido (9 dígitos, começado por 9 ou 2).');
       return;
     }
@@ -613,7 +619,7 @@ export const AuthRoleScreen: React.FC<{
         await beginPortalAccess(clean);
         return;
       }
-      await onRegisterNewStudent(name, clean, notes, pinHash, registration?.ticket);
+      await onRegisterNewStudent(name, clean, notes, pinHash, registration?.ticket, rgpdAccepted);
     } catch (err) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err
@@ -850,7 +856,7 @@ export const AuthRoleScreen: React.FC<{
                 </SecondaryButton>
                 <button
                   type="button"
-                  onClick={resetToPhoneStep}
+                  onClick={portalAccess ? onSignOut : resetToPhoneStep}
                   className="flex w-full items-center justify-center gap-1.5 py-1.5 text-xs font-medium text-[#A1A1AA] hover:text-white"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />

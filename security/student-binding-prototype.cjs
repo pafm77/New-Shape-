@@ -83,4 +83,4 @@ async function establishStudentBinding(db, identity, pin, trustedNow = Date.now,
     return true;
   });
 }
-module.exports = { establishStudentBinding, revokeStudentBinding, expireStudentSessions };
+module.exports = { establishStudentBinding, revokeStudentBinding, expireStudentSessions, versionOf };

@@ -1399,9 +1399,9 @@ export function App() {
           setClients([profile]);
           return profile;
         }}
-        onRegisterNewStudent={async (name, phone, notes, hash, ticket) => {
+        onRegisterNewStudent={async (name, phone, _notes, hash, ticket, consent) => {
           if (!ticket) throw Error('Confirma primeiro o teu telemóvel.');
-          const { clientId } = await portalAccess.register(ticket, name, phone, notes, hash);
+          const { clientId } = await portalAccess.register(ticket, name, phone, consent === true, hash);
           const profile = await repo.getAuthorizedStudent(studioUid,clientId);
           if (!authUser || auth.currentUser?.uid !== authUser.uid) return;
           setClients([profile]);

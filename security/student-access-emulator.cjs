@@ -3,7 +3,7 @@
 // production. Emulator ID tokens and simulated phone proofs are not real IDs.
 const {randomBytes} = require('node:crypto');
 const {requireSyntheticTestTarget} = require('../scripts/firestore-test-target.cjs');
-const {establishStudentBinding} = require('./student-binding-prototype.cjs');
+const {establishStudentBinding,versionOf} = require('./student-binding-prototype.cjs');
 
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const validPhone = value => typeof value === 'string' && /^[92][0-9]{8}$/.test(value);
@@ -46,11 +46,16 @@ async function studioContext(db, studioId, uid) {
 
 async function resolvePhone(studio, phone) {
   if (!validPhone(phone)) return unavailable();
-  const results = await studio.collection('clients').where('phone','in',
-    [phone, '+351'+phone, '351'+phone, '00351'+phone]).limit(2).get({source:'server'});
+  // Query common legacy spellings in one bounded request. Never rewrite a
+  // stored number or select an arbitrary record when multiple variants exist.
+  const groups = phone.match(/.{3}/g);
+  const variants = ['', '+351', '351', '00351', '+351 ', '351 ', '00351 ']
+    .flatMap(prefix => [phone,groups.join(' '),groups.join('-')].map(number=>prefix+number));
+  const results = await studio.collection('clients').where('phone','in',variants)
+    .limit(2).get({source:'server'});
   if (results.size > 1) return unavailable();
   const profile = results.docs[0];
-  if (profile && (profile.data().active === false || !validId(profile.id))) return unavailable();
+  if (profile && (profile.data().active !== true || !validId(profile.id))) return unavailable();
   return profile;
 }
 
@@ -75,10 +80,22 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     tickets.set(ticket,{...data, until:now()+lifetime, attempts:0});
     return {ticket,mode:data.mode};
   }
-  async function begin(studio, uid, body) {
+  async function lock(db,studio,uid) {
+    for (const [key,info] of tickets) {
+      if (info.uid === uid && info.studioId === studio.id) tickets.delete(key);
+    }
+    const ref = studio.collection('student_access').doc(uid);
+    await db.runTransaction(async tx => {
+      const grant = (await tx.get(ref)).data();
+      if (grant?.active === true && grant.locked !== true) tx.update(ref,{locked:true});
+    });
+    return {locked:true};
+  }
+  async function begin(db,studio, uid, body) {
     let profile;
     const grant = (await studio.collection('student_access').doc(uid).get({source:'server'})).data();
     if (grant && grant.active !== true) return unavailable();
+    if (grant && grant.locked !== true) await lock(db,studio,uid);
     if (body.hint) {
       // A shortcut can reopen the PIN prompt only on a previously linked device.
       if (!validId(body.hint) || grant?.clientId !== body.hint) return {mode:'phone'};
@@ -89,8 +106,9 @@ function createAccessService({serverTimestamp, now = Date.now}) {
       if (grant && grant.clientId !== profile?.id) return unavailable();
     }
     const match = profile?.data();
-    const data = {uid,studioId:studio.id,clientId:profile?.id,phone:match?.phone ?? body.phone,
-      version:match?.accessVersion ?? 0};
+    const version = match ? versionOf(match) : 0;
+    if (version === null) return unavailable();
+    const data = {uid,studioId:studio.id,clientId:profile?.id,phone:match?.phone ?? body.phone,version};
     if (match?.loginPinHash) return issue({...data,mode:'pin'});
     if (!validPhone(body.phone)) return unavailable();
     // Only the local Auth emulator receives these requests. No SMS provider.
@@ -118,18 +136,26 @@ function createAccessService({serverTimestamp, now = Date.now}) {
       const current = (await tx.get(ref)).data();
       const previous = (await tx.get(grant)).data();
       if (current?.active !== true || current.phone !== phone || current.loginPinHash ||
-          (current.accessVersion ?? 0) !== version || !Number.isSafeInteger(version) || version < 0 ||
-          (previous && (previous.clientId !== clientId || previous.active !== true))) return unavailable();
+          versionOf(current) !== version || (previous && (previous.clientId !== clientId ||
+          previous.active !== true || versionOf(previous) === null || versionOf(previous) > version)))
+        return unavailable();
       tx.set(grant,{clientId,active:true,locked:false,accessVersion:version},{merge:true});
     });
     return {clientId,setup:true};
   }
   async function register(db,studio,info,body) {
     if (info.mode !== 'register' || info.phone !== body.phone ||
-        typeof body.name !== 'string' || !body.name.trim() || typeof body.notes !== 'string' ||
-        !body.notes.trim() || (body.hash !== undefined &&
+        typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 100 ||
+        body.consent !== true || (body.hash !== undefined &&
           (typeof body.hash !== 'string' || !/^pbkdf2_sha256\$50000\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(body.hash)))) return unavailable();
     if (await resolvePhone(studio,info.phone)) return unavailable();
+    const consent = new Intl.DateTimeFormat('pt-PT',{
+      timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit',day:'2-digit',
+      hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+    }).formatToParts(new Date(now()));
+    const part = field => consent.find(item=>item.type===field).value;
+    const notes = 'RGPD aceite em ' + [part('day'),part('month'),part('year')].join('/') +
+      ' às ' + part('hour') + ':' + part('minute');
     const ref = studio.collection('clients').doc();
     const grant = studio.collection('student_access').doc(info.uid);
     // Make two simultaneous self-registrations for one telephone conflict.
@@ -139,8 +165,8 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     await db.runTransaction(async tx => {
       if ((await tx.get(reservation)).exists || (await tx.get(grant)).exists) return unavailable();
       tx.set(reservation,{clientId:ref.id});
-      tx.set(ref,{userId:studio.id, phone:info.phone, name:body.name.trim().slice(0,100),
-        notes:body.notes.trim().slice(0,500), active:true, newClient:true,
+      tx.set(ref,{userId:studio.id, phone:info.phone, name:body.name.trim(),
+        notes, active:true, newClient:true,
         ...(body.hash ? {loginPinHash:body.hash} : {}),
         createdAt:serverTimestamp(), updatedAt:serverTimestamp()});
       tx.set(grant,{clientId:ref.id,active:true,accessVersion:0});
@@ -149,23 +175,16 @@ function createAccessService({serverTimestamp, now = Date.now}) {
   }
   async function handle(db, uid, body) {
     const {studioId, action, ticket} = body;
-    const studio = await studioContext(db,studioId,uid);
-    if (action === 'lock') {
-      for (const [key,info] of tickets) {
-        if (info.uid === uid && info.studioId === studioId) tickets.delete(key);
-      }
-      const ref = studio.collection('student_access').doc(uid);
-      await db.runTransaction(async tx => {
-        const grant = (await tx.get(ref)).data();
-        if (grant?.active === true && grant.locked !== true) tx.update(ref,{locked:true});
-      });
-      return {locked:true};
-    }
+    // A verified device may always close its own session, even after an
+    // invitation expires. This does not read settings or any student profile.
+    if (!validId(studioId) || uid === studioId) return unavailable();
+    if (action === 'lock') return lock(db,db.doc('users/'+studioId),uid);
     limit('uid:'+uid,30);
-    if (action === 'begin') return begin(studio,uid,body);
+    if (action === 'begin') return begin(db,await studioContext(db,studioId,uid),uid,body);
     const info = tickets.get(ticket);
     if (!info || info.until <= now() || info.uid !== uid || info.studioId !== studioId || info.busy)
       return unavailable();
+    const studio = await studioContext(db,studioId,uid);
     info.busy = true;
     try {
       if (action === 'register') {
