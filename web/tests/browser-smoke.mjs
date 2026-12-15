@@ -37,6 +37,11 @@ try {
   assert.ok(observed.has('http://127.0.0.1:8085'), 'Firestore emulator traffic missing');
   await page.goto(origin + '/painel');
   await page.getByRole('heading', { name: 'Entrar no Painel PT' }).waitFor({ timeout: 30000 });
+  await page.evaluate(async () => {
+    const {checkMedalThresholds} = await import('/tests/medal-thresholds.mjs');
+    checkMedalThresholds();
+  });
+  console.log('PASS: medal thresholds, progression and alternatives for the eighth medal');
   const studio = await seedPtBrowserFixtures(tools);
   async function signIn(email) {
     await page.getByPlaceholder('pt@newshape.pt').fill(email);
