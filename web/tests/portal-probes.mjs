@@ -17,13 +17,6 @@ export async function confirmedLinkTime(studio,clientId) {
 }
 
 let prior;
-export async function enterSyntheticTrainer(email,password) {
-  const {signInWithEmailAndPassword} = await import('firebase/auth');
-  if (auth.emulatorConfig?.host!=='127.0.0.1' || auth.emulatorConfig?.port!==9099)
-    throw Error('Expected the local test emulator');
-  return (await signInWithEmailAndPassword(auth,email,password)).user.uid;
-}
-
 export async function testBooking(studio,action) {
   const {collection,getDocsFromServer,query,where} = await import('firebase/firestore');
   const repo = await import('../src/services/firestoreRepository.ts');

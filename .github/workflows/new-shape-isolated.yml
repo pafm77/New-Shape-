@@ -76,7 +76,7 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
-          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test --test-concurrency=1 security/student-read-policy.test.cjs security/student-access-policy.test.cjs"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test --test-concurrency=1 --test-reporter=./security/student-access-report.cjs security/student-read-policy.test.cjs security/student-access-policy.test.cjs"
       - name: Verify experimental atomic PIN attempt reservations
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"

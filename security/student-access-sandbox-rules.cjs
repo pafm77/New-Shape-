@@ -116,10 +116,12 @@ function sandboxRules(source) {
       if (kind === 'week_responses' && op === 'create') {
         restriction += " && responseId == request.resource.data.weekKey + '_' + request.resource.data.clientId";
       }
-      if (op === 'update') restriction += ' && ' + own('request.resource.data');
+      // A member update must keep the original owner or parent plan.
+      if (op === 'update') restriction += ' && request.resource.data.'+field+' == resource.data.'+field;
       if (['bookings','week_responses'].includes(kind) && !['get','list'].includes(op)) {
         writeGuards.add(kind+':'+op);
-        restriction = 'isWeekWriter(userId) && ('+restriction+')';
+        // The per-record restriction already validates the current grant.
+        restriction = "isSignedIn() && request.auth.token.get('nsWeekWriter',false) == true && ("+restriction+")";
       }
     }
     wrapping = !rest.includes(';');

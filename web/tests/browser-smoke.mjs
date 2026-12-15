@@ -325,24 +325,29 @@ try {
   assert.deepEqual(await weekAction(mobile.tab,'cancel'),{statuses:[],unavailable:false});
   stage = 'separate trainer session for concurrent decisions';
   const trainer = await context.newPage();
-  await trainer.route('**/tests/pt-session.html', route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));
-  await trainer.goto(origin+'/tests/pt-session.html');
-  assert.equal(await trainer.evaluate(async ({email,password})=>{
-    const {enterSyntheticTrainer} = await import('/tests/portal-probes.mjs');
-    return enterSyntheticTrainer(email,password);
-  },{email:approvedEmail,password}),studio);
+  await trainer.goto(origin+'/painel');
+  await trainer.getByPlaceholder('pt@newshape.pt').fill(approvedEmail);
+  await trainer.getByPlaceholder('Mínimo 6 caracteres').fill(password);
+  await trainer.getByRole('button',{name:'Entrar com E-mail e Palavra-passe',exact:true}).click();
+  await trainer.locator('aside').getByRole('button',{name:'Alunos',exact:true}).waitFor();
+  stage = 'student submits after trainer sign-in';
   assert.equal(await weekAction(mobile.tab,'request'),'saved');
-  for (const tab of [trainer,mobile.tab]) assert.deepEqual(await weekAction(tab,'remember'),['PENDING']);
+  stage = 'trainer sees pending request';
+  assert.deepEqual(await weekAction(trainer,'remember'),['PENDING']);
+  stage = 'student sees pending request';
+  assert.deepEqual(await weekAction(mobile.tab,'remember'),['PENDING']);
   stage = 'trainer confirmation races student withdrawal';
   const [accepted,withdrawn] = await Promise.all([
     weekAction(trainer,'confirm'),weekAction(mobile.tab,'cancelPrior')
   ]);
   assert.deepEqual([accepted,withdrawn].sort(),['conflict','saved']);
   if (withdrawn==='saved') {
+    stage = 'rebooking after concurrent withdrawal';
     assert.deepEqual(await weekAction(page,'read'),{statuses:[],unavailable:false});
     assert.equal(await weekAction(trainer,'count'),0);
     assert.equal(await weekAction(mobile.tab,'request'),'saved');
     for (const tab of [trainer,mobile.tab]) assert.deepEqual(await weekAction(tab,'remember'),['PENDING']);
+    stage = 'confirmation after concurrent withdrawal';
     assert.equal(await weekAction(trainer,'confirm'),'saved');
   }
   stage = 'stale student withdrawal cannot remove confirmation';
