@@ -104,3 +104,5 @@
 - Ampliados o isolamento entre alunos, os testes de sessão, o filtro da agenda e o ensaio de recuperação. Consultar o [registo técnico](ACESSO-AUTONOMO.md).
 
 - Acrescentadas verificações de expiração e saída com ligação interrompida. A associação do aluno ao dispositivo passa a ser confirmada na transação de acesso. O navegador testa que uma nova entrada no mesmo dispositivo preserva a data dessa associação.
+
+- NS-TASK-006: ensaio SDK web de reconexão e integridade de uma marcação semanal fictícia. Sem alteração funcional; CI pendente.

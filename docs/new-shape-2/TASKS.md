@@ -123,3 +123,5 @@ O [registo da intervenção](INTERVENCAO-2026-12-15.md) reúne alterações, com
 | NS-TASK-009 | Agenda e oito medalhas verificadas nas duas plataformas com dados fictícios | Validar usabilidade em diferentes tamanhos de ecrã e a compreensão do aviso de histórico parcial. |
 
 Nenhum dos resultados anteriores autoriza uma publicação.
+
+- 2026-12-15 — NS-TASK-006/P1: confirmado SHA 1a668e4 e cinco jobs aprovados no CI 49548399629. Candidato amplia SDK web isolado: submissão semanal sem rede, ausência de efeitos no servidor, recuperação da ligação, nova submissão única, confirmação pelo PT, rejeição de cancelamento com seleção desatualizada e cancelamento com estado atual. Apenas dados fictícios e autenticação do proprietário do estúdio de teste; não prova autorização do portal externo nem reconexão Android. CI próprio pendente.

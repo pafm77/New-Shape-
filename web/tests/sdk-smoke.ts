@@ -1,8 +1,8 @@
 import { auth, db, firebaseApp } from '../src/firebase';
 import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { collection, doc, getDocFromServer, getDocsFromServer, query, where, writeBatch, setDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, query, where, writeBatch, setDoc, serverTimestamp, disableNetwork, enableNetwork } from 'firebase/firestore';
 import type {BookingRecord} from '../src/types/studio';
-import {promoteWaitlistEntry,moveBooking,swapBookingToSession,addManualBooking,confirmClientBookings,restoreBookings,removeBooking,syncSessionBookedCounts,updateClientPinHash} from '../src/services/firestoreRepository';
+import {promoteWaitlistEntry,moveBooking,swapBookingToSession,addManualBooking,confirmClientBookings,restoreBookings,removeBooking,syncSessionBookedCounts,updateClientPinHash,submitStudentBookings} from '../src/services/firestoreRepository';
 import { hashStudentPin, verifyStudentPin } from '../src/services/pinCrypto';
 
 async function main() {
@@ -113,6 +113,47 @@ async function main() {
   await checkBooking(1,undefined);
   await removeBooking(owner,added.id,{booking:added});
   await checkBooking(0,undefined);
+  // A stale or disconnected student screen must not silently overwrite a newer booking.
+  // This uses the real repository with synthetic owner auth and isolated SDK traffic.
+  const reconnectWeek = '2026-W52';
+  const reconnectSlot = doc(db,'users',owner,'sessions','local-reconnect');
+  await setDoc(reconnectSlot,{...baseSlot,weekKey:reconnectWeek,bookedCount:0,...timestamps});
+  const reconnectBookings = query(history,where('clientId','==',ref.id),where('weekKey','==',reconnectWeek));
+  const reconnectAnswer = doc(db,'users',owner,'week_responses',reconnectWeek+'_'+ref.id);
+  const choose = (previous:BookingRecord[], selected:Set<string>) =>
+    submitStudentBookings(owner,reconnectWeek,ref.id,selected,previous);
+  async function expectRejected(operation:()=>Promise<void>, message:string) {
+    let rejected = false;
+    try { await operation(); } catch { rejected = true; }
+    if (!rejected) throw Error(message);
+  }
+  // Warm the empty query; a cached result must not substitute for the server.
+  if (!(await getDocsFromServer(reconnectBookings)).empty) throw Error('Unexpected reconnect fixture');
+  await disableNetwork(db);
+  try {
+    await expectRejected(()=>choose([],new Set([reconnectSlot.id])),'Offline submission accepted');
+  } finally { await enableNetwork(db); }
+  if (!(await getDocsFromServer(reconnectBookings)).empty ||
+      (await getDocFromServer(reconnectAnswer)).exists() ||
+      (await getDocFromServer(reconnectSlot)).get('bookedCount')!==0)
+    throw Error('Offline submission changed server state');
+  await choose([],new Set([reconnectSlot.id]));
+  const requested = (await getDocsFromServer(reconnectBookings)).docs;
+  if (requested.length!==1 || requested[0].get('status')!=='PENDING') throw Error('Retry did not create one request');
+  const old = {...requested[0].data(),id:requested[0].id} as BookingRecord;
+  await confirmClientBookings(owner,[old]);
+  await expectRejected(()=>choose([old],new Set()),'Stale student cancellation accepted');
+  const fresh = {...old,status:'CONFIRMED'} as BookingRecord;
+  if ((await getDocFromServer(requested[0].ref)).get('status')!=='CONFIRMED' ||
+      (await getDocFromServer(reconnectSlot)).get('bookedCount')!==1)
+    throw Error('Stale cancellation modified confirmation');
+  await choose([fresh],new Set());
+  const finalWeek = (await getDocsFromServer(reconnectBookings)).docs;
+  if (finalWeek.length!==1 || finalWeek[0].id!==old.id || finalWeek[0].get('status')!=='CANCELLED' ||
+      (await getDocFromServer(reconnectSlot)).get('bookedCount')!==0 ||
+      (await getDocFromServer(reconnectAnswer)).exists()) throw Error('Inconsistent fresh cancellation');
+  // Keep the original synthetic query benchmark independent of this new scenario.
+  await removeBooking(owner,old.id);
   const batch = writeBatch(db);
   for (let week=39;week<=50;week++) {
     for (let n=0;n<2;n++) {
