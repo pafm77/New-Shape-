@@ -67,6 +67,15 @@ export async function seedPtBrowserFixtures(tools) {
       batch.set(db.doc(root+'sessions/ui-past'), {
         userId:approved, startMillis:past, capacity:6, bookedCount:1, durationMinutes:30,
       });
+      for (const [id,extra] of [
+        ['private-flag',{ptPrivatePersonal:true}],
+        ['private-capacity',{capacity:1}],
+        ['private-note',{note:'Personalizado'}]
+      ]) {
+        batch.set(db.doc(root+'sessions/'+id),{
+          userId:approved,startMillis:past,capacity:6,bookedCount:0,durationMinutes:30,...extra
+        });
+      }
       batch.set(db.doc(root+'bookings/ui-past-booking'), {
         userId:approved, sessionId:'ui-past', clientId:pinClient, status:'CONFIRMED',
         attendanceStatus:'PRESENT', requestedAtMillis:past,

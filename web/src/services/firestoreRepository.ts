@@ -22,6 +22,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
+import { createPortalAccess } from './portalAccess';
 import { canReplacePin } from './studentSession';
 import {
   AnnouncementReadRecord,
@@ -406,12 +407,12 @@ export function subscribeStudioData(
   });
 
   if (scopedClientId) {
-    listenQuery<TrainingSessionRecord>(
-      query(subcol(uid, 'sessions'), where('startMillis', '>=', startOfIsoWeekWeeksAgoMillis(1))),
-      sessionMapper,
-      (list) => list.sort((a, b) => a.startMillis - b.startMillis),
-      handlers.sessions
-    );
+    const access = createPortalAccess(uid, auth.currentUser?.uid ?? '');
+    unsubs.push(access.subscribeAgenda(
+      rows => handlers.sessions(rows.map(row => sessionMapper(row.id,row))
+        .sort((a,b) => a.startMillis - b.startMillis)),
+      handlers.onError
+    ));
   } else if (includeFullHistory) {
     listen<TrainingSessionRecord>(
       'sessions',

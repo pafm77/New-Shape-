@@ -208,6 +208,21 @@ try {
   await pin.fill('0123');
   await submitPin.click();
   await home.click();
+  stage = 'authorized agenda filter';
+  const filtered = await page.evaluate(async studioId=>{
+    const {auth} = await import('/src/firebase.ts');
+    const {createPortalAccess} = await import('/src/services/portalAccess.ts');
+    const access = createPortalAccess(studioId,auth.currentUser.uid);
+    return new Promise(resolve=>{
+      const finish = result => { clearTimeout(timer); stop(); resolve(result); };
+      const timer = setTimeout(()=>finish(false),12000);
+      const stop = access.subscribeAgenda(
+        rows=>finish(rows.length===1 && rows[0].id==='ui-past'),
+        ()=>finish(false)
+      );
+    });
+  },studio);
+  assert.equal(filtered,true);
   stage = 'medal request';
   await page.locator('#student-home-achievements').getByText('1/8',{exact:true}).waitFor();
   const medals = page.locator('#student-home-achievements');

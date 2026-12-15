@@ -95,3 +95,12 @@ test('new invitation, trainer suspension and device lock each require a valid se
     }
   });
 });
+
+test('mixed schedules can only be listed by an authorized filter or the owner',async()=>{
+  const read = db=>db.collection(root+'sessions').get(server);
+  const claim = {nsAgendaReader:true};
+  await denied(read(env.authenticatedContext(member).firestore()));
+  await denied(read(env.authenticatedContext('unconfirmed',claim).firestore()));
+  await read(env.authenticatedContext(member,claim).firestore());
+  await read(env.authenticatedContext(studio).firestore());
+});

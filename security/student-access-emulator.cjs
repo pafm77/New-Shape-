@@ -180,6 +180,11 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     if (!validId(studioId) || uid === studioId) return unavailable();
     if (action === 'lock') return lock(db,db.doc('users/'+studioId),uid);
     limit('uid:'+uid,30);
+    if (action === 'agenda') {
+      // Only for the middleware. The Firestore listener itself runs with
+      // member rules and will reject a missing or inactive grant.
+      return {reader:uid};
+    }
     if (action === 'begin') return begin(db,await studioContext(db,studioId,uid),uid,body);
     const info = tickets.get(ticket);
     if (!info || info.until <= now() || info.uid !== uid || info.studioId !== studioId || info.busy)

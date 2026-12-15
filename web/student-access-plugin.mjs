@@ -3,6 +3,42 @@
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isPtOnlyPersonalSession } from './src/types/studio.ts';
+
+function agendaRow(doc) {
+  const data = doc.data();
+  if (typeof data.capacity !== 'number' || !Number.isFinite(data.capacity) ||
+      (data.note != null && typeof data.note !== 'string') || isPtOnlyPersonalSession(data)) return null;
+  const {weekKey,dayOfWeek,dateLabel,timeLabel,durationMinutes,capacity,note,startMillis,bookedCount} = data;
+  return {id:doc.id,weekKey,dayOfWeek,dateLabel,timeLabel,durationMinutes,capacity,note,startMillis,bookedCount};
+}
+
+async function streamAgenda(res, studioId, uid, createEnvironment) {
+  // The reader has the same Firestore identity and grant checks as the
+  // student, plus permission to filter mixed legacy/public schedule data.
+  const scope = await createEnvironment();
+  if (res.destroyed) return scope.cleanup();
+  const db = scope.authenticatedContext(uid,{nsAgendaReader:true}).firestore();
+  const midnight = new Date();
+  midnight.setUTCHours(0,0,0,0);
+  midnight.setUTCDate(midnight.getUTCDate() - (midnight.getUTCDay()+6)%7 - 7);
+  res.setHeader('Content-Type','application/x-ndjson');
+  const query = db.collection('users/'+studioId+'/sessions').where('startMillis','>=',midnight.getTime());
+  const unsubscribe = query.onSnapshot({includeMetadataChanges:true}, snapshot => {
+    if (snapshot.metadata.fromCache || res.destroyed) return;
+    const rows = snapshot.docs.map(agendaRow).filter(Boolean);
+    res.write(JSON.stringify(rows)+'\n');
+  }, () => {
+    if (!res.headersSent) res.statusCode = 403;
+    res.end();
+  });
+  const timer = setTimeout(()=>res.end(), 50*60*1000);
+  res.once('close', () => {
+    clearTimeout(timer);
+    unsubscribe();
+    void scope.cleanup().catch(()=>{});
+  });
+}
 
 export function studentAccessPlugin() {
   const configure = async server => {
@@ -39,6 +75,10 @@ export function studentAccessPlugin() {
         await env.withSecurityRulesDisabled(async context => {
           result = await access(context.firestore(), req.headers.authorization.slice(7), body);
         });
+        if (body.action === 'agenda') {
+          return await streamAgenda(res,body.studioId,result.reader,
+            ()=>initializeTestEnvironment({projectId, firestore:{host,port}}));
+        }
         res.end(JSON.stringify(result));
       } catch { deny(); }
     });

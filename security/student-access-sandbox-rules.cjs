@@ -2,6 +2,9 @@
 // Compose the web emulator policy in memory. Keep the existing field and
 // operation validations, adding per-student checks. Nothing is written to disk.
 function sandboxRules(source) {
+  const claims = [...source.matchAll(/request\.auth\.token\.email\.lower\(\) == '([^'\s]+@[^'\s]+)'/g)];
+  if (claims.length !== 1) throw Error('Review synthetic admin fixture');
+  source = source.replaceAll(claims[0][1],'admin@example.invalid');
   const marker = '    function isStudioMember(userId) {';
   if (source.split(marker).length !== 2) throw Error('Review studio policy');
   const end = source.indexOf('    function canAccessStudio(userId)', source.indexOf(marker));
@@ -36,10 +39,18 @@ function sandboxRules(source) {
     'waitlist_entries','announcement_reads','workout_feedback']);
   let kind;
   let wrapping = false;
+  let scopedAgenda = false;
   const seen = new Set();
   result = result.split('\n').map(line => {
     const header = /^      match \/([a-z_]+)\//.exec(line);
     if (header) kind = header[1];
+    if (kind === 'sessions' && line === '        allow list: if canAccessStudio(userId);') {
+      // Only the emulated server reader can list mixed legacy session records.
+      // It filters the snapshot before sending any rows to the student.
+      if (scopedAgenda) throw Error('Review agenda coverage');
+      scopedAgenda = true;
+      return "        allow list: if isOwner(userId) || (isStudioMember(userId) && request.auth.token.get('nsAgendaReader',false) == true);";
+    }
     if (!privateKinds.has(kind)) return line;
     const match = /^(        allow (get|list|create|update|delete): if )(.+)$/.exec(line);
     if (!match) {
@@ -63,7 +74,7 @@ function sandboxRules(source) {
     wrapping = !rest.includes(';');
     return prefix + '(isOwner(userId) || (' + restriction + ')) && (' + rest.replace(';', ');');
   }).join('\n');
-  if (seen.size !== privateKinds.size * 2) throw Error('Review student collection coverage');
+  if (!scopedAgenda || seen.size !== privateKinds.size * 2) throw Error('Review student collection coverage');
   if (wrapping) throw Error('Incomplete rule');
   return result;
 }
