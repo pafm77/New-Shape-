@@ -26,7 +26,7 @@ O conjunto principal contém 27 documentos. Cobre as 21 subcoleções nomeadas n
 
 Com as dependências de teste e variáveis de isolamento do workflow, `node scripts/synthetic-recovery.cjs inventory` verifica os nomes e a unicidade dos caminhos em memória sem iniciar o Firebase. O ensaio completo de exportação e importação permanece obrigatório.
 
-O segundo programa valida separadamente a conta de teste, duas autorizações do protótipo e um contador. A política experimental é carregada de novo no ensaio. A configuração das regras não é recuperada a partir da cópia.
+O segundo programa valida separadamente a conta de teste, três autorizações do protótipo, um contador e uma reserva de registo. O ensaio exige que tanto o dispositivo com versão antiga como o dispositivo bloqueado continuem sem acesso após o restauro. Os códigos temporários e as confirmações em memória não fazem parte da cópia. A política experimental é carregada de novo no ensaio. A configuração das regras não é recuperada a partir da cópia.
 
 ### Falha ou divergência
 
@@ -51,3 +51,5 @@ Antes de qualquer ação real faltam aprovação expressa, solução de cópia i
 ## Resultado de 15 de dezembro
 
 A etapa de recuperação no [CI 49486137568](https://github.com/pafm77/New-Shape-/actions/runs/49486137568), commit `1d3a444a10fc62626f76408e6b946ea67f084936`, terminou com sucesso para a amostra de 27 documentos principais, três documentos de controlo do protótipo e uma conta Auth fictícia. O inventário local confirmou 21 nomes de subcoleções. O resultado não demonstra que o universo de dados reais se limita a estas estruturas.
+
+Com o [acesso autónomo](ACESSO-AUTONOMO.md), o [CI 49498085902](https://github.com/pafm77/New-Shape-/actions/runs/49498085902) passou o ensaio ampliado de 27 documentos principais, cinco documentos de controlo e uma identidade Auth fictícia. A autorização bloqueada e a reserva do registo foram recuperadas na nova instância. O dispositivo bloqueado continuou sem poder consultar o plano.

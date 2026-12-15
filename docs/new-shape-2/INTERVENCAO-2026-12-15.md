@@ -2,7 +2,7 @@
 
 **Estado em 15 de dezembro** — Em validação isolada. A versão candidata continua dependente de autorização individual eficaz no servidor e de recuperação integral demonstrada. A referência de 28 de dezembro é indicativa.
 
-O [CI 49486137568](https://github.com/pafm77/New-Shape-/actions/runs/49486137568) concluiu com sucesso as cinco verificações do commit técnico `1d3a444a10fc62626f76408e6b946ea67f084936`. Esta intervenção reúne 18 commits técnicos sobre os 37 iniciais e um commit de documentação. Consulte também o [procedimento de recuperação](RECUPERACAO-ISOLADA.md) e a [decisão pendente sobre o primeiro acesso](DECISIONS.md).
+O [CI 49486137568](https://github.com/pafm77/New-Shape-/actions/runs/49486137568) concluiu com sucesso as cinco verificações do commit técnico `1d3a444a10fc62626f76408e6b946ea67f084936`. Esta intervenção reúne 18 commits técnicos sobre os 37 iniciais e um commit de documentação. Consulte também o [procedimento de recuperação](RECUPERACAO-ISOLADA.md) e o [seguimento do acesso autónomo](ACESSO-AUTONOMO.md).
 
 ## Âmbito e isolamento
 
@@ -73,7 +73,7 @@ Cada linha corresponde ao SHA testado pelo GitHub Actions. Um envio pode conter 
 
 ## Passos em aberto
 
-1. Resolver a [decisão do primeiro acesso](DECISIONS.md). Antes de integrar a política de autorização, validar todas as operações por perfil, os registos sem PIN, a recuperação e os limites de utilização. Manter a separação da aplicação e do protótipo.
+1. Aplicar a [decisão de acesso autónomo](DECISIONS.md), aprovada após esta intervenção. Antes de integrar a política de autorização, validar todas as operações por perfil, os registos sem PIN, a recuperação e os limites de utilização. Manter a separação da aplicação e do protótipo.
 2. Alargar os testes de concorrência da agenda, reconexão, listas extensas de planos, formatos antigos e utilização em vários tamanhos de ecrã. Medir leituras e escritas totais por fluxo antes de estimar a redução global.
 3. Demonstrar a viabilidade de uma cópia integral, recuperação e reversão com custo controlado. A execução real e a publicação continuam fora do âmbito autorizado.
 

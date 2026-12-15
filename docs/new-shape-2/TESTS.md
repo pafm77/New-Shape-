@@ -149,3 +149,7 @@ O [registo da intervenção](INTERVENCAO-2026-12-15.md) identifica o SHA de cada
 | Cálculo | Os mesmos limiares em React e Compose, incluindo registos alheios, progressão de carga, avaliações e feedback. Casos unitários para faltas, duplicados e sessões futuras. | Posição e legibilidade em todos os formatos de ecrã não verificadas. A contagem depende do histórico carregado. |
 | Contas e acesso | Sessão do aluno, desativação no navegador, revogação individual, expiração e isolamento na política experimental. | Sem serviço de identidade implementado em produção. |
 | Integridade | Alteração concorrente do PIN e divergências da ocupação com SDK Android e web. [Ensaio de restauro](RECUPERACAO-ISOLADA.md) separado. | Faltam operações concorrentes em maior escala, cobertura de falhas de rede e recuperação integral. |
+
+### Portal do aluno e acesso autónomo
+
+A [matriz de acesso autónomo](ACESSO-AUTONOMO.md) complementa os testes da política experimental. As provas locais exercitam expiração, consentimento e concorrência. O navegador e o emulador verificam que cada aluno só recebe os registos autorizados. Os testes utilizam exclusivamente números e identidades fictícios.

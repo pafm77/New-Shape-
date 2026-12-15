@@ -15,9 +15,13 @@ Registo inicial; identificadores propostos a reconciliar com o Control Center.
 
 | NS-DEC-008 | Pedro determinou manter o tema atual, sem implementar as propostas visuais alternativas; não efetuar novas alterações estéticas sem autorização | Aprovado em 2026-12-12; desenvolvimento técnico prossegue |
 
-## 15 de dezembro de 2026 — decisão pendente sobre o primeiro acesso
+## NS-DEC-009 — Acesso autónomo do aluno
 
-O proprietário tem de decidir se a ativação num dispositivo novo pode exigir confirmação do treinador. A escolha altera o primeiro acesso e a recuperação de contas. Preservar os números, identificadores, PINs e registos atuais em qualquer opção. Continuam proibidos a publicação, os serviços pagos e a utilização de dados reais.
+**Aprovado por Pedro Machado em 15 de dezembro de 2026.** O aluno pode entrar num novo dispositivo sem esperar pela confirmação do treinador. A aprovação das contas profissionais mantém-se separada. Conservar os números, identificadores, PINs e registos existentes. O proprietário poderá rever a opção mais tarde.
+
+No [ensaio do portal](ACESSO-AUTONOMO.md), o aluno usa o seu telemóvel e PIN atual. Para uma ficha sem PIN ou um novo registo, o emulador simula a verificação do telemóvel. A escolha do fluxo não autoriza contratar serviços, enviar mensagens, alterar produção ou publicar.
+
+### Opções analisadas antes da decisão
 
 | Critério | Confirmação individual pelo treinador | Acesso autónomo com serviço de confiança |
 |---|---|---|
@@ -26,6 +30,4 @@ O proprietário tem de decidir se a ativação num dispositivo novo pode exigir 
 | Custo | Permite testar a solução sem contratar infraestrutura adicional. É preciso medir o consumo e testar o comportamento no limite da quota. | Não há serviço externo aprovado. Exige prova de utilização comercial permitida, ausência de faturação adicional, tratamento de dados e disponibilidade. |
 | Condições técnicas | Identidade individual persistente, validação do treinador, autorização por estúdio, confirmação de utilização única e revogação por dispositivo. | Verificação de identidade em ambiente controlado, proteção contra abuso, gestão de segredos, revogação e política de recuperação. |
 
-**Recomendação para o próximo ensaio** — testar primeiro uma confirmação individual pelo treinador num ambiente descartável. A validação da associação tem de ser independente do dispositivo do aluno. Um atalho guardado ou um número de telemóvel não basta para obter autorização. A escolha do ensaio não autoriza qualquer mudança em produção.
-
-Em ambos os casos é necessário confirmar que a mesma pessoa conserva o acesso após atualização, um dispositivo removido fica sem acesso, não há reatribuição automática a outra ficha e duas tentativas concorrentes produzem uma única decisão consistente. Medir leituras e escritas com o fluxo completo de ativação, revogação, recuperação e mudança de treinador.
+A validação deve decorrer num serviço de confiança. Um atalho guardado ou um número de telemóvel isolado não comprovam a identidade. Antes de uma versão candidata, verificar a continuidade do acesso, a revogação por dispositivo, a recuperação e os custos de todas as operações.

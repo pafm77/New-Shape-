@@ -30,3 +30,5 @@ Candidato amplia o ensaio descartável para exportar e importar simultaneamente 
 ## 15 de dezembro de 2026 — publicação bloqueada
 
 Consultar o [ensaio de recuperação](RECUPERACAO-ISOLADA.md) e as [evidências da intervenção](INTERVENCAO-2026-12-15.md). A branch continua configurada para emuladores e o Android mantém desativada a variante de produção. Não promover esta branch diretamente. Faltam a decisão sobre autenticação individual, a cobertura integral de autorização, a validação de compatibilidade e a recuperação completa com custo demonstrado. Qualquer publicação precisa de autorização expressa adicional.
+
+A [decisão de acesso autónomo](DECISIONS.md) define a experiência do aluno. O [serviço usado no ensaio](ACESSO-AUTONOMO.md) só funciona com os emuladores locais. Uma versão candidata requer verificação de identidade fora dos emuladores a custo adicional zero, validação integral das permissões e um plano de recuperação completo. A publicação continua dependente de autorização expressa.

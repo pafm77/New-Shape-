@@ -115,7 +115,7 @@ O [registo da intervenção](INTERVENCAO-2026-12-15.md) reúne alterações, com
 |---|---|---|
 | NS-TASK-001 e 002 | Branch isolada e bloqueio no repositório confirmado | Reconfirmar o remoto antes de integrar qualquer alteração e manter a publicação bloqueada. |
 | NS-TASK-003 | Compilação e execução isoladas demonstradas no CI | Manter verificações de origem, manifesto, tráfego e credenciais. |
-| NS-TASK-004 | Em curso | [Escolher o fluxo de ativação](DECISIONS.md), completar autorização individual no servidor e testar as operações de todos os perfis. |
+| NS-TASK-004 | [Acesso autónomo aprovado](DECISIONS.md) e [implementado no emulador](ACESSO-AUTONOMO.md) | Confirmar uma solução de verificação a custo zero e completar os testes de autorização de todas as operações por perfil. |
 | NS-TASK-005 | Medições sintéticas parciais | Medir a utilização total por fluxo e testar agrupamentos de muitos planos com a política experimental. |
 | NS-TASK-006 | Testes de regressão ampliados | Cobrir rede instável, dados antigos e concorrência em mais operações da agenda. |
 | NS-TASK-007 | Tema atual mantido | Sem alterações estéticas autorizadas. |

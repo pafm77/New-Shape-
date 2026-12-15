@@ -97,3 +97,8 @@
 - Separados os carregamentos complementares e simplificado o cálculo de progressão das medalhas. Acrescentados testes de abertura, mudança de perfil e limiares das oito medalhas.
 - Corrigida a compilação DEX na navegação Android. Ampliadas as verificações de autorização e recuperação em emuladores descartáveis.
 - [Registo técnico por commit, resultados e limitações](INTERVENCAO-2026-12-15.md). Produção inalterada.
+
+### Acesso autónomo do aluno
+
+- Aplicada a decisão NS-DEC-009 ao portal web e móvel isolado. Entrada com o PIN existente, confirmação simulada do telemóvel para fichas sem PIN e registo autónomo com consentimento.
+- Ampliados o isolamento entre alunos, os testes de sessão, o filtro da agenda e o ensaio de recuperação. Consultar o [registo técnico](ACESSO-AUTONOMO.md).
