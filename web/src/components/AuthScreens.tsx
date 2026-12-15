@@ -347,10 +347,11 @@ export const AuthRoleScreen: React.FC<{
   }, [lockoutUntilMs]);
 
   const lockoutRemainingSec = Math.max(0, Math.ceil((lockoutUntilMs - nowMs) / 1000));
-  const pendingClient = pendingClientId
+  const selectedClient = pendingClientId
     ? clients.find((c) => c.id === pendingClientId) ||
       (lookedUpClient?.id === pendingClientId ? lookedUpClient : null)
     : null;
+  const pendingClient = selectedClient?.active ? selectedClient : null;
   const pendingFirstName = pendingClient
     ? pendingClient.name.trim().split(/\s+/)[0] || pendingClient.name
     : '';
@@ -392,6 +393,11 @@ export const AuthRoleScreen: React.FC<{
     setSubmitting(true);
     try {
       const existing = await resolveClientByPhone(clean);
+      if (existing && !existing.active) {
+        setError('Não foi possível iniciar sessão. Contacta o teu treinador.');
+        setSubmitting(false);
+        return;
+      }
       if (existing) {
         setPendingClientId(existing.id);
         setPinInput('');
@@ -509,6 +515,11 @@ export const AuthRoleScreen: React.FC<{
     setSubmitting(true);
     try {
       const existing = await resolveClientByPhone(clean);
+      if (existing && !existing.active) {
+        setError('Não foi possível iniciar sessão. Contacta o teu treinador.');
+        setSubmitting(false);
+        return;
+      }
       if (existing) {
         setIsRegisterMode(false);
         setPendingClientId(existing.id);

@@ -596,7 +596,7 @@ export function App() {
   const ptApproval = resolvePtApproval(authUser?.uid, ptAccountReadyUid, ownPtAccount);
   const isPtApproved = isSuperAdmin || (ptApproval.ready && ptApproval.status === 'APPROVED');
   const externalScopedClientId = isExternalStudentPortal ? studentId : null;
-  const activeStudent = studentId ? clients.find((c) => c.id === studentId) || null : null;
+  const activeStudent = studentId ? clients.find((c) => c.id === studentId && c.active) || null : null;
   const isConfirmed = (client: ClientRecord): boolean =>
     matchesStudentSession(studentSession, authUser?.uid, studioUid, client.id, client.loginPinHash);
   const confirmedClientId = role === 'STUDENT' && activeStudent && isConfirmed(activeStudent)
@@ -670,6 +670,14 @@ export function App() {
       {
         clients: (list) => {
           if (!current()) return;
+          // A disabled, removed or changed profile must not resume a stale
+          // session when the original data becomes visible again.
+          setStudentSession(previous => {
+            if (!previous) return null;
+            const live = list.find(c => c.id === previous.clientId);
+            return live?.active && matchesStudentSession(previous, uid, studioUid, live.id, live.loginPinHash)
+              ? previous : null;
+          });
           setClients(list);
           setDataLoaded(true);
           setQuotaExceeded(false);
@@ -1316,7 +1324,7 @@ export function App() {
 
   const handleSetStudentPin = async (cid: string, loginPinHash: string) => {
     const target = clients.find((c) => c.id === cid);
-    if (!target || !authUser || auth.currentUser?.uid !== authUser.uid ||
+    if (!target?.active || !authUser || auth.currentUser?.uid !== authUser.uid ||
         (target.loginPinHash && !isConfirmed(target))) {
       throw new Error('Verifica primeiro o teu PIN atual.');
     }

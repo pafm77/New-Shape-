@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { seedPtBrowserFixtures, approvedEmail, pendingEmail, rejectedEmail, password, clientName, planTitle, otherApprovedEmail, otherClientName, otherPlanTitle, clientPhone, otherClientPhone } from './pt-browser-fixtures.mjs';
+import { setFixtureStudentActive, seedPtBrowserFixtures, approvedEmail, pendingEmail, rejectedEmail, password, clientName, planTitle, otherApprovedEmail, otherClientName, otherPlanTitle, clientPhone, otherClientPhone } from './pt-browser-fixtures.mjs';
 const tools = process.env.NS_TOOLS;
 if (!tools) throw Error('NS_TOOLS missing');
 const require = createRequire(join(tools, 'package.json'));
@@ -211,6 +211,15 @@ try {
   await submitPin.waitFor();
   assert.equal(await home.count(),0);
   console.log('PASS: external synthetic portal, PIN confirmation, earned medal and fresh challenge after reload');
+  await pin.fill('0123');
+  await submitPin.click();
+  await home.waitFor();
+  await setFixtureStudentActive(tools, studio, false);
+  await home.waitFor({state:'detached'});
+  await setFixtureStudentActive(tools, studio, true);
+  await submitPin.waitFor();
+  assert.equal(await home.count(),0);
+  console.log('PASS: deactivation closes the portal and reactivation needs a fresh PIN');
   assert.deepEqual(blocked, [], 'External HTTP requests blocked');
   console.log('PASS: local Auth, Firestore, synthetic student/PIN, login screen; no nonlocal routed HTTP requests');
 } finally {

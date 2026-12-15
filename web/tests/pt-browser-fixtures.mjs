@@ -96,3 +96,21 @@ export async function seedPtBrowserFixtures(tools) {
     return approved;
   } finally { await env.cleanup(); }
 }
+
+// Simulate the trainer changing just the seeded profile during a live session.
+export async function setFixtureStudentActive(tools, studio, active) {
+  const { projectId, host, port } = guard.requireSyntheticTestTarget();
+  assert.equal(process.env.GCP_PROJECT, projectId);
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, host + ':' + port);
+  assert.match(studio, /^[a-zA-Z0-9_-]{1,128}$/);
+  const require = createRequire(join(tools, 'package.json'));
+  const { initializeTestEnvironment } = require('@firebase/rules-unit-testing');
+  const env = await initializeTestEnvironment({ projectId, firestore: { host, port } });
+  try {
+    await env.withSecurityRulesDisabled(async context => {
+      const ref = context.firestore().doc('users/' + studio + '/clients/pin-client');
+      assert.equal((await ref.get()).get('userId'), studio);
+      await ref.update({active});
+    });
+  } finally { await env.cleanup(); }
+}
