@@ -8,6 +8,8 @@ import com.example.data.OperationType
 import com.example.data.handleFirestoreError
 import com.example.data.model.BookingRecord
 import com.example.data.model.TrainingSessionRecord
+import com.example.data.model.WaitlistEntryRecord
+import com.google.firebase.firestore.DocumentReference
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import com.google.firebase.FirebaseApp
@@ -124,6 +126,7 @@ class SandboxFirebaseInstrumentedTest {
                 )
                 repository.removeBooking(first.id,first).getOrThrow()
                 assertBooking(0L,null)
+                checkTrainerBookings(repository, studio, ref.id, session, common)
                 val week = "2026-W50"
                 val days = mapOf(session.id to 1)
                 val slots = mapOf(session.id to TrainingSessionRecord(id = session.id, weekKey = week, dayOfWeek = 1))
@@ -155,5 +158,56 @@ class SandboxFirebaseInstrumentedTest {
             }
         }
         Unit
+    }
+
+    private suspend fun checkTrainerBookings(
+        repository: FirestoreStudioRepository, studio: DocumentReference, clientId: String,
+        session: DocumentReference, common: Map<String, Any>
+    ) = kotlinx.coroutines.coroutineScope {
+        val week = "2026-W50"
+        val wait = studio.collection("waitlist_entries").document("local-wait")
+        val entry = WaitlistEntryRecord(id = wait.id, userId = studio.id, weekKey = week,
+            sessionId = session.id, clientId = clientId, createdAtMillis = 1L)
+        wait.set(common + mapOf("sessionId" to session.id, "clientId" to clientId, "createdAtMillis" to 1L)).await()
+        assertTrue(repository.promoteWaitlistEntry(entry.copy(createdAtMillis = 2L)).isFailure)
+        assertTrue(wait.get(Source.SERVER).await().exists())
+        suspend fun oneWinner(request: suspend () -> Result<Unit>) {
+            val results = awaitAll(async { request() }, async { request() })
+            assertEquals(1, results.count { it.isSuccess })
+        }
+        suspend fun onlyBooking(id: String): BookingRecord {
+            val booking = studio.collection("bookings").get(Source.SERVER).await()
+                .toObjects(BookingRecord::class.java).single()
+            assertEquals(id, booking.sessionId)
+            assertEquals("CONFIRMED", booking.status)
+            return booking
+        }
+        suspend fun count(slot: DocumentReference) = slot.get(Source.SERVER).await().getLong("bookedCount") ?: -1L
+        oneWinner { repository.promoteWaitlistEntry(entry) }
+        assertFalse(wait.get(Source.SERVER).await().exists())
+        assertEquals(1L, count(session))
+        val promoted = onlyBooking(session.id)
+        val base = requireNotNull(session.get(Source.SERVER).await().data) + common + ("bookedCount" to 0L)
+        val target = studio.collection("sessions").document("local-transfer")
+        val next = studio.collection("sessions").document("local-next")
+        target.set(base).await()
+        next.set(base + ("weekKey" to "2026-W51")).await()
+        oneWinner { repository.moveBookingToSession(promoted, target.id) }
+        val moved = onlyBooking(target.id)
+        assertEquals(promoted.id, moved.id)
+        assertEquals(0L, count(session))
+        assertEquals(1L, count(target))
+        val destination = TrainingSessionRecord(id = next.id, userId = studio.id, weekKey = "2026-W51")
+        oneWinner { repository.swapBookingToSession(moved, destination) }
+        val swapped = onlyBooking(next.id)
+        assertEquals(destination.weekKey, swapped.weekKey)
+        assertEquals(0L, count(target))
+        assertEquals(1L, count(next))
+        repository.removeBooking(swapped.id, swapped).getOrThrow()
+        oneWinner { repository.addManualBooking(session.id, week, clientId) }
+        val manual = onlyBooking(session.id)
+        assertEquals(1L, count(session))
+        repository.removeBooking(manual.id, manual).getOrThrow()
+        assertEquals(0L, count(session))
     }
 }

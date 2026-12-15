@@ -2180,29 +2180,81 @@ export async function createPrivatePersonalSessionAndBooking(
 }
 
 // --- Bookings & Confirmations ---
+type TrainerSource =
+  | {kind:'manual'}
+  | {kind:'waitlist'; entry:WaitlistEntryRecord}
+  | {kind:'move'|'swap'; booking:BookingRecord};
+
+async function placeConfirmedBooking(
+  uid:string, sessionId:string, weekKey:string, clientId:string, source:TrainerSource
+):Promise<void> {
+  const active = () => auth.currentUser?.uid === uid;
+  const stale = () => Error('A agenda foi alterada. Atualiza antes de continuar.');
+  if (!active()) throw Error('Sessão inválida.');
+  const booking = 'booking' in source ? source.booking : null;
+  const entry = 'entry' in source ? source.entry : null;
+  if ((booking && booking.userId!==uid) || (entry && entry.userId!==uid)) throw stale();
+  const bookings = subcol(uid,'bookings');
+  const sameWeek = booking?.weekKey===weekKey;
+  // Include cancelled IDs in the base so a new booking never overwrites a cancellation.
+  const week = await getDocsFromServer(query(bookings,where('clientId','==',clientId),where('weekKey','==',weekKey)));
+  if (week.docs.some(d=>d.id!==booking?.id && d.get('sessionId')===sessionId && d.get('status')!=='CANCELLED'))
+    throw Error('O aluno já tem uma marcação neste horário.');
+  const oldRef = booking && doc(bookings,booking.id);
+  const target = sameWeek && oldRef ? oldRef :
+    doc(bookings,(await studentBookingIds(uid,weekKey,clientId,week.docs.map(d=>d.id),1))[0]);
+  const slot = doc(subcol(uid,'sessions'),sessionId);
+  const wait = entry && doc(subcol(uid,'waitlist_entries'),entry.id);
+  const answer = !sameWeek && doc(subcol(uid,'week_responses'),weekKey+'_'+clientId);
+  const now = Date.now();
+
+  await runTransaction(db,async tx=>{
+    if (!active()) throw Error('Sessão inválida.');
+    const previous = oldRef && await tx.get(oldRef);
+    if (booking) {
+      if (!previous?.exists() || booking.status==='CANCELLED') throw stale();
+      planBookingChange(uid,'remove',booking,{...previous.data(),id:previous.id} as BookingRecord);
+    }
+    if (entry && wait) {
+      const current = (await tx.get(wait)).data();
+      if (!current || current.userId!==uid || current.clientId!==clientId || current.sessionId!==sessionId ||
+          current.weekKey!==weekKey || current.createdAtMillis!==entry.createdAtMillis) throw stale();
+    }
+    if (!sameWeek && (await tx.get(target)).exists()) throw stale();
+    const response = answer && (await tx.get(answer)).data();
+    if (response && (response.userId!==uid || response.weekKey!==weekKey || response.clientId!==clientId)) throw stale();
+    const destination = (await tx.get(slot)).data();
+    if (!destination || destination.userId!==uid || destination.weekKey!==weekKey) throw stale();
+    const confirmed = booking?.status==='CONFIRMED';
+    if (confirmed && booking.sessionId===sessionId) return;
+    const count = nextBookedCount(destination.bookedCount,1);
+    const origin = confirmed && doc(subcol(uid,'sessions'),booking.sessionId);
+    const old = origin && (await tx.get(origin)).data();
+    if (old && (old.userId!==uid || old.weekKey!==booking?.weekKey)) throw stale();
+    const remaining = old && nextBookedCount(old.bookedCount,-1);
+
+    if (!active()) throw Error('Sessão inválida.');
+    if (wait) tx.delete(wait);
+    if (answer && response) tx.delete(answer);
+    if (sameWeek) {
+      tx.update(target,{sessionId,status:'CONFIRMED',updatedAt:serverTimestamp(),
+        ...(source.kind==='swap' ? {attendanceStatus:''} : {})});
+    } else {
+      if (oldRef) tx.delete(oldRef);
+      const makeup = previous?.get('makeup');
+      tx.set(target,{userId:uid,sessionId,weekKey,clientId,status:'CONFIRMED',requestedAtMillis:now,
+        ...(typeof makeup==='boolean' ? {makeup} : {}),createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    }
+    if (origin && old && remaining!==undefined && remaining!==old.bookedCount)
+      tx.update(origin,{bookedCount:remaining,updatedAt:serverTimestamp()});
+    if (count!==undefined) tx.update(slot,{bookedCount:count,updatedAt:serverTimestamp()});
+  });
+}
+
 export async function addManualBooking(
-  uid: string,
-  sessionId: string,
-  weekKey: string,
-  clientId: string
-): Promise<void> {
-  const batch = writeBatch(db);
-  batch.delete(doc(subcol(uid, 'week_responses'), `${weekKey}_${clientId}`));
-  batch.set(doc(subcol(uid, 'bookings')), {
-    userId: uid,
-    sessionId,
-    weekKey,
-    clientId,
-    status: 'CONFIRMED',
-    requestedAtMillis: Date.now(),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(doc(subcol(uid, 'sessions'), sessionId), {
-    bookedCount: increment(1),
-    updatedAt: serverTimestamp(),
-  });
-  await batch.commit();
+  uid:string, sessionId:string, weekKey:string, clientId:string
+):Promise<void> {
+  return placeConfirmedBooking(uid,sessionId,weekKey,clientId,{kind:'manual'});
 }
 
 type BookingTarget = {id:string; expected:BookingRecord | null};
@@ -2277,54 +2329,14 @@ export async function restoreBookings(
   return changeBookings(uid,'restore',snapshots.map(expected=>({id:expected.id,expected})));
 }
 
-export async function moveBooking(uid: string, bookingId: string, newSessionId: string): Promise<void> {
-  const batch = writeBatch(db);
-  batch.update(doc(subcol(uid, 'bookings'), bookingId), {
-    sessionId: newSessionId,
-    status: 'CONFIRMED',
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(doc(subcol(uid, 'sessions'), newSessionId), {
-    bookedCount: increment(1),
-    updatedAt: serverTimestamp(),
-  });
-  await batch.commit();
+export async function moveBooking(uid:string, booking:BookingRecord, newSessionId:string):Promise<void> {
+  return placeConfirmedBooking(uid,newSessionId,booking.weekKey,booking.clientId,{kind:'move',booking});
 }
 
 export async function swapBookingToSession(
-  uid: string,
-  booking: BookingRecord,
-  newSession: TrainingSessionRecord
-): Promise<void> {
-  const batch = writeBatch(db);
-  if (booking.weekKey === newSession.weekKey) {
-    batch.update(doc(subcol(uid, 'bookings'), booking.id), {
-      sessionId: newSession.id,
-      status: 'CONFIRMED',
-      attendanceStatus: '',
-      updatedAt: serverTimestamp(),
-    });
-  } else {
-    batch.delete(doc(subcol(uid, 'bookings'), booking.id));
-    batch.delete(doc(subcol(uid, 'week_responses'), `${newSession.weekKey}_${booking.clientId}`));
-    batch.set(doc(subcol(uid, 'bookings')), {
-      userId: uid,
-      sessionId: newSession.id,
-      weekKey: newSession.weekKey,
-      clientId: booking.clientId,
-      status: 'CONFIRMED',
-      requestedAtMillis: Date.now(),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-  if (booking.sessionId !== newSession.id || booking.status !== 'CONFIRMED') {
-    batch.update(doc(subcol(uid, 'sessions'), newSession.id), {
-      bookedCount: increment(1),
-      updatedAt: serverTimestamp(),
-    });
-  }
-  await batch.commit();
+  uid:string, booking:BookingRecord, newSession:Pick<TrainingSessionRecord,'id'|'weekKey'>
+):Promise<void> {
+  return placeConfirmedBooking(uid,newSession.id,newSession.weekKey,booking.clientId,{kind:'swap',booking});
 }
 
 export async function setBookingAttendance(
@@ -3351,28 +3363,8 @@ export async function leaveWaitlist(uid: string, entryId: string): Promise<void>
   await deleteDoc(doc(subcol(uid, 'waitlist_entries'), entryId));
 }
 
-export async function promoteWaitlistEntry(
-  uid: string,
-  entry: WaitlistEntryRecord
-): Promise<void> {
-  const batch = writeBatch(db);
-  batch.delete(doc(subcol(uid, 'waitlist_entries'), entry.id));
-  batch.delete(doc(subcol(uid, 'week_responses'), `${entry.weekKey}_${entry.clientId}`));
-  batch.set(doc(subcol(uid, 'bookings')), {
-    userId: uid,
-    sessionId: entry.sessionId,
-    weekKey: entry.weekKey,
-    clientId: entry.clientId,
-    status: 'CONFIRMED',
-    requestedAtMillis: Date.now(),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(doc(subcol(uid, 'sessions'), entry.sessionId), {
-    bookedCount: increment(1),
-    updatedAt: serverTimestamp(),
-  });
-  await batch.commit();
+export async function promoteWaitlistEntry(uid:string, entry:WaitlistEntryRecord):Promise<void> {
+  return placeConfirmedBooking(uid,entry.sessionId,entry.weekKey,entry.clientId,{kind:'waitlist',entry});
 }
 
 // --- Physical Assessments ---

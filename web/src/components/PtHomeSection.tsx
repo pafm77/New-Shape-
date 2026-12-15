@@ -736,7 +736,7 @@ const PorConfirmarView: React.FC<{
                   ptUid: uid,
                   studentPortalCode: settings.studentPortalCode,
                 });
-                await repo.moveBooking(uid, item.booking.id, targetSession.id);
+                await repo.moveBooking(uid, item.booking, targetSession.id);
                 onBanner(`Movido para ${targetSession.dateLabel} · ${targetSession.timeLabel}`);
                 onOpenWhatsApp(card.client.phone, msg);
               }}

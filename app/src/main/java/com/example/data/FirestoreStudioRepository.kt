@@ -1849,40 +1849,91 @@ class FirestoreStudioRepository(
     }
 
     // --- Bookings & Confirmations ---
-    suspend fun addManualBooking(sessionId: String, weekKey: String, clientId: String): Result<Unit> = try {
+    private suspend fun placeConfirmedBooking(
+        sessionId: String, weekKey: String, clientId: String,
+        booking: BookingRecord? = null, swap: Boolean = false, entry: WaitlistEntryRecord? = null
+    ): Result<Unit> = try {
         val uid = requireUserId()
-        val batch = db.batch()
-        val respRef = userDoc(uid).collection("week_responses").document("${weekKey}_$clientId")
-        batch.delete(respRef)
-        val bkRef = userDoc(uid).collection("bookings").document()
-        batch.set(
-            bkRef,
-            mapOf(
-                "userId" to uid,
-                "sessionId" to sessionId,
-                "weekKey" to weekKey,
-                "clientId" to clientId,
-                "status" to BookingStatus.CONFIRMED.name,
-                "requestedAtMillis" to System.currentTimeMillis(),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        batch.update(
-            userDoc(uid).collection("sessions").document(sessionId),
-            mapOf(
-                "bookedCount" to FieldValue.increment(1L),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        batch.commit().await()
+        val scope = kotlinx.coroutines.currentCoroutineContext()
+        val studio = userDoc(uid)
+        val stale = "A agenda foi alterada. Atualiza antes de continuar."
+        check((booking == null || booking.userId == uid) && (entry == null || entry.userId == uid)) { stale }
+        val bookings = studio.collection("bookings")
+        val sameWeek = booking?.weekKey == weekKey
+        val week = bookings.whereEqualTo("clientId", clientId).whereEqualTo("weekKey", weekKey)
+            .get(com.google.firebase.firestore.Source.SERVER).await().documents
+        check(week.none { it.id != booking?.id && it.getString("sessionId") == sessionId &&
+            it.getString("status") != BookingStatus.CANCELLED.name }) { "O aluno já tem uma marcação neste horário." }
+        val oldRef = booking?.let { bookings.document(it.id) }
+        val target = if (sameWeek) requireNotNull(oldRef)
+            else bookings.document(studentBookingIds(uid, weekKey, clientId, week.map { it.id }, 1).single())
+        val slot = studio.collection("sessions").document(sessionId)
+        val wait = entry?.let { studio.collection("waitlist_entries").document(it.id) }
+        val answer = if (sameWeek) null else studio.collection("week_responses").document("${weekKey}_$clientId")
+        val now = System.currentTimeMillis()
+        db.runTransaction { tx ->
+            scope.ensureActive()
+            check(requireUserId() == uid)
+            val previous = oldRef?.let { tx.get(it) }
+            if (booking != null) {
+                val current = previous?.toObject(BookingRecord::class.java)
+                check(current != null && booking.status != BookingStatus.CANCELLED.name) { stale }
+                planBookingChange(uid, BookingAction.REMOVE, booking, current)
+            }
+            if (entry != null && wait != null) {
+                val current = tx.get(wait).toObject(WaitlistEntryRecord::class.java)
+                check(current != null && current.userId == uid && current.clientId == clientId &&
+                    current.weekKey == weekKey && current.sessionId == sessionId &&
+                    current.createdAtMillis == entry.createdAtMillis) { stale }
+            }
+            if (!sameWeek) check(!tx.get(target).exists()) { stale }
+            val response = answer?.let { tx.get(it) }?.takeIf { it.exists() }
+            check(response == null || (response.getString("userId") == uid &&
+                response.getString("weekKey") == weekKey && response.getString("clientId") == clientId)) { stale }
+            val destination = tx.get(slot)
+            check(destination.getString("userId") == uid && destination.getString("weekKey") == weekKey) { stale }
+            val confirmed = booking?.takeIf { it.status == BookingStatus.CONFIRMED.name }
+            if (confirmed?.sessionId == sessionId) return@runTransaction Unit
+            val count = nextBookedCount(destination.get("bookedCount"), 1)
+            val origin = confirmed?.let { studio.collection("sessions").document(it.sessionId) }
+            val old = origin?.let { tx.get(it) }?.takeIf { it.exists() }
+            check(old == null || (old.getString("userId") == uid && old.getString("weekKey") == booking?.weekKey)) { stale }
+            val remaining = nextBookedCount(old?.get("bookedCount"), -1)
+
+            scope.ensureActive()
+            check(requireUserId() == uid)
+            if (wait != null) tx.delete(wait)
+            if (answer != null && response != null) tx.delete(answer)
+            if (sameWeek) {
+                val fields = mutableMapOf<String, Any>("sessionId" to sessionId,
+                    "status" to BookingStatus.CONFIRMED.name, "updatedAt" to FieldValue.serverTimestamp())
+                if (swap) fields["attendanceStatus"] = ""
+                tx.update(target, fields)
+            } else {
+                if (oldRef != null) tx.delete(oldRef)
+                val fields = mutableMapOf<String, Any>("userId" to uid, "sessionId" to sessionId,
+                    "weekKey" to weekKey, "clientId" to clientId, "status" to BookingStatus.CONFIRMED.name,
+                    "requestedAtMillis" to now, "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp())
+                previous?.getBoolean("makeup")?.let { fields["makeup"] = it }
+                tx.set(target, fields)
+            }
+            if (origin != null && remaining != null && remaining != old?.get("bookedCount")) {
+                tx.update(origin, mapOf("bookedCount" to remaining, "updatedAt" to FieldValue.serverTimestamp()))
+            }
+            if (count != null) tx.update(slot, mapOf("bookedCount" to count, "updatedAt" to FieldValue.serverTimestamp()))
+            Unit
+        }.await()
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.CREATE, "users/$uidOrUnknown/bookings")
+        handleFirestoreError(e, OperationType.WRITE, null)
         Result.failure(e)
     }
+
+    suspend fun addManualBooking(sessionId: String, weekKey: String, clientId: String): Result<Unit> =
+        placeConfirmedBooking(sessionId, weekKey, clientId)
 
     private suspend fun changeBookings(
         action: BookingAction, targets: List<Pair<String, BookingRecord?>>
@@ -1975,133 +2026,14 @@ class FirestoreStudioRepository(
     ): Result<Unit> = changeBookings(BookingAction.RESTORE, snapshots.map { it.id to it })
 
     suspend fun moveBookingToSession(
-        booking: BookingRecord,
-        newSessionId: String,
-        oldSession: TrainingSessionRecord? = null
-    ): Result<Unit> = try {
-        val uid = requireUserId()
-        val batch = db.batch()
-        batch.update(
-            userDoc(uid).collection("bookings").document(booking.id),
-            mapOf(
-                "sessionId" to newSessionId,
-                "status" to BookingStatus.CONFIRMED.name,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        if (booking.sessionId != newSessionId) {
-            if (booking.status == BookingStatus.CONFIRMED.name && booking.sessionId.isNotBlank()) {
-                val cur = oldSession?.bookedCount
-                if (cur != null && cur > 0) {
-                    batch.update(
-                        userDoc(uid).collection("sessions").document(booking.sessionId),
-                        mapOf(
-                            "bookedCount" to maxOf(0, cur - 1),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            }
-            batch.update(
-                userDoc(uid).collection("sessions").document(newSessionId),
-                mapOf(
-                    "bookedCount" to FieldValue.increment(1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-        } else if (booking.status != BookingStatus.CONFIRMED.name) {
-            batch.update(
-                userDoc(uid).collection("sessions").document(newSessionId),
-                mapOf(
-                    "bookedCount" to FieldValue.increment(1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-        }
-        batch.commit().await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.UPDATE, "users/$uidOrUnknown/bookings/${booking.id}")
-        Result.failure(e)
-    }
+        booking: BookingRecord, newSessionId: String,
+        @Suppress("UNUSED_PARAMETER") oldSession: TrainingSessionRecord? = null
+    ): Result<Unit> = placeConfirmedBooking(newSessionId, booking.weekKey, booking.clientId, booking)
 
     suspend fun swapBookingToSession(
-        booking: BookingRecord,
-        newSession: TrainingSessionRecord,
-        oldSession: TrainingSessionRecord? = null
-    ): Result<Unit> = try {
-        val uid = requireUserId()
-        val batch = db.batch()
-        if (booking.weekKey == newSession.weekKey) {
-            batch.update(
-                userDoc(uid).collection("bookings").document(booking.id),
-                mapOf(
-                    "sessionId" to newSession.id,
-                    "status" to BookingStatus.CONFIRMED.name,
-                    "attendanceStatus" to "",
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-        } else {
-            batch.delete(userDoc(uid).collection("bookings").document(booking.id))
-            batch.delete(
-                userDoc(uid).collection("week_responses")
-                    .document("${newSession.weekKey}_${booking.clientId}")
-            )
-            val newRef = userDoc(uid).collection("bookings").document()
-            batch.set(
-                newRef,
-                mapOf(
-                    "userId" to uid,
-                    "sessionId" to newSession.id,
-                    "weekKey" to newSession.weekKey,
-                    "clientId" to booking.clientId,
-                    "status" to BookingStatus.CONFIRMED.name,
-                    "requestedAtMillis" to System.currentTimeMillis(),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-        }
-        if (booking.sessionId != newSession.id) {
-            if (booking.status == BookingStatus.CONFIRMED.name && booking.sessionId.isNotBlank()) {
-                val cur = oldSession?.bookedCount
-                if (cur != null && cur > 0) {
-                    batch.update(
-                        userDoc(uid).collection("sessions").document(booking.sessionId),
-                        mapOf(
-                            "bookedCount" to maxOf(0, cur - 1),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            }
-            batch.update(
-                userDoc(uid).collection("sessions").document(newSession.id),
-                mapOf(
-                    "bookedCount" to FieldValue.increment(1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-        } else if (booking.status != BookingStatus.CONFIRMED.name) {
-            batch.update(
-                userDoc(uid).collection("sessions").document(newSession.id),
-                mapOf(
-                    "bookedCount" to FieldValue.increment(1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-        }
-        batch.commit().await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.WRITE, "users/$uidOrUnknown/bookings/${booking.id}")
-        Result.failure(e)
-    }
+        booking: BookingRecord, newSession: TrainingSessionRecord,
+        @Suppress("UNUSED_PARAMETER") oldSession: TrainingSessionRecord? = null
+    ): Result<Unit> = placeConfirmedBooking(newSession.id, newSession.weekKey, booking.clientId, booking, swap = true)
 
     suspend fun setBookingAttendance(bookingId: String, attendanceStatus: String): Result<Unit> = try {
         val uid = requireUserId()
@@ -3298,40 +3230,8 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
-    suspend fun promoteWaitlistEntry(entry: WaitlistEntryRecord): Result<Unit> = try {
-        val uid = requireUserId()
-        val batch = db.batch()
-        batch.delete(userDoc(uid).collection("waitlist_entries").document(entry.id))
-        batch.delete(userDoc(uid).collection("week_responses").document("${entry.weekKey}_${entry.clientId}"))
-        val newBookingRef = userDoc(uid).collection("bookings").document()
-        batch.set(
-            newBookingRef,
-            mapOf(
-                "userId" to uid,
-                "sessionId" to entry.sessionId,
-                "weekKey" to entry.weekKey,
-                "clientId" to entry.clientId,
-                "status" to BookingStatus.CONFIRMED.name,
-                "requestedAtMillis" to System.currentTimeMillis(),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        batch.update(
-            userDoc(uid).collection("sessions").document(entry.sessionId),
-            mapOf(
-                "bookedCount" to FieldValue.increment(1L),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
-        batch.commit().await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.WRITE, "users/$uidOrUnknown/waitlist_entries/${entry.id}")
-        Result.failure(e)
-    }
+    suspend fun promoteWaitlistEntry(entry: WaitlistEntryRecord): Result<Unit> =
+        placeConfirmedBooking(entry.sessionId, entry.weekKey, entry.clientId, entry = entry)
 
     // --- Physical Assessments ---
     suspend fun addPhysicalAssessment(

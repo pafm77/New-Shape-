@@ -2,7 +2,7 @@ import { auth, db, firebaseApp } from '../src/firebase';
 import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, doc, getDocFromServer, getDocsFromServer, query, where, writeBatch, setDoc, serverTimestamp } from 'firebase/firestore';
 import type {BookingRecord} from '../src/types/studio';
-import {confirmClientBookings,restoreBookings,removeBooking,syncSessionBookedCounts,updateClientPinHash} from '../src/services/firestoreRepository';
+import {promoteWaitlistEntry,moveBooking,swapBookingToSession,addManualBooking,confirmClientBookings,restoreBookings,removeBooking,syncSessionBookedCounts,updateClientPinHash} from '../src/services/firestoreRepository';
 import { hashStudentPin, verifyStudentPin } from '../src/services/pinCrypto';
 
 async function main() {
@@ -68,6 +68,51 @@ async function main() {
   await removeBooking(user.uid,first.id,{booking:first});
   await checkBooking(0,undefined);
   const history = collection(db,'users',user.uid,'bookings');
+  // Race two trainers against the same waitlist entry, then transfer one booking.
+  const owner = user.uid;
+  const entry = {id:'local-wait',userId:owner,sessionId,weekKey:pending.weekKey,clientId:ref.id,createdAtMillis:1};
+  const wait = doc(db,'users',owner,'waitlist_entries',entry.id);
+  const {id: waitId,...waitFields} = entry;
+  await setDoc(wait,{...waitFields,...timestamps});
+  const stale = await Promise.allSettled([promoteWaitlistEntry(owner,{...entry,createdAtMillis:2})]);
+  if (stale[0].status!=='rejected' || !(await getDocFromServer(wait)).exists()) throw Error('Stale waitlist promotion');
+  async function oneWinner(requests:Promise<void>[]) {
+    const results = await Promise.allSettled(requests);
+    if (results.filter(r=>r.status==='fulfilled').length!==1) throw Error('Expected one successful booking');
+  }
+  await oneWinner([promoteWaitlistEntry(owner,entry),promoteWaitlistEntry(owner,entry)]);
+  if ((await getDocFromServer(wait)).exists()) throw Error('Waitlist entry still present');
+  const getOnlyBooking = async (target:string) => {
+    const docs = (await getDocsFromServer(history)).docs;
+    if (docs.length!==1 || docs[0].get('sessionId')!==target || docs[0].get('status')!=='CONFIRMED')
+      throw Error('Expected one confirmation');
+    return {...docs[0].data(),id:docs[0].id} as BookingRecord;
+  };
+  const promoted = await getOnlyBooking(sessionId);
+  await checkBooking(1,undefined);
+  const baseSlot = (await getDocFromServer(session)).data()!;
+  const target = doc(db,'users',owner,'sessions','local-transfer');
+  const next = doc(db,'users',owner,'sessions','local-next');
+  const nextWeek = '2026-W51';
+  await setDoc(target,{...baseSlot,bookedCount:0,...timestamps});
+  await setDoc(next,{...baseSlot,weekKey:nextWeek,bookedCount:0,...timestamps});
+  await oneWinner([moveBooking(owner,promoted,target.id),moveBooking(owner,promoted,target.id)]);
+  const moved = await getOnlyBooking(target.id);
+  if (moved.id!==promoted.id || (await getDocFromServer(target)).get('bookedCount')!==1)
+    throw Error('Unexpected same-week transfer');
+  await checkBooking(0,undefined);
+  const swap = () => swapBookingToSession(owner,moved,{id:next.id,weekKey:nextWeek});
+  await oneWinner([swap(),swap()]);
+  const swapped = await getOnlyBooking(next.id);
+  if (swapped.weekKey!==nextWeek || (await getDocFromServer(target)).get('bookedCount')!==0 ||
+      (await getDocFromServer(next)).get('bookedCount')!==1) throw Error('Unexpected new-week transfer');
+  await removeBooking(owner,swapped.id,{booking:swapped});
+  const manual = () => addManualBooking(owner,sessionId,entry.weekKey,entry.clientId);
+  await oneWinner([manual(),manual()]);
+  const added = await getOnlyBooking(sessionId);
+  await checkBooking(1,undefined);
+  await removeBooking(owner,added.id,{booking:added});
+  await checkBooking(0,undefined);
   const batch = writeBatch(db);
   for (let week=39;week<=50;week++) {
     for (let n=0;n<2;n++) {
