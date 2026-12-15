@@ -8,7 +8,7 @@ case "${1:-}" in
 esac
 log="$(mktemp "${RUNNER_TEMP:?}/ns-android.XXXXXX")"
 build() {
-  bash ./gradlew :app:assembleDebug "$target" --no-daemon 2>&1 | tee "$log"
+  bash ./gradlew :app:assembleDebug "$target" --no-daemon --stacktrace 2>&1 | tee "$log"
 }
 if build; then exit 0; fi
 if grep -Eq 'Received status code 429 from server|Plugin .* was not found in any of the following sources:' "$log"; then
@@ -26,6 +26,12 @@ categories = ("Unresolved reference", "Cannot infer", "Argument type mismatch",
               "No value passed", "None of the following", "Return type mismatch",
               "Cannot access", "Type mismatch", "Syntax error", "Cannot smart cast",
               "Smart cast", "Only safe", "Overload resolution", "Assignment type mismatch")
+seen = set()
+def report(label):
+    if label not in seen and len(seen) < 14:
+        seen.add(label)
+        print(f"::error::{label}")
+
 with open(sys.argv[1], errors="replace") as log:
     for line in log:
         source = re.search(r"^e: .*?/(app/src/[\w/]+\.kt):(\d+):(\d+)(.*)", line)
@@ -35,6 +41,18 @@ with open(sys.argv[1], errors="replace") as log:
             label = next((name for name in categories if name in diagnostic), "Kotlin")
             print(f"::error file={path},line={row},col={column}::{label}")
         elif task:
-            print(f"::error::Gradle {task[1]} failed")
+            report(f"Gradle {task[1]} failed")
+        if "D8:" in line or "ERROR:" in line or "Caused by:" in line or "origin:" in line:
+            for name in re.findall(r"/com/example/([a-zA-Z0-9_/$-]{1,210}\.class)", line):
+                report("Android class " + name)
+            for name in re.findall(r"\b([A-Za-z0-9_]{2,60}(?:Error|Exception))\b", line):
+                report("Android build " + name)
+        for cause in ("File name too long", "Method too large", "Method code too large",
+                      "Java heap space", "No space left", "defined multiple times",
+                      "Stack map", "StackMap", "Invalid bytecode", "too many references",
+                      "Type inference", "Invoke-custom", "Default interface methods",
+                      "Received status code 429", "Plugin resolution", "Unsupported class file"):
+            if cause.lower() in line.lower():
+                report(cause)
 PY
 exit 1
