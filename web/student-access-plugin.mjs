@@ -62,6 +62,13 @@ export function studentAccessPlugin() {
         try {
           const db = scope.authenticatedContext(uid,{nsWeekWriter:true}).firestore();
           return await savePortalWeek(db,body,serverTimestamp,getEffectiveCutoffMinutes);
+        } catch (error) {
+          if (process.env.CI==='true') {
+            const code = ['permission-denied','aborted','not-found','failed-precondition','unavailable']
+              .includes(error?.code) ? error.code : 'unknown';
+            console.error('::error::Synthetic week service '+code);
+          }
+          throw error;
         } finally { await scope.cleanup(); }
       }
     });

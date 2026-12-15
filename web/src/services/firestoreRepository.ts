@@ -3617,23 +3617,29 @@ export async function markAnnouncementRead(
 ): Promise<void> {
   const readId = `${payload.announcementId}_${payload.clientId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
   const ref = doc(subcol(uid, 'announcement_reads'), readId);
-  const existing = await getDoc(ref);
-  const now = Date.now();
-  if (existing.exists()) {
-    await updateDoc(ref, {
-      readAtMillis: now,
-      updatedAt: serverTimestamp(),
+  const member = auth.currentUser?.uid;
+  if (!member) throw Error('Sessão inválida.');
+  const notice = doc(subcol(uid,'studio_announcements'),payload.announcementId);
+  try {
+    await runTransaction(db,async tx=>{
+      const current = (await tx.get(notice)).data();
+      const now = Date.now();
+      if (auth.currentUser?.uid!==member || current?.userId!==uid || current.active!==true ||
+          !Number.isSafeInteger(current.expiresAtMillis) || current.expiresAtMillis<=now)
+        throw Error('O aviso já não está disponível.');
+      // A member can read an existing receipt only after ownership is known.
+      // Create with an immutable timestamp. An existing receipt cannot be replaced.
+      tx.set(ref,{
+        userId:uid,announcementId:payload.announcementId,clientId:payload.clientId,
+        clientName:payload.clientName.trim().slice(0,100) || 'Aluno',
+        readAtMillis:now,createdAt:serverTimestamp(),updatedAt:serverTimestamp()
+      });
     });
-  } else {
-    await setDoc(ref, {
-      userId: uid,
-      announcementId: payload.announcementId.slice(0, 128),
-      clientId: payload.clientId.slice(0, 128),
-      clientName: payload.clientName.trim().slice(0, 100) || 'Aluno',
-      readAtMillis: now,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+  } catch (error) {
+    if ((error as {code?:string})?.code!=='permission-denied' || auth.currentUser?.uid!==member) throw error;
+    const existing = (await getDocFromServer(ref)).data();
+    if (auth.currentUser?.uid!==member || existing?.userId!==uid ||
+        existing.announcementId!==payload.announcementId || existing.clientId!==payload.clientId) throw error;
   }
   notifyBundleDirty('announcements');
 }

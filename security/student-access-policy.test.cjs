@@ -226,3 +226,122 @@ test('notifications to the trainer are scoped to the current student',async()=>{
   const trainer = env.authenticatedContext(studio).firestore();
   assert.equal((await trainer.doc(ref.path).get(server)).get('clientId'),'a');
 });
+
+function writeFixture() {
+  const firebase = require('firebase/compat/app');
+  require('firebase/compat/firestore');
+  const stamp = firebase.firestore.FieldValue.serverTimestamp();
+  return {
+    db:env.authenticatedContext(member).firestore(),
+    owner:env.authenticatedContext(studio).firestore(),
+    common:{userId:studio,createdAt:stamp,updatedAt:stamp},
+    stamp
+  };
+}
+
+test('profile updates keep the phone, identity and administrative fields intact',async()=>{
+  const {db,owner,common,stamp} = writeFixture();
+  const client = db.doc(root+'clients/a');
+  for (const id of ['a','b']) {
+    await owner.doc(root+'clients/'+id).set({...common,name:'Teste',active:true,phone:'000000001',
+      notes:'',newClient:false,birthDate:'',loginPinHash:''},{merge:true});
+  }
+  await client.update({birthDate:'2000-01-02',updatedAt:stamp});
+  await denied(db.doc(root+'clients/b').update({birthDate:'2000-01-02',updatedAt:stamp}));
+  for (const change of [{phone:'000000002'},{active:false},{monthlyFeeEur:1},{weeklySessionLimit:2},
+    {userId:'other'},{accessVersion:1}]) await denied(client.update({...change,updatedAt:stamp}));
+  const current = (await client.get(server)).data();
+  assert.equal(current.birthDate,'2000-01-02');
+  assert.equal(current.phone,'000000001');
+  assert.equal(current.active,true);
+  assert.equal(current.loginPinHash,'');
+});
+
+test('training writes must reference the assigned plan and its own exercise',async()=>{
+  const {db,owner,common,stamp} = writeFixture();
+  const itemKey = root+'workout_plan_items/';
+  for (const id of ['a','b']) {
+    await owner.doc(itemKey+'movement-'+id).set({...common,planId:id,exerciseId:'move',exerciseName:'Teste',
+      muscleGroup:'Teste',sets:2,reps:'8',loadKg:'5',restSeconds:60,notes:'',orderIndex:0});
+  }
+  const load = {...common,clientId:'a',planId:'a',planItemId:'movement-a',exerciseId:'move',
+    exerciseName:'Teste',loadKg:'6',numericKg:6,loggedAtMillis:2};
+  const log = db.doc(root+'workout_load_logs/log-a');
+  await denied(log.set({...load,planId:'b',planItemId:'movement-b'}));
+  await denied(log.set({...load,clientId:'b'}));
+  await denied(db.doc(itemKey+'movement-b').update({loadKg:'8',updatedAt:stamp}));
+  const mixed = db.batch();
+  mixed.update(db.doc(itemKey+'movement-a'),{loadKg:'6',updatedAt:stamp});
+  mixed.set(log,{...load,planItemId:'movement-b'});
+  await denied(mixed.commit());
+  assert.equal((await owner.doc(itemKey+'movement-a').get(server)).get('loadKg'),'5');
+  const own = db.batch();
+  own.update(db.doc(itemKey+'movement-a'),{loadKg:'6',updatedAt:stamp});
+  own.set(log,load);
+  await own.commit();
+  assert.equal((await log.get(server)).get('numericKg'),6);
+  assert.equal((await owner.doc(itemKey+'movement-b').get(server)).get('loadKg'),'5');
+  const feedback = {...common,clientId:'a',clientName:'Teste',planId:'a',planTitle:'Treino',rpe:6,
+    feeling:'IDEAL',note:'',timestampMillis:1};
+  const ref = db.doc(root+'workout_feedback/feedback-a');
+  await denied(ref.set({...feedback,planId:'b'}));
+  await denied(ref.set({...feedback,clientId:'b'}));
+  await ref.set(feedback);
+  await denied(ref.delete());
+});
+
+test('a student can manage their own assessments without affecting another profile',async()=>{
+  const {db,owner,common,stamp} = writeFixture();
+  const data = {...common,clientId:'a',dateMillis:1,weightKg:70,ageYears:25,heightCm:170,sex:'M',
+    bodyFatPct:20,muscleMassKg:30,visceralFat:5,bmi:24,bmrKcal:1600,notes:''};
+  const own = db.doc(root+'physical_assessments/new-a');
+  const foreign = db.doc(root+'physical_assessments/new-b');
+  await denied(foreign.set({...data,clientId:'b'}));
+  await owner.doc(foreign.path).set({...data,clientId:'b'});
+  await own.set(data);
+  await own.update({weightKg:71,updatedAt:stamp});
+  await denied(own.update({clientId:'b',updatedAt:stamp}));
+  await denied(foreign.update({weightKg:71,updatedAt:stamp}));
+  await denied(foreign.delete());
+  await own.delete();
+  assert.equal((await owner.doc(foreign.path).get(server)).get('weightKg'),70);
+});
+
+test('waitlist entries belong to the requested public session and week',async()=>{
+  const {db,owner,common} = writeFixture();
+  const weekKey = '2026-W48';
+  const base = {...common,weekKey,capacity:4,bookedCount:4,note:'',startMillis:Date.now()+3600000,
+    dayOfWeek:3,dateLabel:'Quarta',timeLabel:'12:00',durationMinutes:60};
+  await owner.doc(root+'sessions/open').set(base);
+  await owner.doc(root+'sessions/private').set({...base,ptPrivatePersonal:true});
+  const data = {...common,weekKey,clientId:'a',sessionId:'open',createdAtMillis:1};
+  const entry = db.doc(root+'waitlist_entries/open_a');
+  await denied(entry.set({...data,weekKey:'2026-W49'}));
+  await denied(db.doc(root+'waitlist_entries/open_b').set(data));
+  await denied(db.doc(root+'waitlist_entries/private_a').set({...data,sessionId:'private'}));
+  await denied(db.doc(root+'waitlist_entries/unknown_a').set({...data,sessionId:'unknown'}));
+  await entry.set(data);
+  await denied(db.doc(root+'waitlist_entries/b').delete());
+  await entry.delete();
+  assert.equal((await owner.doc(entry.path).get(server)).exists,false);
+});
+
+test('receipts are individual and can only be created for an active announcement',async()=>{
+  const {db,owner,common,stamp} = writeFixture();
+  const now = Date.now();
+  const notice = {...common,title:'Teste',message:'Mensagem',durationDays:1,
+    active:true,createdAtMillis:now-5000,expiresAtMillis:now+60000};
+  const data = {...common,clientId:'a',clientName:'Teste',announcementId:'notice',readAtMillis:now};
+  const receipt = db.doc(root+'announcement_reads/notice_a');
+  await denied(receipt.set(data));
+  await owner.doc(root+'studio_announcements/notice').set(notice);
+  await denied(db.doc(root+'announcement_reads/notice_b').set(data));
+  await denied(db.doc(root+'announcement_reads/notice_b').set({...data,clientId:'b'}));
+  await receipt.set(data);
+  await denied(receipt.update({readAtMillis:now+1,updatedAt:stamp}));
+  assert.equal((await receipt.get(server)).get('readAtMillis'),now);
+  for (const [id,change] of [['ended',{expiresAtMillis:now-1}],['closed',{active:false}]]) {
+    await owner.doc(root+'studio_announcements/'+id).set({...notice,...change});
+    await denied(db.doc(root+'announcement_reads/'+id+'_a').set({...data,announcementId:id}));
+  }
+});

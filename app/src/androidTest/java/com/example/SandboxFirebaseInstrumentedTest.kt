@@ -75,6 +75,18 @@ class SandboxFirebaseInstrumentedTest {
                 assertEquals(saved.getString("phone"), updated.getString("phone"))
 
                 val studio = db.collection("users").document(uid)
+                val notice = repository.createStudioAnnouncement("Teste", "Aviso fictício", 1).getOrThrow()
+                suspend fun acknowledge() = repository.markAnnouncementRead(notice, ref.id, "Teste")
+                awaitAll(async { acknowledge().getOrThrow() }, async { acknowledge().getOrThrow() })
+                val receipts = studio.collection("announcement_reads")
+                val firstReceipt = receipts.get(Source.SERVER).await().documents.single()
+                assertEquals(ref.id,firstReceipt.getString("clientId"))
+                assertEquals(notice,firstReceipt.getString("announcementId"))
+                acknowledge().getOrThrow()
+                assertEquals(firstReceipt.data, receipts.get(Source.SERVER).await().documents.single().data)
+                repository.closeStudioAnnouncement(notice).getOrThrow()
+                assertTrue(repository.markAnnouncementRead(notice,"another-client","Teste").isFailure)
+                assertEquals(firstReceipt.data, receipts.get(Source.SERVER).await().documents.single().data)
                 val session = studio.collection("sessions").document("local-session")
                 val common = mapOf(
                     "userId" to uid, "weekKey" to "2026-W50",

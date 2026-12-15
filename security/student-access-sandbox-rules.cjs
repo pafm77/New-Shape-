@@ -43,6 +43,22 @@ function sandboxRules(source) {
     function isStudentPlan(userId, planId) {
       return isStudentRecord(userId, get(/databases/$(database)/documents/users/$(userId)/workout_plans/$(planId)).data.clientId);
     }
+    function localKey(first, second, width) {
+      let key = first + '_' + second;
+      return key.size() > width ? key[0:width] : key;
+    }
+    function activeNotice(userId, noticeId) {
+      let notice = get(/databases/$(database)/documents/users/$(userId)/studio_announcements/$(noticeId)).data;
+      return notice.userId == userId && notice.active == true && notice.expiresAtMillis > request.time.toMillis();
+    }
+    function validQueueSession(userId, sessionId, weekKey) {
+      let slot = get(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)).data;
+      return slot.userId == userId && slot.weekKey == weekKey && !isPtOnlySessionData(slot);
+    }
+    function isStudentItem(userId, planId, itemId) {
+      let item = get(/databases/$(database)/documents/users/$(userId)/workout_plan_items/$(itemId)).data;
+      return item.planId == planId && isStudentPlan(userId, planId);
+    }
     function isStudioMember(userId) {
       return isSignedIn() && validStudentGrant(userId);
     }
@@ -116,8 +132,21 @@ function sandboxRules(source) {
       if (kind === 'week_responses' && op === 'create') {
         restriction += " && responseId == request.resource.data.weekKey + '_' + request.resource.data.clientId";
       }
+      if (op === 'create') {
+        const scope = {
+          announcement_reads: 'readId == localKey(incoming().announcementId,incoming().clientId,128) && isValidId(incoming().announcementId) && activeNotice(userId,incoming().announcementId)',
+          waitlist_entries: 'entryId == localKey(incoming().sessionId,incoming().clientId,120) && isValidId(incoming().sessionId) && validQueueSession(userId,incoming().sessionId,incoming().weekKey)',
+          workout_feedback: 'isValidId(incoming().planId) && isStudentPlan(userId,incoming().planId)',
+          workout_load_logs: 'isValidId(incoming().planId) && isValidId(incoming().planItemId) && isStudentItem(userId,incoming().planId,incoming().planItemId)'
+        }[kind];
+        if (scope) {
+          writeGuards.add(kind+':'+op);
+          restriction += ' && ('+scope+')';
+        }
+      }
       // A member update must keep the original owner or parent plan.
       if (op === 'update') restriction += ' && request.resource.data.'+field+' == resource.data.'+field;
+      if (kind === 'announcement_reads' && op === 'update') restriction = 'false';
       if (['bookings','week_responses'].includes(kind) && !['get','list'].includes(op)) {
         writeGuards.add(kind+':'+op);
         // The per-record restriction already validates the current grant.
@@ -127,7 +156,7 @@ function sandboxRules(source) {
     wrapping = !rest.includes(';');
     return prefix + '(isOwner(userId) || (' + restriction + ')) && (' + rest.replace(';', ');');
   }).join('\n');
-  if (writeGuards.size !== 9) throw Error('Review weekly write coverage');
+  if (writeGuards.size !== 13) throw Error('Review weekly write coverage');
   if (guardedMemberWrites.size !== 2 || !scopedAgenda || seen.size !== privateKinds.size * 2) throw Error('Review student collection coverage');
   if (wrapping) throw Error('Incomplete rule');
   return result;

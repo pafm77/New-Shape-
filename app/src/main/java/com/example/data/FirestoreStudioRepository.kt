@@ -3519,28 +3519,31 @@ class FirestoreStudioRepository(
         val uid = requireUserId()
         val readId = "${announcementId}_${clientId}".replace(Regex("[^a-zA-Z0-9_-]"), "_").take(128)
         val docRef = userDoc(uid).collection("announcement_reads").document(readId)
-        val existing = docRef.get().await()
-        val now = System.currentTimeMillis()
-        if (existing.exists()) {
-            docRef.update(
-                mapOf(
-                    "readAtMillis" to now,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-        } else {
-            docRef.set(
-                mapOf(
-                    "userId" to uid,
-                    "announcementId" to announcementId.take(128),
-                    "clientId" to clientId.take(128),
-                    "clientName" to clientName.trim().ifBlank { "Aluno" }.take(100),
-                    "readAtMillis" to now,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-        }
+        val notice = userDoc(uid).collection("studio_announcements").document(announcementId)
+        val scope = kotlinx.coroutines.currentCoroutineContext()
+        db.runTransaction { tx ->
+            scope.ensureActive()
+            check(requireUserId() == uid)
+            val current = tx.get(notice)
+            val now = System.currentTimeMillis()
+            check(current.getString("userId") == uid && current.getBoolean("active") == true &&
+                (current.getLong("expiresAtMillis") ?: 0L) > now) { "O aviso já não está disponível." }
+            val existing = tx.get(docRef)
+            if (existing.exists()) {
+                check(existing.getString("userId") == uid && existing.getString("announcementId") == announcementId &&
+                    existing.getString("clientId") == clientId) { "Não foi possível confirmar a leitura." }
+                return@runTransaction Unit
+            }
+            scope.ensureActive()
+            check(requireUserId() == uid)
+            tx.set(docRef, mapOf(
+                "userId" to uid, "announcementId" to announcementId, "clientId" to clientId,
+                "clientName" to clientName.trim().ifBlank { "Aluno" }.take(100),
+                "readAtMillis" to now, "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ))
+            Unit
+        }.await()
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e

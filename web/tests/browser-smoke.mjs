@@ -340,6 +340,10 @@ try {
   const [accepted,withdrawn] = await Promise.all([
     weekAction(trainer,'confirm'),weekAction(mobile.tab,'cancelPrior')
   ]);
+  const kinds = ['saved','conflict','permission-denied','aborted','failed-precondition','not-found',
+    'unavailable','service-denied','auth-changed','busy','timeout','unexpected'];
+  const category = value => kinds.includes(value) ? value : 'unknown';
+  stage = 'concurrent decisions PT '+category(accepted)+' student '+category(withdrawn);
   assert.deepEqual([accepted,withdrawn].sort(),['conflict','saved']);
   if (withdrawn==='saved') {
     stage = 'rebooking after concurrent withdrawal';
@@ -357,6 +361,20 @@ try {
   stage = 'fresh student cancellation reconciles occupancy';
   assert.deepEqual(await weekAction(mobile.tab,'cancel'),{statuses:['CANCELLED'],unavailable:false});
   assert.equal(await weekAction(trainer,'count'),0);
+  stage = 'publish synthetic notice inside emulator';
+  const notice = (tab,action,id)=>tab.evaluate(async args=>{
+    const {testNotice} = await import('/tests/portal-probes.mjs');
+    return testNotice(args.studio,args.id,args.action);
+  },{studio,id,action});
+  const noticeId = await notice(trainer,'create');
+  stage = 'two student devices acknowledge one synthetic notice';
+  await Promise.all([notice(page,'mark',noticeId),notice(mobile.tab,'mark',noticeId)]);
+  const receipts = await notice(trainer,'read',noticeId);
+  assert.equal(receipts.length,1);
+  stage = 'receipt timestamp unchanged on retry';
+  await notice(page,'mark',noticeId);
+  assert.deepEqual(await notice(mobile.tab,'read',noticeId),receipts);
+  await notice(trainer,'close',noticeId);
   await trainer.close();
   stage = 'switch student on shared mobile device';
   const currentDevice = tab => tab.evaluate(async ()=>(await import('/src/firebase.ts')).auth.currentUser.uid);

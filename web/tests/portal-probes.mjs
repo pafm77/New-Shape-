@@ -43,6 +43,12 @@ export async function testBooking(studio,action) {
       return 'saved';
     } catch (error) {
       if (error.message==='A marcação foi alterada. Atualiza a agenda antes de continuar.') return 'conflict';
+      if (['permission-denied','aborted','failed-precondition','not-found','unavailable'].includes(error.code))
+        return error.code;
+      if (error.message==='Volta a iniciar sessão.') return 'service-denied';
+      if (error.message==='Sessão inválida.') return 'auth-changed';
+      if (error.message==='Marcação já em curso. Aguarda um momento.') return 'busy';
+      if (error.name==='TimeoutError') return 'timeout';
       return 'unexpected';
     }
   }
@@ -52,4 +58,18 @@ export async function testBooking(studio,action) {
   const results = await read();
   const response = await getDocFromServer(doc(db,'users',studio,'week_responses',week+'_'+client));
   return {statuses:results.map(b=>b.status),unavailable:response.data()?.status==='UNAVAILABLE'};
+}
+
+export async function testNotice(studio,id,action) {
+  const repo = await import('../src/services/firestoreRepository.ts');
+  if (action==='create') return repo.createStudioAnnouncement(studio,{
+    title:'Ensaio',message:'Aviso de teste',durationDays:1
+  });
+  const clientId = 'pin-client';
+  if (action==='mark') return repo.markAnnouncementRead(studio,{announcementId:id,clientId,clientName:'Teste Local'});
+  if (action==='close') return repo.closeStudioAnnouncement(studio,id);
+  const {collection,getDocsFromServer,query,where} = await import('firebase/firestore');
+  const results = await getDocsFromServer(query(collection(db,'users',studio,'announcement_reads'),
+    where('announcementId','==',id),where('clientId','==',clientId)));
+  return results.docs.map(d=>[d.get('readAtMillis'),d.get('updatedAt').toMillis()]);
 }
