@@ -18,9 +18,11 @@ if grep -Eq 'Received status code 429 from server|Plugin .* was not found in any
 fi
 # Include location and category only. Do not copy raw diagnostic text, user
 # data, paths outside the source tree or environment values into annotations.
-python3 - "$log" <<'PY'
+python3 - "$log" "$1" <<'PY'
 import re
 import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
 
 categories = ("Unresolved reference", "Cannot infer", "Argument type mismatch",
               "No value passed", "None of the following", "Return type mismatch",
@@ -31,6 +33,20 @@ def report(label):
     if label not in seen and len(seen) < 14:
         seen.add(label)
         print(f"::error::{label}")
+
+if sys.argv[2] == "unit":
+    for path in sorted(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")):
+        try:
+            cases = ET.parse(path).iter("testcase")
+        except (ET.ParseError, OSError):
+            continue
+        for case in cases:
+            if case.find("failure") is None and case.find("error") is None:
+                continue
+            cls, method = case.get("classname", ""), case.get("name", "")
+            if (re.fullmatch(r"com\.example\.(?:[A-Za-z0-9_]+\.)*[A-Za-z0-9_]+Test", cls)
+                    and re.fullmatch(r"[A-Za-z0-9_]{1,120}", method)):
+                report(f"Android test {cls}.{method} failed")
 
 with open(sys.argv[1], errors="replace") as log:
     for line in log:

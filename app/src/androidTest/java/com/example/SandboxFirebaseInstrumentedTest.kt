@@ -4,6 +4,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.security.StudentPinHasher
 import com.example.data.FirestoreStudioRepository
+import com.example.data.OperationType
+import com.example.data.handleFirestoreError
 import com.example.data.model.BookingRecord
 import com.example.data.model.TrainingSessionRecord
 import kotlinx.coroutines.async
@@ -12,6 +14,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
@@ -22,6 +25,14 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SandboxFirebaseInstrumentedTest {
+    // The Firebase status table uses Android's SparseArray.
+    @Test
+    fun nestedErrorsKeepOnlyTheStandardCode() {
+        val cause = FirebaseFirestoreException("synthetic-only", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+        assertEquals("""{"operationType":"get","code":"PERMISSION_DENIED"}""",
+            handleFirestoreError(IllegalStateException("example", cause), OperationType.GET, "synthetic-only"))
+    }
+
     @Test
     fun syntheticAuthFirestoreAndPinRoundTrip() = runBlocking {
         withTimeout(100_000L) {
