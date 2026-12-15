@@ -57,7 +57,10 @@ export async function savePortalWeek(db,body,stamp,cutoffMinutes) {
       if (!isPtOnlyPersonalSession(session)) visible.set(doc.id,session);
     }
     const live = active.filter(b=>visible.has(b.sessionId));
-    if (await studentWeekDigest(live)!==digest) return refused;
+    // Marking the week unavailable is idempotent. Clearing that answer
+    // requires a view that already showed it, including on transaction retry.
+    const wasUnavailable = !unavailable && reply?.status==='UNAVAILABLE';
+    if (await studentWeekDigest(live,wasUnavailable)!==digest) return refused;
     const selection = new Set(selected);
     const {removed,added,newStatus} = planStudentWeek(studioId,weekKey,clientId,live,live,selection,unavailable);
     const limit = client.weeklySessionLimit ?? 0;

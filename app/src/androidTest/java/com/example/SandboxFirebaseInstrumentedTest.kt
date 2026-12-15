@@ -198,7 +198,11 @@ class SandboxFirebaseInstrumentedTest {
                 repository.confirmClientBookings(listOf(cancellation)).getOrThrow()
                 repository.upsertWeekResponse(week,ref.id,"UNAVAILABLE",emptyList(),slots).getOrThrow()
                 repository.upsertWeekResponse(week,ref.id,"UNAVAILABLE",emptyList(),slots).getOrThrow()
-                submit(setOf(session.id),emptyList()).getOrThrow()
+                assertTrue(submit(setOf(session.id),emptyList()).isFailure)
+                assertTrue(readWeek().isEmpty())
+                assertEquals("UNAVAILABLE", reply.get(Source.SERVER).await().getString("status"))
+                repository.submitStudentBookings(week,ref.id,setOf(session.id),emptyList(),days,slots,
+                    wasUnavailable = true).getOrThrow()
                 assertEquals("PENDING",readWeek().single().status)
                 assertFalse(reply.get(Source.SERVER).await().exists())
                 val privateSlot = slots.getValue(session.id).copy(ptPrivatePersonal = true)

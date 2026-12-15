@@ -162,7 +162,7 @@ test('one weekly query and no duplicate reads or writes inside each transaction 
     if (c.answer) values.set('week_responses/'+weekKey+'_a',c.answer);
     for (const row of c.rows) values.set('bookings/'+row.id,row);
     if (c.rows.includes(personal)) values.get('sessions/two').ptPrivatePersonal=true;
-    const digest = await studentWeekDigest(c.screen ?? c.rows);
+    const digest = await studentWeekDigest(c.screen ?? c.rows,!!c.answer && !c.unavailable);
     const result = await save({selected:c.selected,unavailable:c.unavailable ?? false,digest});
     assert.equal(result.saved,!c.stale);
     assert.deepEqual(counts,{queries:1,documents:c.rows.length});
@@ -192,4 +192,16 @@ test('the last place is rechecked when requesting a new slot, not when keeping o
   assert.deepEqual(await save(),{saved:true});
   assert.equal(writes.length,1);
   assert.equal(writes[0][2].status,'PENDING');
+});
+
+test('a stale device cannot clear a newer unavailability decision and a refreshed device can rebook',async()=>{
+  const {save,values,interleave,writes} = fixture();
+  const reply = 'week_responses/'+weekKey+'_a';
+  interleave(()=>values.set(reply,{weekKey,clientId,userId:studioId,status:'UNAVAILABLE'}));
+  assert.deepEqual(await save(),{saved:false});
+  assert.deepEqual(await save({selected:[]}),{saved:false});
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(await save({digest:await studentWeekDigest([],true)}),{saved:true});
+  assert.deepEqual(writes[0],['delete',reply]);
+  assert.equal(writes[1][2].status,'PENDING');
 });

@@ -2,7 +2,7 @@ import { auth, db, firebaseApp } from '../src/firebase';
 import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, doc, getDocFromServer, getDocsFromServer, query, where, writeBatch, setDoc, serverTimestamp, disableNetwork, enableNetwork } from 'firebase/firestore';
 import type {BookingRecord} from '../src/types/studio';
-import {promoteWaitlistEntry,moveBooking,swapBookingToSession,addManualBooking,confirmClientBookings,restoreBookings,removeBooking,syncSessionBookedCounts,updateClientPinHash,submitStudentBookings} from '../src/services/firestoreRepository';
+import {promoteWaitlistEntry,moveBooking,swapBookingToSession,addManualBooking,confirmClientBookings,restoreBookings,removeBooking,syncSessionBookedCounts,updateClientPinHash,submitStudentBookings,markStudentUnavailable} from '../src/services/firestoreRepository';
 import { hashStudentPin, verifyStudentPin } from '../src/services/pinCrypto';
 
 async function main() {
@@ -143,7 +143,12 @@ async function main() {
   if (!(await getDocsFromServer(reconnectBookings)).empty ||
       (await getDocFromServer(fullSlot)).get('bookedCount')!==baseSlot.capacity)
     throw Error('Rejected request changed the week');
-  await choose([],new Set([reconnectSlot.id]));
+  await markStudentUnavailable(owner,reconnectWeek,ref.id,[]);
+  await expectRejected(()=>choose([],new Set([reconnectSlot.id])),'Stale selection cleared unavailability');
+  if (!(await getDocsFromServer(reconnectBookings)).empty ||
+      (await getDocFromServer(reconnectAnswer)).get('status')!=='UNAVAILABLE')
+    throw Error('Stale selection modified reply');
+  await submitStudentBookings(owner,reconnectWeek,ref.id,new Set([reconnectSlot.id]),[],undefined,undefined,true);
   const requested = (await getDocsFromServer(reconnectBookings)).docs;
   if (requested.length!==1 || requested[0].get('status')!=='PENDING') throw Error('Retry did not create one request');
   const old = {...requested[0].data(),id:requested[0].id} as BookingRecord;

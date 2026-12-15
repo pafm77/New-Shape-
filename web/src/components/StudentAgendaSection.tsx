@@ -384,7 +384,8 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
         nextIds,
         activeForWeek,
         visibleSessionDayById,
-        sessionMap
+        sessionMap,
+        weekResponse?.weekKey === weekKey && weekResponse.status === 'UNAVAILABLE'
       );
 
       if (activeWeek?.weekKey === weekKey) {
@@ -457,7 +458,8 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
         nextIds,
         activeForWeek,
         visibleSessionDayById,
-        sessionMap
+        sessionMap,
+        weekResponse?.weekKey === weekKey && weekResponse.status === 'UNAVAILABLE'
       );
 
       if (activeWeek?.weekKey === weekKey) {
@@ -1357,7 +1359,8 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
                           draftSessionIds,
                           clientWeekBookings,
                           visibleSessionDayById,
-                          sessionMap
+                          sessionMap,
+                          weekResponse?.status === 'UNAVAILABLE'
                         );
 
                         const isPartialCancelOnly =

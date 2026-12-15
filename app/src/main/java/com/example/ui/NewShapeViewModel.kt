@@ -1214,6 +1214,11 @@ class NewShapeViewModel(
         }
     }
 
+    private fun StudioUiState?.wasUnavailable(weekKey: String, clientId: String): Boolean =
+        this?.weekResponses?.any {
+            it.weekKey == weekKey && it.clientId == clientId && it.status == "UNAVAILABLE"
+        } == true
+
     fun submitStudentBookings(
         weekKey: String,
         clientId: String,
@@ -1277,7 +1282,8 @@ class NewShapeViewModel(
                     selectedSessionIds = selectedSessionIds,
                     existingBookings = existing,
                     visibleSessionDayById = visibleSessionDayById,
-                    sessionsById = sessionMap
+                    sessionsById = sessionMap,
+                    wasUnavailable = data.wasUnavailable(weekKey, clientId)
                 )
                     .onSuccess {
                         if (isCancel) {
@@ -1363,7 +1369,8 @@ class NewShapeViewModel(
                     selectedSessionIds = nextIds,
                     existingBookings = existing,
                     visibleSessionDayById = visibleSessionDayById,
-                    sessionsById = sessionMap
+                    sessionsById = sessionMap,
+                    wasUnavailable = data.wasUnavailable(weekKey, clientId)
                 )
                     .onSuccess {
                         val summary = "$clientName desmarcou o treino de $cancelledDesc (semana $weekLabel)."
@@ -1433,7 +1440,8 @@ class NewShapeViewModel(
                     selectedSessionIds = nextIds,
                     existingBookings = existing,
                     visibleSessionDayById = visibleSessionDayById,
-                    sessionsById = sessionMap
+                    sessionsById = sessionMap,
+                    wasUnavailable = data.wasUnavailable(weekKey, clientId)
                 )
                     .onSuccess {
                         val summary = "$clientName trocou o treino na semana $weekLabel: saiu de $oldDesc para $newDesc."

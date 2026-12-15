@@ -2362,10 +2362,10 @@ const inFlightStudentBookingKeys = new Set<string>();
 export async function submitStudentBookings(
   uid:string, weekKey:string, clientId:string, selectedSessionIds:Set<string>,
   existingClientBookings:BookingRecord[], visibleSessionDayById?:Map<string,number>,
-  sessionsById?:Map<string,TrainingSessionRecord>
+  sessionsById?:Map<string,TrainingSessionRecord>, wasUnavailable=false
 ):Promise<void> {
   return saveStudentWeek(uid,weekKey,clientId,new Set(selectedSessionIds),existingClientBookings,
-    visibleSessionDayById,sessionsById,false);
+    visibleSessionDayById,sessionsById,false,wasUnavailable);
 }
 
 export async function markStudentUnavailable(
@@ -2380,7 +2380,7 @@ export async function markStudentUnavailable(
 async function saveStudentWeek(
   uid:string, weekKey:string, clientId:string, selected:Set<string>, previous:BookingRecord[],
   days:Map<string,number>|undefined, sessions:Map<string,TrainingSessionRecord>|undefined,
-  unavailable:boolean
+  unavailable:boolean, wasUnavailable=false
 ) {
   const member = auth.currentUser?.uid;
   const lockKey = JSON.stringify([uid,weekKey,clientId]);
@@ -2402,7 +2402,7 @@ async function saveStudentWeek(
     // The local portal service derives the changes from server records. Only
     // the trainer's own preview may use the owner transaction below.
     if (member!==uid) {
-      const digest = await studentWeekDigest(previous);
+      const digest = await studentWeekDigest(previous,wasUnavailable);
       const result = await createPortalAccess(uid,member).saveWeek(
         clientId,weekKey,[...selected],unavailable,digest
       );
@@ -2414,14 +2414,21 @@ async function saveStudentWeek(
     const live = result.docs.map(d=>({...d.data(),id:d.id} as BookingRecord))
       .filter(b=>b.status!=='CANCELLED' && (!days || days.has(b.sessionId)));
     const {removed,added,newStatus} = planStudentWeek(uid,weekKey,clientId,live,previous,selected,unavailable);
-    const ids = await studentBookingIds(uid,weekKey,clientId,result.docs.map(d=>d.id),added.length);
+    const ids = await studentBookingIds(uid,weekKey,clientId,result.docs.map(d=>d.id),Math.max(1,added.length));
     const response = doc(subcol(uid,'week_responses'),weekKey+'_'+clientId);
     const now = Date.now();
     await runTransaction(db,async tx=>{
       if (auth.currentUser?.uid!==member) throw Error('Sessão inválida.');
       const answer = await tx.get(response);
-      if (answer.exists() && (answer.data().clientId!==clientId || answer.data().weekKey!==weekKey))
-        throw Error('A resposta semanal foi alterada.');
+      const reply = answer.data();
+      if ((reply && (reply.userId!==uid || reply.clientId!==clientId || reply.weekKey!==weekKey)) ||
+          (!unavailable && (reply?.status==='UNAVAILABLE')!==wasUnavailable))
+        throw Error('A resposta semanal foi alterada. Atualiza a agenda.');
+      // New bookings share the same first ID for this snapshot, including
+      // manual trainer additions. Never replace a concurrent insertion.
+      await Promise.all(ids.map(async id=>{
+        if ((await tx.get(doc(bookings,id))).exists()) throw Error('Atualiza a agenda antes de continuar.');
+      }));
       await Promise.all(live.map(async b=>{
         const current = await tx.get(doc(bookings,b.id));
         if (!current.exists()) throw Error('Atualiza a agenda antes de continuar.');

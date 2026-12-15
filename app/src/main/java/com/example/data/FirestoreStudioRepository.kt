@@ -2082,15 +2082,17 @@ class FirestoreStudioRepository(
         selectedSessionIds: Set<String>,
         existingBookings: List<BookingRecord>,
         visibleSessionDayById: Map<String, Int> = emptyMap(),
-        sessionsById: Map<String, TrainingSessionRecord> = emptyMap()
+        sessionsById: Map<String, TrainingSessionRecord> = emptyMap(),
+        wasUnavailable: Boolean = false
     ): Result<Unit> = saveStudentWeek(
         weekKey, clientId, selectedSessionIds.toSet(), existingBookings,
-        visibleSessionDayById, sessionsById, unavailable = false
+        visibleSessionDayById, sessionsById, unavailable = false, wasUnavailable = wasUnavailable
     )
 
     private suspend fun saveStudentWeek(
         weekKey: String, clientId: String, selected: Set<String>, previous: List<BookingRecord>,
-        days: Map<String, Int>, sessions: Map<String, TrainingSessionRecord>, unavailable: Boolean
+        days: Map<String, Int>, sessions: Map<String, TrainingSessionRecord>, unavailable: Boolean,
+        wasUnavailable: Boolean = false
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sessão inválida."))
         val lockKey = listOf(uid, weekKey, clientId).joinToString("\u0000")
@@ -2119,15 +2121,23 @@ class FirestoreStudioRepository(
                 it.status != BookingStatus.CANCELLED.name && (noSchedule || it.sessionId in days)
             }
             val plan = planStudentWeek(uid, weekKey, clientId, live, previous, selected, unavailable)
-            val ids = studentBookingIds(uid, weekKey, clientId, result.documents.map { it.id }, plan.added.size)
+            val ids = studentBookingIds(uid, weekKey, clientId, result.documents.map { it.id }, maxOf(1, plan.added.size))
             val response = studio.collection("week_responses").document("${weekKey}_$clientId")
             val now = System.currentTimeMillis()
             db.runTransaction { tx ->
                 scope.ensureActive()
                 check(requireUserId() == uid)
                 val answer = tx.get(response)
-                check(!answer.exists() || (answer.getString("clientId") == clientId && answer.getString("weekKey") == weekKey)) {
+                check(!answer.exists() || (answer.getString("userId") == uid &&
+                    answer.getString("clientId") == clientId && answer.getString("weekKey") == weekKey)) {
                     "A resposta semanal foi alterada."
+                }
+                check(unavailable || (answer.getString("status") == "UNAVAILABLE") == wasUnavailable) {
+                    "A resposta semanal foi alterada. Atualiza a agenda."
+                }
+                // A manual booking or another device can insert after the weekly query.
+                for (id in ids) {
+                    check(!tx.get(bookings.document(id)).exists()) { "Atualiza a agenda antes de continuar." }
                 }
                 for (booking in live) {
                     val current = tx.get(bookings.document(booking.id)).toObject(BookingRecord::class.java)

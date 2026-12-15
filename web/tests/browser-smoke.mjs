@@ -318,8 +318,11 @@ try {
   stage = 'weekly unavailability from a second device';
   assert.deepEqual(await weekAction(mobile.tab,'unavailable'),{statuses:[],unavailable:true});
   assert.deepEqual(await weekAction(page,'unavailable'),{statuses:[],unavailable:true});
-  stage = 'new booking clears unavailability';
-  assert.equal(await weekAction(page,'request'),'saved');
+  stage = 'stale selection cannot clear unavailability';
+  assert.equal(await weekAction(page,'request'),'conflict');
+  assert.deepEqual(await weekAction(page,'read'),{statuses:[],unavailable:true});
+  stage = 'new booking clears observed unavailability';
+  assert.equal(await weekAction(page,'rebook'),'saved');
   assert.deepEqual(await weekAction(mobile.tab,'read'),{statuses:['PENDING'],unavailable:false});
   stage = 'student cancels the pending booking';
   assert.deepEqual(await weekAction(mobile.tab,'cancel'),{statuses:[],unavailable:false});

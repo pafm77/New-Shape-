@@ -94,12 +94,12 @@ async function digestHex(text:string):Promise<string> {
 
 // Compare only fields that affect a booking decision. No student record is
 // sent back to the server as an instruction to create, edit or remove it.
-export async function studentWeekDigest(bookings:BookingRecord[]):Promise<string> {
+export async function studentWeekDigest(bookings:BookingRecord[], wasUnavailable=false):Promise<string> {
   const ordered = [...bookings].sort((a,b)=>a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-  return digestHex(JSON.stringify(ordered.map(b=>[
+  return digestHex(JSON.stringify([wasUnavailable,ordered.map(b=>[
     b.id,b.userId,b.weekKey,b.clientId,b.sessionId,b.status,b.attendanceStatus ?? '',
     b.makeup ?? null,b.requestedAtMillis
-  ])));
+  ])]));
 }
 
 // Two concurrent submissions against the same set of existing IDs contend

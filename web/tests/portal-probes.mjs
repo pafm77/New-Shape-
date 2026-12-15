@@ -35,11 +35,11 @@ export async function testBooking(studio,action) {
     return prior.map(b=>b.status);
   }
   if (action==='count') return (await getDocFromServer(doc(db,'users',studio,'sessions',id))).get('bookedCount');
-  if (['request','confirm','cancelPrior'].includes(action)) {
+  if (['request','rebook','confirm','cancelPrior'].includes(action)) {
     try {
       if (action==='confirm') await repo.confirmClientBookings(studio,prior);
       else if (action==='cancelPrior') await repo.submitStudentBookings(studio,week,client,new Set(),prior,days,sessions);
-      else await repo.submitStudentBookings(studio,week,client,new Set([id]),[],days,sessions);
+      else await repo.submitStudentBookings(studio,week,client,new Set([id]),[],days,sessions,action==='rebook');
       return 'saved';
     } catch (error) {
       if (error.message==='A marcação foi alterada. Atualiza a agenda antes de continuar.') return 'conflict';
