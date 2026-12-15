@@ -607,19 +607,6 @@ export function App() {
   const portalAccess = useMemo(() => createPortalAccess(studioUid, authUser?.uid ?? ''),
     [studioUid, authUser?.uid]);
 
-  // A URL or a remembered client ID is only a hint for the login screen.
-  // Synchronize once per confirmed selection, never on a profile refresh.
-  useEffect(() => {
-    const memberUid = authUser?.uid;
-    if (!isExternalStudentPortal || !studioUid || !memberUid || isStudioOwner ||
-        !confirmedClientId || auth.currentUser?.uid !== memberUid) return;
-    let current = true;
-    repo.updatePortalMemberClientId(studioUid, memberUid, confirmedClientId).catch((err) => {
-      if (current && auth.currentUser?.uid === memberUid) handleFirestoreError(err);
-    });
-    return () => { current = false; };
-  }, [studioUid, authUser?.uid, isStudioOwner, isExternalStudentPortal, confirmedClientId]);
-
   useLayoutEffect(() => {
     setDataLoaded(false);
     setClients([]);

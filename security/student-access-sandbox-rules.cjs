@@ -25,7 +25,8 @@ function sandboxRules(source) {
       let profile = get(/databases/$(database)/documents/users/$(userId)/clients/$(grant.clientId)).data;
       let version = profile.get('accessVersion', 0);
       return grant.active == true && grant.get('locked', false) == false && profile.active == true &&
-             grant.confirmedAt is timestamp && grant.confirmedAt <= request.time &&
+             grant.confirmedAt is timestamp &&
+             grant.confirmedAt <= request.time + duration.value(30, 's') &&
              request.time < grant.confirmedAt + duration.value(8, 'h') &&
              version is int && version >= 0 && version <= 2147483647 &&
              grant.get('accessVersion', 0) is int && grant.get('accessVersion', 0) == version &&
@@ -49,10 +50,20 @@ function sandboxRules(source) {
   let kind;
   let wrapping = false;
   let scopedAgenda = false;
+  const guardedMemberWrites = new Set();
   const seen = new Set();
   result = result.split('\n').map(line => {
     const header = /^      match \/([a-z_]+)\//.exec(line);
     if (header) kind = header[1];
+    if (kind === 'portal_members') {
+      const op = /^        allow (create|update): if /.exec(line)?.[1];
+      if (op) {
+        guardedMemberWrites.add(op);
+        const guard = op === 'create' ? "!('clientId' in incoming())" :
+          "!incoming().diff(existing()).affectedKeys().hasAny(['clientId'])";
+        return line.replace(': if ',': if '+guard+' && ');
+      }
+    }
     if (kind === 'sessions' && line === '        allow list: if canAccessStudio(userId);') {
       // Only the emulated server reader can list mixed legacy session records.
       // It filters the snapshot before sending any rows to the student.
@@ -83,7 +94,7 @@ function sandboxRules(source) {
     wrapping = !rest.includes(';');
     return prefix + '(isOwner(userId) || (' + restriction + ')) && (' + rest.replace(';', ');');
   }).join('\n');
-  if (!scopedAgenda || seen.size !== privateKinds.size * 2) throw Error('Review student collection coverage');
+  if (guardedMemberWrites.size !== 2 || !scopedAgenda || seen.size !== privateKinds.size * 2) throw Error('Review student collection coverage');
   if (wrapping) throw Error('Incomplete rule');
   return result;
 }

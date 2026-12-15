@@ -29,19 +29,20 @@ async function memberFor(token) {
   return account.localId;
 }
 
-async function studioContext(db, studioId, uid) {
+async function studioContext(db, studioId, uid, tx = null) {
   if (!validId(studioId) || !validId(uid) || uid === studioId) return unavailable();
   const studio = db.doc('users/' + studioId);
+  const read = ref => tx ? tx.get(ref) : ref.get({source:'server'});
+  const memberRef = studio.collection('portal_members').doc(uid);
   const [member, settings, pt] = await Promise.all([
-    studio.collection('portal_members').doc(uid).get({source:'server'}),
-    studio.collection('settings').doc('studio').get({source:'server'}),
-    db.doc('pt_accounts/' + studioId).get({source:'server'})
+    read(memberRef), read(studio.collection('settings').doc('studio')),
+    read(db.doc('pt_accounts/' + studioId))
   ]);
   const code = settings.data()?.studentPortalCode;
   if (typeof code !== 'string' || code.length < 8 || member.data()?.memberUid !== uid ||
       member.data()?.userId !== studioId || member.data()?.inviteCode !== code ||
       pt.data()?.uid !== studioId || pt.data()?.status !== 'APPROVED') return unavailable();
-  return studio;
+  return {studio,memberRef,linkedId:member.data().clientId};
 }
 
 async function resolvePhone(studio, phone) {
@@ -121,12 +122,19 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     if (!proof?.sessionInfo) return unavailable();
     return issue({...data,mode:'code',phoneNumber,sessionInfo:proof.sessionInfo});
   }
+  // Confirm the invitation inside the same transaction that issues access.
+  // Never rely on the optional member reference as proof of identity.
+  async function linkProfile(db,tx,studio,uid,clientId) {
+    const {memberRef,linkedId} = await studioContext(db,studio.id,uid,tx);
+    if (linkedId !== clientId) tx.update(memberRef,{clientId,updatedAt:serverTimestamp()});
+  }
   async function verify(db, studio, info, value) {
     const {uid:memberUid,studioId,clientId,phone,version} = info;
     if (info.mode === 'pin') {
       if (typeof value !== 'string' || !/^\d{4}$/.test(value)) return null;
       const verified = await establishStudentBinding(db,{studioId,clientId,memberUid},value,now,
-        {phone, version, confirmedAt:serverTimestamp()});
+        {phone,version,confirmedAt:serverTimestamp(),
+          link:tx=>linkProfile(db,tx,studio,memberUid,clientId)});
       return verified ? {clientId} : null;
     }
     if (info.mode !== 'code' || typeof value !== 'string' || !/^\d{6}$/.test(value)) return null;
@@ -142,6 +150,7 @@ function createAccessService({serverTimestamp, now = Date.now}) {
           versionOf(current) !== version || (previous && (previous.clientId !== clientId ||
           previous.active !== true || versionOf(previous) === null || versionOf(previous) > version)))
         return unavailable();
+      await linkProfile(db,tx,studio,memberUid,clientId);
       tx.set(grant,{clientId,active:true,locked:false,accessVersion:version,confirmedAt:serverTimestamp()},{merge:true});
     });
     return {clientId,setup:true};
@@ -167,6 +176,7 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     const reservation = studio.collection('student_registrations').doc(key);
     await db.runTransaction(async tx => {
       if ((await tx.get(reservation)).exists || (await tx.get(grant)).exists) return unavailable();
+      await linkProfile(db,tx,studio,info.uid,ref.id);
       tx.set(reservation,{clientId:ref.id});
       tx.set(ref,{userId:studio.id, phone:info.phone, name:body.name.trim(),
         notes, active:true, newClient:true,
@@ -188,11 +198,14 @@ function createAccessService({serverTimestamp, now = Date.now}) {
       // member rules and will reject a missing or inactive grant.
       return {reader:uid};
     }
-    if (action === 'begin') return begin(db,await studioContext(db,studioId,uid),uid,body);
+    if (action === 'begin') {
+      const {studio} = await studioContext(db,studioId,uid);
+      return begin(db,studio,uid,body);
+    }
     const info = tickets.get(ticket);
     if (!info || info.until <= now() || info.uid !== uid || info.studioId !== studioId || info.busy)
       return unavailable();
-    const studio = await studioContext(db,studioId,uid);
+    const studio = db.doc('users/'+studioId);
     info.busy = true;
     try {
       if (action === 'register') {

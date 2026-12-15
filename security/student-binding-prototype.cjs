@@ -76,11 +76,13 @@ async function establishStudentBinding(db, identity, pin, trustedNow = Date.now,
       const previous = grant.data();
       const last = versionOf(previous);
       if (previous.active !== true || previous.clientId !== clientId || last === null || last > version) return false;
+      await expected?.link?.(tx);
       if (last < version || previous.locked === true || expected?.confirmedAt != null) {
         tx.update(grantRef, {accessVersion:version, locked:false, ...stamp});
       }
       return true;
     }
+    await expected?.link?.(tx);
     tx.set(grantRef, { clientId, active: true, accessVersion:version, ...stamp });
     return true;
   });

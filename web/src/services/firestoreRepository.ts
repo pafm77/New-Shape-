@@ -3676,18 +3676,6 @@ export async function joinStudioPortal(
   });
 }
 
-export async function updatePortalMemberClientId(
-  ptUid: string,
-  memberUid: string,
-  clientId: string
-): Promise<void> {
-  const ref = doc(subcol(ptUid, 'portal_members'), memberUid);
-  await updateDoc(ref, {
-    clientId,
-    updatedAt: serverTimestamp(),
-  });
-}
-
 // --- Birth Date 30-Day Reminder Window ---
 export async function setBirthDateReminderWindow(
   uid: string,

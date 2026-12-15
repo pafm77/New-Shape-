@@ -126,3 +126,20 @@ test('the device can lock only itself and cannot restore or extend that access',
     assert.ok((await read()).exists);
   });
 });
+
+test('the client cannot claim or replace the profile link in a membership',async()=>{
+  const firebase = require('firebase/compat/app');
+  require('firebase/compat/firestore');
+  const stamp = firebase.firestore.FieldValue.serverTimestamp();
+  const id = 'fresh-member';
+  const ref = env.authenticatedContext(id).firestore().doc(root+'portal_members/'+id);
+  const memberData = {memberUid:id,inviteCode:'synthetic-only',userId:studio,createdAt:stamp,updatedAt:stamp};
+  await denied(ref.set({...memberData,clientId:'a'}));
+  await ref.set(memberData);
+  await denied(ref.update({clientId:'a',updatedAt:stamp}));
+  await env.withSecurityRulesDisabled(async context=>{
+    await context.firestore().doc(root+'portal_members/'+id).update({clientId:'a'});
+  });
+  await denied(ref.update({clientId:'b',updatedAt:stamp}));
+  assert.equal((await ref.get(server)).get('clientId'),'a');
+});

@@ -204,9 +204,30 @@ try {
   await submitPin.click();
   await page.getByText(/PIN incorreto/).waitFor();
   assert.equal(await home.count(),0);
+  const linkTime = () => page.evaluate(async studioId=>{
+    const {confirmedLinkTime} = await import('/tests/portal-probes.mjs');
+    return confirmedLinkTime(studioId,'pin-client');
+  },studio);
   stage = 'correct PIN';
   await pin.fill('0123');
+  const verified = page.waitForResponse(res=>res.url()===origin+'/__ns/student' &&
+    res.request().postDataJSON().action==='verify');
   await submitPin.click();
+  const response = await verified;
+  stage = 'verification service response';
+  assert.ok(response.ok());
+  stage = 'verification result';
+  assert.equal((await response.json()).clientId,'pin-client');
+  stage = 'profile permission after verification';
+  const allowedProfile = await page.evaluate(async uid=>{
+    const {tryReadProfile} = await import('/tests/portal-probes.mjs');
+    return tryReadProfile(uid,'pin-client');
+  },studio);
+  assert.equal(allowedProfile,'read');
+  stage = 'first device binding';
+  const originalTime = await linkTime();
+  assert.ok(Number.isFinite(originalTime));
+  stage = 'first home after verification';
   await home.click();
   stage = 'authorized agenda filter';
   const filtered = await page.evaluate(async studioId=>{
@@ -274,6 +295,8 @@ try {
   await pin.fill('0123');
   await submitPin.click();
   await home.waitFor();
+  stage = 'link unchanged after second confirmation';
+  assert.equal(await linkTime(),originalTime);
   stage = 'profile deactivation';
   await setFixtureStudentActive(tools, studio, false);
   await home.waitFor({state:'detached'});

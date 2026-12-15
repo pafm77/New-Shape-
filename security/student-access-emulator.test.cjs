@@ -13,6 +13,7 @@ const hash = 'pbkdf2_sha256$50000$00112233445566778899aabbccddeeff$b6465f75bbdaf
 // separately exercise the real Auth and Firestore emulator SDKs.
 function setup(t) {
   let now = 1000;
+  const counts = {reads:0,writes:0,links:0};
   let id = 0;
   const inviteCode = 'synthetic-only';
   const records = new Map([
@@ -23,18 +24,23 @@ function setup(t) {
   ]);
   const snapshot = path => ({id:path.split('/').pop(),exists:records.has(path),data:()=>records.get(path)});
   function doc(path) {
-    return {path,id:path.split('/').pop(),get:async()=>snapshot(path),
+    return {path,id:path.split('/').pop(),get:async()=>{counts.reads++;return snapshot(path);},
       collection:kind=>({
         doc:(key='created'+ ++id)=>doc(path+'/'+kind+'/'+key),
         where:(field,op,values)=>({limit:count=>({get:async()=>{
           assert.equal(op,'in');
           const docs = [...records.keys()].filter(k=>k.startsWith(path+'/'+kind+'/') &&
             values.includes(records.get(k)[field])).slice(0,count).map(snapshot);
+          counts.reads+=docs.length;
           return {size:docs.length,docs};
         }})})
       })};
   }
-  const update = (ref,value) => records.set(ref.path,{...records.get(ref.path),...value});
+  const update = (ref,value) => {
+    counts.writes++;
+    if (ref.path.startsWith(root+'portal_members/')) counts.links++;
+    records.set(ref.path,{...records.get(ref.path),...value});
+  };
   const db = {doc,runTransaction:async fn=>fn({get:ref=>ref.get(),set:update,update})};
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     assert.equal(new URL(url).origin,'http://127.0.0.1:9099');
@@ -50,7 +56,7 @@ function setup(t) {
   });
   const access = createAccessService({serverTimestamp:()=>now,now:()=>now});
   const send = (body,uid='one')=>access(db,uid,{studioId,...body});
-  return {records,send,advance:ms=>{ now+=ms; }};
+  return {records,send,counts,advance:ms=>{ now+=ms; }};
 }
 
 test('a hint is not a grant and a PIN challenge discloses no student records', async t=>{
@@ -164,4 +170,29 @@ test('finishing a login retires older device tickets and uses only the service c
   await send({...verify,ticket:current.ticket});
   assert.equal(records.get(grantKey).confirmedAt,1000);
   await assert.rejects(send({...verify,ticket:old.ticket}));
+});
+
+test('trusted access counts for a retry and returning device without a redundant link write',async t=>{
+  const {send,counts,records} = setup(t);
+  const started = await send({action:'begin',phone});
+  const proof = {action:'verify',ticket:started.ticket};
+  assert.deepEqual(counts,{reads:5,writes:0,links:0});
+  assert.deepEqual(await send({...proof,value:'9999'}),{mode:'invalid'});
+  assert.deepEqual(counts,{reads:7,writes:1,links:0});
+  assert.deepEqual(await send({...proof,value:'0123'}),{clientId:'a'});
+  assert.deepEqual(counts,{reads:14,writes:4,links:1});
+  assert.equal(records.get(root+'portal_members/one').clientId,'a');
+  await send({action:'lock'});
+  const next = await send({action:'begin',hint:'a'});
+  assert.deepEqual(await send({action:'verify',ticket:next.ticket,value:'0123'}),{clientId:'a'});
+  assert.deepEqual(counts,{reads:27,writes:7,links:1});
+});
+
+test('studio membership is checked at commit time, including after a PIN challenge',async t=>{
+  const {send,records} = setup(t);
+  const {ticket} = await send({action:'begin',phone});
+  records.set('pt_accounts/'+studioId,{uid:studioId,status:'PENDING'});
+  await assert.rejects(send({action:'verify',ticket,value:'0123'}));
+  assert.equal(records.has(grantKey),false);
+  assert.equal(records.get(root+'portal_members/one').clientId,undefined);
 });
