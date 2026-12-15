@@ -28,7 +28,7 @@ test('removing a booking decrements the live count once and ignores missing reco
 
 test('an old selection cannot replace a change in studio, student, session, week or request',()=>{
   for (const change of [{userId:'other'},{clientId:'other'},{sessionId:'other'},
-    {weekKey:'2026-W51'},{requestedAtMillis:124},{attendanceStatus:'PRESENT'},{status:'CANCELLED'}]) {
+    {weekKey:'2026-W51'},{requestedAtMillis:124},{attendanceStatus:'PRESENT'},{makeup:true},{status:'CANCELLED'}]) {
     const live = {...pending,...change};
     assert.throws(()=>plan('confirm',pending,live));
     assert.throws(()=>plan('remove',pending,live));

@@ -25,7 +25,7 @@ internal fun planBookingChange(
     if (expected != null && (expected.id != current.id || expected.clientId != current.clientId ||
         expected.weekKey != current.weekKey || expected.sessionId != current.sessionId ||
         expected.requestedAtMillis != current.requestedAtMillis ||
-        expected.attendanceStatus != current.attendanceStatus)) staleBooking()
+        expected.makeup != current.makeup || expected.attendanceStatus != current.attendanceStatus)) staleBooking()
     if (action == BookingAction.REMOVE) {
         if (expected != null && expected.status != current.status) staleBooking()
         return if (current.status == BookingStatus.CONFIRMED.name) BookingChange.REMOVE_CONFIRMED

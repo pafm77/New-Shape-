@@ -127,6 +127,19 @@ class SandboxFirebaseInstrumentedTest {
                 repository.removeBooking(first.id,first).getOrThrow()
                 assertBooking(0L,null)
                 checkTrainerBookings(repository, studio, ref.id, session, common)
+                val old = studio.collection("bookings").document("old-cancelled")
+                for (makeup in listOf(true, false)) {
+                    val snapshot = pending.copy(id = old.id, status = "CANCELLED", makeup = makeup)
+                    old.set(common + mapOf("sessionId" to session.id, "clientId" to ref.id,
+                        "status" to "CANCELLED", "requestedAtMillis" to 1L, "makeup" to makeup)).await()
+                    repository.confirmClientBookings(listOf(snapshot)).getOrThrow()
+                    assertFalse(old.get(Source.SERVER).await().exists())
+                    repository.restoreBookings(listOf(snapshot)).getOrThrow()
+                    val recovered = old.get(Source.SERVER).await()
+                    assertEquals(makeup, recovered.getBoolean("makeup"))
+                    assertEquals("CANCELLED", recovered.getString("status"))
+                    repository.confirmClientBookings(listOf(snapshot)).getOrThrow()
+                }
                 val week = "2026-W50"
                 val days = mapOf(session.id to 1)
                 val slots = mapOf(session.id to TrainingSessionRecord(id = session.id, weekKey = week, dayOfWeek = 1))
@@ -135,6 +148,21 @@ class SandboxFirebaseInstrumentedTest {
                     .get(Source.SERVER).await().toObjects(BookingRecord::class.java)
                 suspend fun submit(ids: Set<String>, prior: List<BookingRecord>) =
                     repository.submitStudentBookings(week,ref.id,ids,prior,days,slots)
+                val reply = studio.collection("week_responses").document("${week}_${ref.id}")
+                // A cached empty result must never authorize an offline write.
+                assertTrue(readWeek().isEmpty())
+                db.disableNetwork().await()
+                try {
+                    val error = submit(setOf(session.id),emptyList()).exceptionOrNull()
+                    assertEquals(FirebaseFirestoreException.Code.UNAVAILABLE,
+                        (error as? FirebaseFirestoreException)?.code)
+                } finally {
+                    db.enableNetwork().await()
+                }
+                db.waitForPendingWrites().await()
+                assertTrue(readWeek().isEmpty())
+                assertFalse(reply.get(Source.SERVER).await().exists())
+                assertEquals(0L,session.get(Source.SERVER).await().getLong("bookedCount") ?: -1L)
                 submit(setOf(session.id),emptyList()).getOrThrow()
                 val request = readWeek().single()
                 assertEquals("PENDING",request.status)
@@ -145,14 +173,20 @@ class SandboxFirebaseInstrumentedTest {
                 submit(emptySet(),readWeek()).getOrThrow()
                 val cancellation = readWeek().single()
                 assertEquals("CANCELLED",cancellation.status)
+                assertEquals(request.id,cancellation.id)
                 assertEquals(0L,session.get(Source.SERVER).await().getLong("bookedCount") ?: -1L)
                 repository.confirmClientBookings(listOf(cancellation)).getOrThrow()
                 repository.upsertWeekResponse(week,ref.id,"UNAVAILABLE",emptyList(),slots).getOrThrow()
                 repository.upsertWeekResponse(week,ref.id,"UNAVAILABLE",emptyList(),slots).getOrThrow()
                 submit(setOf(session.id),emptyList()).getOrThrow()
                 assertEquals("PENDING",readWeek().single().status)
-                val reply = studio.collection("week_responses").document("${week}_${ref.id}")
                 assertFalse(reply.get(Source.SERVER).await().exists())
+                val privateSlot = slots.getValue(session.id).copy(ptPrivatePersonal = true)
+                session.update("ptPrivatePersonal", true, "updatedAt", FieldValue.serverTimestamp()).await()
+                val protected = readWeek().single()
+                repository.upsertWeekResponse(week,ref.id,"UNAVAILABLE",emptyList(),mapOf(session.id to privateSlot)).getOrThrow()
+                assertEquals(protected, readWeek().single())
+                assertEquals("UNAVAILABLE", reply.get(Source.SERVER).await().getString("status"))
             } finally {
                 auth.signOut()
             }

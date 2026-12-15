@@ -154,6 +154,19 @@ async function main() {
       (await getDocFromServer(reconnectAnswer)).exists()) throw Error('Inconsistent fresh cancellation');
   // Keep the original synthetic query benchmark independent of this new scenario.
   await removeBooking(owner,old.id);
+  for (const makeup of [true,false]) {
+    const cancelled:BookingRecord = {...pending,id:'old-cancelled',status:'CANCELLED',makeup};
+    const cancelledRef = doc(history,cancelled.id);
+    const {id:cancelId,...fields} = cancelled;
+    await setDoc(cancelledRef,{...fields,...timestamps});
+    await confirmClientBookings(owner,[cancelled]);
+    if ((await getDocFromServer(cancelledRef)).exists()) throw Error('Cancellation still present');
+    await restoreBookings(owner,[cancelled]);
+    const recovered = await getDocFromServer(cancelledRef);
+    if (recovered.get('makeup')!==makeup || recovered.get('status')!=='CANCELLED')
+      throw Error('Lost optional booking field');
+    await confirmClientBookings(owner,[cancelled]);
+  }
   const batch = writeBatch(db);
   for (let week=39;week<=50;week++) {
     for (let n=0;n<2;n++) {

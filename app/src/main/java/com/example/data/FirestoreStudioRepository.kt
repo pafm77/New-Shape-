@@ -1979,13 +1979,15 @@ class FirestoreStudioRepository(
                     BookingChange.DELETE, BookingChange.REMOVE_CONFIRMED -> tx.delete(ref)
                     BookingChange.RECREATE -> {
                         val booking = requireNotNull(expected)
-                        tx.set(ref, mapOf(
+                        val fields = mutableMapOf<String, Any>(
                             "userId" to uid, "sessionId" to booking.sessionId, "weekKey" to booking.weekKey,
                             "clientId" to booking.clientId, "status" to BookingStatus.CANCELLED.name,
                             "attendanceStatus" to booking.attendanceStatus,
                             "requestedAtMillis" to booking.requestedAtMillis,
                             "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()
-                        ))
+                        )
+                        booking.makeup?.let { fields["makeup"] = it }
+                        tx.set(ref, fields)
                     }
                     BookingChange.CONFIRM, BookingChange.RESTORE -> {
                         val status = if (change == BookingChange.CONFIRM) BookingStatus.CONFIRMED.name
@@ -2080,10 +2082,12 @@ class FirestoreStudioRepository(
         return try {
             val scope = kotlinx.coroutines.currentCoroutineContext()
             val studio = userDoc(uid)
+            // An empty public schedule may still contain private PT sessions.
+            val noSchedule = sessions.isEmpty() && days.isEmpty()
             val seenDays = mutableSetOf<Int>()
             for (id in selected) {
                 val slot = sessions[id]
-                check((days.isEmpty() || id in days) &&
+                check((noSchedule || id in days) &&
                     (slot == null || (slot.weekKey == weekKey && !slot.isPtOnlyPersonalSession()))) {
                     "Este horário não está disponível."
                 }
@@ -2094,7 +2098,7 @@ class FirestoreStudioRepository(
             val result = bookings.whereEqualTo("clientId", clientId).whereEqualTo("weekKey", weekKey)
                 .get(com.google.firebase.firestore.Source.SERVER).await()
             val live = result.toObjects(BookingRecord::class.java).filter {
-                it.status != BookingStatus.CANCELLED.name && (days.isEmpty() || it.sessionId in days)
+                it.status != BookingStatus.CANCELLED.name && (noSchedule || it.sessionId in days)
             }
             val plan = planStudentWeek(uid, weekKey, clientId, live, previous, selected, unavailable)
             val ids = studentBookingIds(uid, weekKey, clientId, result.documents.map { it.id }, plan.added.size)
@@ -2128,7 +2132,7 @@ class FirestoreStudioRepository(
                     val slot = tx.get(studio.collection("sessions").document(id))
                         .toObject(TrainingSessionRecord::class.java)
                     check(slot != null && slot.weekKey == weekKey && !slot.isPtOnlyPersonalSession() &&
-                        (days.isEmpty() || days[id] == slot.dayOfWeek)) { "O horário foi alterado. Atualiza a agenda." }
+                        (noSchedule || days[id] == slot.dayOfWeek)) { "O horário foi alterado. Atualiza a agenda." }
                 }
                 scope.ensureActive()
                 check(requireUserId() == uid)

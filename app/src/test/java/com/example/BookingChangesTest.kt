@@ -35,7 +35,7 @@ class BookingChangesTest {
     @Test fun staleSelectionCannotReplaceNewerInformation() {
         for (live in listOf(pending.copy(clientId = "other"), pending.copy(sessionId = "other"),
             pending.copy(userId = "other"), pending.copy(requestedAtMillis = 124L),
-            pending.copy(attendanceStatus = "PRESENT"), pending.copy(weekKey = "2026-W51"), cancelled)) {
+            pending.copy(attendanceStatus = "PRESENT"), pending.copy(makeup = true), pending.copy(weekKey = "2026-W51"), cancelled)) {
             for (action in BookingAction.entries) {
                 assertTrue(runCatching { planBookingChange("studio", action, pending, live) }.isFailure)
             }

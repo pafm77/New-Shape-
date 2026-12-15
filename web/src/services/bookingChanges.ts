@@ -25,7 +25,7 @@ export function planBookingChange(
       !['PENDING','ALTERED','CONFIRMED','CANCELLED'].includes(current.status)) return stale();
   if (expected && (expected.id !== current.id || expected.clientId !== current.clientId ||
       expected.weekKey !== current.weekKey || expected.sessionId !== current.sessionId ||
-      expected.requestedAtMillis !== current.requestedAtMillis ||
+      expected.requestedAtMillis !== current.requestedAtMillis || expected.makeup !== current.makeup ||
       (expected.attendanceStatus ?? '') !== (current.attendanceStatus ?? ''))) return stale();
 
   if (action === 'remove') {

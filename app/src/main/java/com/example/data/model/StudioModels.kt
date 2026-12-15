@@ -152,7 +152,8 @@ data class BookingRecord(
     val attendanceStatus: String = "",
     val requestedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    val makeup: Boolean? = null
 )
 
 @Keep

@@ -62,6 +62,29 @@ for (const kind of kinds) {
   });
 }
 
+test('a weekly response belongs to its student and week before and after the first write',async()=>{
+  const firebase = require('firebase/compat/app');
+  require('firebase/compat/firestore');
+  const stamp = firebase.firestore.FieldValue.serverTimestamp();
+  const weekKey = '2026-W50';
+  const db = env.authenticatedContext(member).firestore();
+  const path = root+'week_responses/'+weekKey+'_';
+  const reply = db.doc(path+'a');
+  const foreign = db.doc(path+'b');
+  const data = {userId:studio,weekKey,clientId:'a',status:'UNAVAILABLE',createdAt:stamp,updatedAt:stamp};
+  assert.equal((await reply.get(server)).exists,false);
+  await denied(foreign.get(server));
+  await denied(env.authenticatedContext('unconfirmed').firestore().doc(path+'a').get(server));
+  await denied(foreign.set(data));
+  await denied(foreign.set({...data,clientId:'b'}));
+  await denied(reply.set({...data,weekKey:'2026-W51'}));
+  await reply.set(data);
+  assert.equal((await reply.get(server)).get('clientId'),'a');
+  await denied(reply.update({clientId:'b',updatedAt:stamp}));
+  await reply.delete();
+  assert.equal((await reply.get(server)).exists,false);
+});
+
 test('five authorized parent plans fit one query, a foreign plan invalidates the batch',async()=>{
   const items = env.authenticatedContext(member).firestore().collection(root+'workout_plan_items');
   const plans = Array.from({length:5},(_,i)=>'plan-'+i);

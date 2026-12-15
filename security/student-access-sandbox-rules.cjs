@@ -91,7 +91,10 @@ function sandboxRules(source) {
       restriction = op === 'create' ? own('request.resource.data') : own('resource.data');
       if (kind === 'week_responses' && op === 'get') {
         // A student's first booking may precede any weekly response.
-        restriction = "(resource == null && isStudioMember(userId) && responseId.matches('^.+_' + studentGrant(userId).clientId + '$')) || " + restriction;
+        restriction = "(resource == null && isStudioMember(userId) && isValidId(studentGrant(userId).clientId) && responseId.matches('^.+_' + studentGrant(userId).clientId + '$')) || " + restriction;
+      }
+      if (kind === 'week_responses' && op === 'create') {
+        restriction += " && responseId == request.resource.data.weekKey + '_' + request.resource.data.clientId";
       }
       if (op === 'update') restriction += ' && ' + own('request.resource.data');
     }

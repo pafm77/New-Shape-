@@ -440,6 +440,7 @@ export function subscribeStudioData(
     weekKey: String(d.weekKey ?? ''),
     clientId: String(d.clientId ?? ''),
     status: String(d.status ?? 'PENDING') as BookingRecord['status'],
+    ...(typeof d.makeup === 'boolean' ? {makeup:d.makeup} : {}),
     attendanceStatus:
       d.attendanceStatus === 'PRESENT' ||
       d.attendanceStatus === 'ABSENT' ||
@@ -2300,6 +2301,7 @@ async function changeBookings(uid:string, action:BookingAction, targets:BookingT
         tx.set(ref,{userId:uid,clientId:expected.clientId,sessionId:expected.sessionId,
           weekKey:expected.weekKey,status:'CANCELLED',requestedAtMillis:expected.requestedAtMillis,
           ...(expected.attendanceStatus ? {attendanceStatus:expected.attendanceStatus} : {}),
+          ...(typeof expected.makeup === 'boolean' ? {makeup:expected.makeup} : {}),
           createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
       } else {
         tx.update(ref,{status:operation==='confirm' ? 'CONFIRMED' : expected!.status,updatedAt:serverTimestamp()});

@@ -175,6 +175,7 @@ export interface BookingRecord {
   clientId: string;
   status: BookingStatus;
   attendanceStatus: AttendanceStatus;
+  makeup?: boolean;
   requestedAtMillis: number;
 }
 
