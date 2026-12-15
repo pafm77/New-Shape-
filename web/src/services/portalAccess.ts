@@ -21,6 +21,7 @@ export function createPortalAccess(studioId: string, memberUid: string) {
     return response.json();
   }
   return {
+    lock: (): Promise<{locked:true}> => send({action:'lock'}),
     begin: (phone: string): Promise<PortalChallenge> => send({action:'begin',phone}),
     hint: (hint: string): Promise<PortalChallenge | {mode:'phone'}> => send({action:'begin',hint}),
     verify: (ticket:string, value:string): Promise<PortalResult> => send({action:'verify',ticket,value}),

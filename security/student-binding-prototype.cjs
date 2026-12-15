@@ -74,7 +74,9 @@ async function establishStudentBinding(db, identity, pin, trustedNow = Date.now,
       const previous = grant.data();
       const last = versionOf(previous);
       if (previous.active !== true || previous.clientId !== clientId || last === null || last > version) return false;
-      if (last < version) tx.update(grantRef, {accessVersion:version});
+      if (last < version || previous.locked === true) {
+        tx.update(grantRef, {accessVersion:version, locked:false});
+      }
       return true;
     }
     tx.set(grantRef, { clientId, active: true, accessVersion:version });

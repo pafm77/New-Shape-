@@ -120,7 +120,7 @@ function createAccessService({serverTimestamp, now = Date.now}) {
       if (current?.active !== true || current.phone !== phone || current.loginPinHash ||
           (current.accessVersion ?? 0) !== version || !Number.isSafeInteger(version) || version < 0 ||
           (previous && (previous.clientId !== clientId || previous.active !== true))) return unavailable();
-      tx.set(grant,{clientId,active:true,accessVersion:version},{merge:true});
+      tx.set(grant,{clientId,active:true,locked:false,accessVersion:version},{merge:true});
     });
     return {clientId,setup:true};
   }
@@ -147,12 +147,21 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     });
     return {clientId:ref.id};
   }
-  return async function access(db, token, body) {
-    limit('all',240);
-    const uid = await memberFor(token);
+  async function handle(db, uid, body) {
     const {studioId, action, ticket} = body;
-    limit('uid:'+uid,30);
     const studio = await studioContext(db,studioId,uid);
+    if (action === 'lock') {
+      for (const [key,info] of tickets) {
+        if (info.uid === uid && info.studioId === studioId) tickets.delete(key);
+      }
+      const ref = studio.collection('student_access').doc(uid);
+      await db.runTransaction(async tx => {
+        const grant = (await tx.get(ref)).data();
+        if (grant?.active === true && grant.locked !== true) tx.update(ref,{locked:true});
+      });
+      return {locked:true};
+    }
+    limit('uid:'+uid,30);
     if (action === 'begin') return begin(studio,uid,body);
     const info = tickets.get(ticket);
     if (!info || info.until <= now() || info.uid !== uid || info.studioId !== studioId || info.busy)
@@ -168,6 +177,19 @@ function createAccessService({serverTimestamp, now = Date.now}) {
       if (result || ++info.attempts >= 5) tickets.delete(ticket);
       return result || {mode:'invalid'};
     } finally { info.busy = false; }
+  }
+
+  // Order verification and logout for each device in this single-process emulator.
+  const pending = new Map();
+  return async function access(db, token, body) {
+    requireSyntheticTestTarget();
+    limit('all',240);
+    const uid = await memberFor(token);
+    const previous = pending.get(uid) || Promise.resolve();
+    const operation = previous.catch(() => {}).then(() => handle(db,uid,body));
+    pending.set(uid,operation);
+    try { return await operation; }
+    finally { if (pending.get(uid) === operation) pending.delete(uid); }
   };
 }
 

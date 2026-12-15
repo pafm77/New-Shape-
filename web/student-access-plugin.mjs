@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function studentAccessPlugin() {
-  const configure = server => {
+  const configure = async server => {
     const load = createRequire(join(process.cwd(),'package.json'));
     const {createAccessService,requireSyntheticTestTarget} = load('../security/student-access-emulator.cjs');
     const {sandboxRules} = load('../security/student-access-sandbox-rules.cjs');
@@ -13,13 +13,15 @@ export function studentAccessPlugin() {
     const firebase = load('firebase/compat/app');
     load('firebase/compat/firestore');
     const access = createAccessService({serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp()});
-    let environment;
+    // Fail closed before serving the app, including direct Firestore SDK calls.
+    const {projectId,host,port} = requireSyntheticTestTarget();
+    const rules = sandboxRules(readFileSync(join(process.cwd(),'../firestore.rules'),'utf8'));
+    const env = await initializeTestEnvironment({projectId, firestore:{host,port,rules}});
     server.middlewares.use('/__ns/student', async (req,res) => {
       res.setHeader('Cache-Control','no-store');
       res.setHeader('Content-Type','application/json');
       const deny = () => { res.statusCode = 403; res.end('{}'); };
       try {
-        const {projectId,host,port} = requireSyntheticTestTarget();
         if (req.method !== 'POST' || req.url !== '/' || req.socket.remoteAddress !== host ||
             !['127.0.0.1:5173','127.0.0.1:4173'].includes(req.headers.host) ||
             req.headers.origin !== 'http://' + req.headers.host ||
@@ -33,12 +35,6 @@ export function studentAccessPlugin() {
           chunks.push(chunk);
         }
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        if (!environment) {
-          const rules = sandboxRules(readFileSync(join(process.cwd(),'../firestore.rules'),'utf8'));
-          environment = initializeTestEnvironment({projectId, firestore:{host,port,rules}})
-            .catch(error => { environment = undefined; throw error; });
-        }
-        const env = await environment;
         let result;
         await env.withSecurityRulesDisabled(async context => {
           result = await access(context.firestore(), req.headers.authorization.slice(7), body);
@@ -46,7 +42,7 @@ export function studentAccessPlugin() {
         res.end(JSON.stringify(result));
       } catch { deny(); }
     });
-    server.httpServer?.once('close', () => { void environment?.then(env => env.cleanup()).catch(()=>{}); });
+    server.httpServer?.once('close', () => { void env.cleanup().catch(()=>{}); });
   };
   return {name:'new-shape-student-emulator', configureServer:configure, configurePreviewServer:configure};
 }

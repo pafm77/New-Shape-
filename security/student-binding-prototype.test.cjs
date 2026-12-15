@@ -178,3 +178,22 @@ test('invalid access versions fail closed without implicit repair', async () => 
     }
   });
 });
+
+test('a locked device needs fresh verification without reviving a revoked grant', async () => {
+  const student = env.authenticatedContext(memberUid).firestore();
+  const readPlan = () => refFor(student,'workout_plans','a').get({source:'server'});
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const grant = refFor(db,'student_access',memberUid);
+    await grant.set({clientId:a.clientId,active:true,locked:true,accessVersion:0});
+    await assertFails(readPlan());
+    await assertFails(refFor(student,'student_access',memberUid).update({locked:false}));
+    assert.equal(await establishStudentBinding(db,a,'1234',clock),false);
+    await assertFails(readPlan());
+    assert.equal(await establishStudentBinding(db,a,'0123',clock),true);
+    await assertSucceeds(readPlan());
+    await grant.update({locked:true,active:false});
+    assert.equal(await establishStudentBinding(db,a,'0123',clock),false);
+    await assertFails(readPlan());
+  });
+});

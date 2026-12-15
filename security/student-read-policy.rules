@@ -9,7 +9,7 @@ service cloud.firestore {
     function currentBinding(grant, profile) {
       let required = profile.get('accessVersion', 0);
       let issued = grant.get('accessVersion', 0);
-      return grant.active == true && profile.active == true &&
+      return grant.active == true && grant.get('locked', false) == false && profile.active == true &&
         required is int && required >= 0 && required <= 2147483647 &&
         issued is int && issued == required;
     }

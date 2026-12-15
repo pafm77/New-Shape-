@@ -768,7 +768,7 @@ export const AuthRoleScreen: React.FC<{
               <button
                 type="button"
                 disabled={submitting}
-                onClick={resetToPhoneStep}
+                onClick={portalAccess && initialPendingPinClientId ? onSignOut : resetToPhoneStep}
                 className="flex w-full items-center justify-center gap-1.5 py-2 text-xs font-medium text-[#A1A1AA] hover:text-white"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
@@ -913,7 +913,7 @@ export const AuthRoleScreen: React.FC<{
                   type="tel"
                   value={phone}
                   onChange={(e) => {
-                    setPhone(e.target.value.replace(/[^\d+\s]/g, '').slice(0, 15));
+                    setPhone(e.target.value.replace(/[^\d+\s]/g, '').slice(0, 20));
                     setError(null);
                   }}
                   placeholder="912 345 678"

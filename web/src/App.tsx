@@ -501,6 +501,7 @@ export function App() {
             await repo.joinStudioPortal(pathInfo.portalPtUid, pathInfo.portalCode, user.uid);
             safeSetStorage(LS_PORTAL_JOINED, joinKey);
           }
+          if (!cancelled) await createPortalAccess(pathInfo.portalPtUid, user.uid).lock();
         }
         if (!cancelled) {
           setPortalJoinState('joined');
@@ -1117,7 +1118,23 @@ export function App() {
     setStudentId(null);
     setRole('NONE');
     if (isExternalStudentPortal) {
+      setClients([]);
+      setPortalJoinState('joining');
       syncStudentPwaUrlAndManifest(pathInfo.portalPtUid, pathInfo.portalCode, null);
+      // Discard only the local portal identity, never a student or studio record.
+      safeRemoveStorage(LS_PORTAL_CRED);
+      safeRemoveStorage(LS_PORTAL_JOINED);
+      try {
+        await portalAccess.lock();
+      } catch {
+        // Even if the emulator is offline, do not leave the old session on screen.
+        setPortalJoinError('Não foi possível confirmar o fecho da sessão. Verifica a ligação.');
+        setPortalJoinState('error');
+        return;
+      } finally {
+        await signOut(auth);
+      }
+      window.location.reload();
     } else {
       await signOut(auth);
     }
@@ -1456,13 +1473,11 @@ export function App() {
           showInstallPrompt={isExternalStudentPortal}
           onUpdateStudentPin={(hash) => handleSetStudentPin(activeStudent.id, hash)}
           onSwitchStudent={() => {
+            if (isExternalStudentPortal) { void handleSignOut(); return; }
             safeRemoveStorage('newshape_student_id');
             setStudentSession(null);
             setStudentId(null);
             setRole('NONE');
-            if (isExternalStudentPortal) {
-              syncStudentPwaUrlAndManifest(pathInfo.portalPtUid, pathInfo.portalCode, null);
-            }
           }}
           onSwitchToPt={lockedStudentOnly ? undefined : () => { setStudentSession(null); setRole('PT'); }}
           onSignOut={handleSignOut}
