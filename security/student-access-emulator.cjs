@@ -80,10 +80,13 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     tickets.set(ticket,{...data, until:now()+lifetime, attempts:0});
     return {ticket,mode:data.mode};
   }
-  async function lock(db,studio,uid) {
+  function forgetTickets(studio,uid) {
     for (const [key,info] of tickets) {
       if (info.uid === uid && info.studioId === studio.id) tickets.delete(key);
     }
+  }
+  async function lock(db,studio,uid) {
+    forgetTickets(studio,uid);
     const ref = studio.collection('student_access').doc(uid);
     await db.runTransaction(async tx => {
       const grant = (await tx.get(ref)).data();
@@ -123,7 +126,7 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     if (info.mode === 'pin') {
       if (typeof value !== 'string' || !/^\d{4}$/.test(value)) return null;
       const verified = await establishStudentBinding(db,{studioId,clientId,memberUid},value,now,
-        {phone, version});
+        {phone, version, confirmedAt:serverTimestamp()});
       return verified ? {clientId} : null;
     }
     if (info.mode !== 'code' || typeof value !== 'string' || !/^\d{6}$/.test(value)) return null;
@@ -139,7 +142,7 @@ function createAccessService({serverTimestamp, now = Date.now}) {
           versionOf(current) !== version || (previous && (previous.clientId !== clientId ||
           previous.active !== true || versionOf(previous) === null || versionOf(previous) > version)))
         return unavailable();
-      tx.set(grant,{clientId,active:true,locked:false,accessVersion:version},{merge:true});
+      tx.set(grant,{clientId,active:true,locked:false,accessVersion:version,confirmedAt:serverTimestamp()},{merge:true});
     });
     return {clientId,setup:true};
   }
@@ -169,7 +172,7 @@ function createAccessService({serverTimestamp, now = Date.now}) {
         notes, active:true, newClient:true,
         ...(body.hash ? {loginPinHash:body.hash} : {}),
         createdAt:serverTimestamp(), updatedAt:serverTimestamp()});
-      tx.set(grant,{clientId:ref.id,active:true,accessVersion:0});
+      tx.set(grant,{clientId:ref.id,active:true,accessVersion:0,confirmedAt:serverTimestamp()});
     });
     return {clientId:ref.id};
   }
@@ -194,11 +197,14 @@ function createAccessService({serverTimestamp, now = Date.now}) {
     try {
       if (action === 'register') {
         tickets.delete(ticket);
-        return await register(db,studio,info,body);
+        const result = await register(db,studio,info,body);
+        forgetTickets(studio,uid);
+        return result;
       }
       if (action !== 'verify' || info.mode === 'register') return unavailable();
       const result = await verify(db,studio,info,body.value);
-      if (result || ++info.attempts >= 5) tickets.delete(ticket);
+      if (result?.clientId) forgetTickets(studio,uid);
+      else if (result || ++info.attempts >= 5) tickets.delete(ticket);
       return result || {mode:'invalid'};
     } finally { info.busy = false; }
   }

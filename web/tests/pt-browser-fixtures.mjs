@@ -123,3 +123,22 @@ export async function setFixtureStudentActive(tools, studio, active) {
     });
   } finally { await env.cleanup(); }
 }
+
+// Inspect the previous disposable device directly after the page changed
+// identity. A fresh page being unable to read the profile alone proves less.
+export async function assertFixtureDeviceLocked(tools, studio, uid) {
+  const {projectId,host,port} = guard.requireSyntheticTestTarget();
+  assert.equal(process.env.GCP_PROJECT,projectId);
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST,host+':'+port);
+  if (![studio,uid].every(id=>typeof id==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)))
+    throw Error('Invalid synthetic device');
+  const require = createRequire(join(tools,'package.json'));
+  const {initializeTestEnvironment} = require('@firebase/rules-unit-testing');
+  const env = await initializeTestEnvironment({projectId,firestore:{host,port}});
+  try {
+    await env.withSecurityRulesDisabled(async context=>{
+      const ref = context.firestore().doc('users/'+studio+'/student_access/'+uid);
+      assert.equal((await ref.get({source:'server'})).get('locked'),true);
+    });
+  } finally { await env.cleanup(); }
+}

@@ -29,7 +29,7 @@ before(async()=>{
     for (const id of [member,'unconfirmed']) {
       batch.set(db.doc(root+'portal_members/'+id),{memberUid:id,inviteCode:'synthetic-only',userId:studio,clientId:'a'});
     }
-    batch.set(db.doc(root+'student_access/'+member),{active:true,clientId:'a',accessVersion:0});
+    batch.set(db.doc(root+'student_access/'+member),{active:true,clientId:'a',accessVersion:0,confirmedAt:new Date(Date.now()-60000)});
     for (const clientId of ['a','b']) {
       for (const kind of kinds) {
         const data = kind==='clients' ? {active:true} : kind==='workout_plan_items' ? {planId:clientId} : {clientId};
@@ -103,4 +103,26 @@ test('mixed schedules can only be listed by an authorized filter or the owner',a
   await denied(read(env.authenticatedContext('unconfirmed',claim).firestore()));
   await read(env.authenticatedContext(member,claim).firestore());
   await read(env.authenticatedContext(studio).firestore());
+});
+
+test('the device can lock only itself and cannot restore or extend that access',async()=>{
+  const db = env.authenticatedContext(member).firestore();
+  const path = root+'student_access/'+member;
+  const grant = db.doc(path);
+  const read = ()=>db.doc(root+'clients/a').get(server);
+  await denied(env.authenticatedContext('unconfirmed').firestore().doc(path).update({locked:true}));
+  await denied(grant.update({locked:true,clientId:'b'}));
+  await grant.update({locked:true});
+  await denied(read());
+  await denied(grant.update({locked:false}));
+  await denied(grant.update({confirmedAt:new Date()}));
+  await env.withSecurityRulesDisabled(async context=>{
+    const ref = context.firestore().doc(path);
+    for (const confirmedAt of [null,new Date(Date.now()+3600000),new Date(Date.now()-9*3600000)]) {
+      await ref.update({locked:false,confirmedAt});
+      await denied(read());
+    }
+    await ref.update({confirmedAt:new Date(Date.now()-60000)});
+    assert.ok((await read()).exists);
+  });
 });

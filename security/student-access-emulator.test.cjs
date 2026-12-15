@@ -155,3 +155,13 @@ test('registration stores a trusted consent stamp once and cannot overwrite a pr
   assert.equal(records.has(root+'student_access/two'),false);
   assert.deepEqual(records.get(root+'clients/'+clientId),profile);
 });
+
+test('finishing a login retires older device tickets and uses only the service clock',async t=>{
+  const {send,records} = setup(t);
+  const old = await send({action:'begin',phone});
+  const current = await send({action:'begin',phone});
+  const verify = {action:'verify',value:'0123',confirmedAt:99999999};
+  await send({...verify,ticket:current.ticket});
+  assert.equal(records.get(grantKey).confirmedAt,1000);
+  await assert.rejects(send({...verify,ticket:old.ticket}));
+});

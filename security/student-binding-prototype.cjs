@@ -69,17 +69,19 @@ async function establishStudentBinding(db, identity, pin, trustedNow = Date.now,
     if (!current.exists || data.active !== true || data.loginPinHash !== client.loginPinHash) return false;
     const version = versionOf(data);
     if (version === null || version !== versionOf(client) || data.phone !== client.phone) return false;
+    // Only the trusted emulator service supplies a server timestamp here.
+    const stamp = expected?.confirmedAt == null ? {} : {confirmedAt:expected.confirmedAt};
     // Never reassign or reactivate a previously revoked binding through login.
     if (grant.exists) {
       const previous = grant.data();
       const last = versionOf(previous);
       if (previous.active !== true || previous.clientId !== clientId || last === null || last > version) return false;
-      if (last < version || previous.locked === true) {
-        tx.update(grantRef, {accessVersion:version, locked:false});
+      if (last < version || previous.locked === true || expected?.confirmedAt != null) {
+        tx.update(grantRef, {accessVersion:version, locked:false, ...stamp});
       }
       return true;
     }
-    tx.set(grantRef, { clientId, active: true, accessVersion:version });
+    tx.set(grantRef, { clientId, active: true, accessVersion:version, ...stamp });
     return true;
   });
 }

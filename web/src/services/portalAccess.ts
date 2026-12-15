@@ -1,4 +1,5 @@
-import { auth } from '../firebase';
+import { doc, updateDoc } from 'firebase/firestore';
+import { auth, db } from '../firebase';
 import { requireLocalTestOrigin } from '../localFirebaseConfig';
 import { validStudentId } from './studentSession';
 
@@ -22,6 +23,27 @@ export function createPortalAccess(studioId: string, memberUid: string) {
   }
   async function send(data: Record<string,unknown>) {
     return (await request(data,AbortSignal.timeout(15000))).json();
+  }
+
+  async function closeSession() {
+    try {
+      await request({action:'lock'},AbortSignal.timeout(5000));
+    } catch {
+      requireLocalTestOrigin(window.location.origin);
+      if (!validStudentId(studioId) || !memberUid || auth.currentUser?.uid !== memberUid)
+        throw Error('Sessão inválida.');
+      // Only a server acknowledgement counts. A pending offline write cannot
+      // prove that other tabs or devices are already locked.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          updateDoc(doc(db,'users',studioId,'student_access',memberUid),{locked:true}),
+          new Promise<never>((_,reject)=>{
+            timer = setTimeout(()=>reject(Error('Fecho por confirmar.')),4000);
+          })
+        ]);
+      } finally { clearTimeout(timer); }
+    }
   }
 
   function subscribeAgenda(
@@ -66,6 +88,7 @@ export function createPortalAccess(studioId: string, memberUid: string) {
   }
   return {
     subscribeAgenda,
+    closeSession,
     lock: (): Promise<{locked:true}> => send({action:'lock'}),
     begin: (phone: string): Promise<PortalChallenge> => send({action:'begin',phone}),
     hint: (hint: string): Promise<PortalChallenge | {mode:'phone'}> => send({action:'begin',hint}),

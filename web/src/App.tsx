@@ -1125,7 +1125,7 @@ export function App() {
       safeRemoveStorage(LS_PORTAL_CRED);
       safeRemoveStorage(LS_PORTAL_JOINED);
       try {
-        await portalAccess.lock();
+        await portalAccess.closeSession();
       } catch {
         // Even if the emulator is offline, do not leave the old session on screen.
         setPortalJoinError('Não foi possível confirmar o fecho da sessão. Verifica a ligação.');

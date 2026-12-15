@@ -43,6 +43,7 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+      - run: node web/tests/check-portal-bundle.mjs
   firestore:
     runs-on: ubuntu-latest
     timeout-minutes: 15

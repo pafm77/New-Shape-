@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { setFixtureStudentActive, seedPtBrowserFixtures, approvedEmail, pendingEmail, rejectedEmail, password, clientName, planTitle, otherApprovedEmail, otherClientName, otherPlanTitle, clientPhone, otherClientPhone } from './pt-browser-fixtures.mjs';
+import { assertFixtureDeviceLocked, setFixtureStudentActive, seedPtBrowserFixtures, approvedEmail, pendingEmail, rejectedEmail, password, clientName, planTitle, otherApprovedEmail, otherClientName, otherPlanTitle, clientPhone, otherClientPhone } from './pt-browser-fixtures.mjs';
 const tools = process.env.NS_TOOLS;
 if (!tools) throw Error('NS_TOOLS missing');
 const require = createRequire(join(tools, 'package.json'));
@@ -292,8 +292,11 @@ try {
   await mobile.tab.getByTestId('student_home_achievements').waitFor();
   await deniedProfile(mobile.tab,studio,'ui-client');
   stage = 'switch student on shared mobile device';
+  const currentDevice = tab => tab.evaluate(async ()=>(await import('/src/firebase.ts')).auth.currentUser.uid);
+  const oldDevice = await currentDevice(mobile.tab);
   await mobile.tab.getByRole('button',{name:'Teste',exact:true}).filter({visible:true}).click();
   await mobile.tab.getByPlaceholder('912 345 678').waitFor();
+  await assertFixtureDeviceLocked(tools,studio,oldDevice);
   await deniedProfile(mobile.tab,studio,'pin-client');
   stage = 'legacy phone ownership';
   const legacy = mobile;
@@ -307,6 +310,48 @@ try {
   stage = 'optional PIN after verified phone';
   await legacy.tab.getByRole('button',{name:'Agora não · Entrar sem PIN',exact:true}).click();
   await legacy.tab.getByTestId('student_home_achievements').waitFor();
+  await deniedProfile(legacy.tab,studio,'pin-client');
+  stage = 'access service outage during logout';
+  const fallbackDevice = await currentDevice(legacy.tab);
+  async function interruptLock(tab) {
+    let interrupted = false;
+    await tab.route('**/__ns/student',route=>{
+      if (!interrupted && route.request().postDataJSON().action === 'lock') {
+        interrupted = true;
+        return route.abort('failed');
+      }
+      return route.fallback();
+    });
+    return ()=>assert.ok(interrupted);
+  }
+  const firstFailure = await interruptLock(legacy.tab);
+  await legacy.tab.getByRole('button',{name:'Sair',exact:true}).filter({visible:true}).click();
+  await legacy.tab.getByPlaceholder('912 345 678').waitFor();
+  firstFailure();
+  await assertFixtureDeviceLocked(tools,studio,fallbackDevice);
+  await deniedProfile(legacy.tab,studio,'ui-client');
+  stage = 'complete outage during logout';
+  await enterPhone(legacy.tab,'900000003');
+  await legacy.tab.getByPlaceholder('••••',{exact:true}).fill('0123');
+  await legacy.tab.getByRole('button',{name:'Entrar com PIN',exact:true}).click();
+  await legacy.tab.getByTestId('student_home_achievements').waitFor();
+  await legacy.tab.evaluate(async()=>{
+    const {pauseFixtureFirestore} = await import('/tests/portal-probes.mjs');
+    await pauseFixtureFirestore();
+  });
+  const secondFailure = await interruptLock(legacy.tab);
+  await legacy.tab.getByRole('button',{name:'Sair',exact:true}).filter({visible:true}).click();
+  await legacy.tab.getByTestId('student_home_achievements').waitFor({state:'detached',timeout:3000});
+  await legacy.tab.getByText('Não foi possível confirmar o fecho da sessão. Verifica a ligação.').waitFor();
+  secondFailure();
+  assert.ok(await legacy.tab.evaluate(async ()=>{
+    const {auth} = await import('/src/firebase.ts');
+    return !auth.currentUser && !localStorage.getItem('newshape_student_id') &&
+      !localStorage.getItem('newshape_portal_cred') && !new URL(location.href).searchParams.has('cid');
+  }));
+  stage = 'reconnecting after logout';
+  await legacy.tab.getByRole('button',{name:'Tentar novamente',exact:true}).click();
+  await legacy.tab.getByPlaceholder('912 345 678').waitFor();
   await deniedProfile(legacy.tab,studio,'pin-client');
   await legacy.device.close();
   console.log('PASS: new device and verified legacy phone access without trainer action');

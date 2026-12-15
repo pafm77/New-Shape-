@@ -10,6 +10,13 @@ function sandboxRules(source) {
   const end = source.indexOf('    function canAccessStudio(userId)', source.indexOf(marker));
   if (end < 0) throw Error('Review access policy');
   let result = source.slice(0,source.indexOf(marker)) + `
+    match /users/{userId}/student_access/{memberId} {
+      // If the local access service is down, a device can still lock itself.
+      // Assigning, extending or unlocking a grant remains trusted-only.
+      allow update: if isSignedIn() && request.auth.uid == memberId &&
+        request.resource.data.locked == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locked']);
+    }
     function studentGrant(userId) {
       return get(/databases/$(database)/documents/users/$(userId)/student_access/$(request.auth.uid)).data;
     }
@@ -18,6 +25,8 @@ function sandboxRules(source) {
       let profile = get(/databases/$(database)/documents/users/$(userId)/clients/$(grant.clientId)).data;
       let version = profile.get('accessVersion', 0);
       return grant.active == true && grant.get('locked', false) == false && profile.active == true &&
+             grant.confirmedAt is timestamp && grant.confirmedAt <= request.time &&
+             request.time < grant.confirmedAt + duration.value(8, 'h') &&
              version is int && version >= 0 && version <= 2147483647 &&
              grant.get('accessVersion', 0) is int && grant.get('accessVersion', 0) == version &&
              get(/databases/$(database)/documents/pt_accounts/$(userId)).data.status == 'APPROVED' &&
