@@ -205,3 +205,76 @@ test('a stale device cannot clear a newer unavailability decision and a refreshe
   assert.deepEqual(writes[0],['delete',reply]);
   assert.equal(writes[1][2].status,'PENDING');
 });
+
+// Exercise the real service with two public slots. The expected decision only
+// depends on the displayed answer and whether a NEW request would enter a full
+// session. Check the final documents independently of the planning code.
+test('weekly decisions preserve availability, identities and occupancy across 10,830 combinations',async()=>{
+  const ids = ['one','two'];
+  const reply = 'week_responses/'+weekKey+'_a';
+  const options = [];
+  for (const status of [null,'PENDING','CONFIRMED','ALTERED','CANCELLED']) {
+    for (const count of [undefined,0,3,4]) {
+      if (status!=='CONFIRMED' || count!==0) options.push({status,count});
+    }
+  }
+  const totals = {saved:0,refused:0,unchanged:0};
+  for (const left of options) for (const right of options) {
+    const pair = [left,right];
+    const rows = pair.map(({status},i)=>({...booking,id:'prior'+i,sessionId:ids[i],status}))
+      .filter(b=>b.status);
+    const live = rows.filter(b=>b.status!=='CANCELLED');
+    const digests = await Promise.all([false,true].map(seen=>studentWeekDigest(live,seen)));
+    const enteringFull = id=>pair[ids.indexOf(id)].count===4 && !live.some(b=>b.sessionId===id);
+    for (const selected of [null,[],['one'],['two'],ids]) {
+      const unavailable = selected===null;
+      for (const status of [null,'REMINDED','UNAVAILABLE']) for (const seen of [false,true]) {
+        const {values,save,reads,writes,counts} = fixture();
+        if (status) values.set(reply,{userId:studioId,clientId,weekKey,status});
+        for (const row of rows) values.set('bookings/'+row.id,{...row});
+        pair.forEach(({count},i)=>{
+          const session = values.get('sessions/'+ids[i]);
+          if (count===undefined) delete session.bookedCount;
+          else session.bookedCount=count;
+        });
+        const digest = digests[!unavailable && seen ? 1 : 0];
+        const {saved} = await save({selected:selected ?? [],unavailable,digest});
+        const stale = !unavailable && seen!==(status==='UNAVAILABLE');
+        assert.equal(saved,!stale && !selected?.some(enteringFull));
+        assert.deepEqual(counts,{queries:1,documents:rows.length});
+        assert.equal(new Set(reads).size,reads.length);
+        assert.equal(new Set(writes.map(r=>r[1])).size,writes.length);
+        if (!saved) {
+          totals.refused++;
+          assert.equal(writes.length,0);
+          continue;
+        }
+        totals.saved++;
+        if (!writes.length) totals.unchanged++;
+        for (const [operation,path,data] of writes) {
+          if (operation==='delete') assert.ok(values.delete(path));
+          else if (operation==='update') Object.assign(values.get(path),data);
+          else {
+            assert.ok(!values.has(path));
+            values.set(path,data);
+          }
+        }
+        assert.equal(values.get(reply)?.status,unavailable?'UNAVAILABLE':undefined);
+        const remaining = [...values].filter(([path,row])=>
+          path.startsWith('bookings/') && row.status!=='CANCELLED').map(([,row])=>row);
+        assert.deepEqual(remaining.map(r=>r.sessionId).sort(),selected ?? []);
+        const changed = live.some(b=>['CONFIRMED','ALTERED'].includes(b.status));
+        for (const row of remaining) {
+          const existing = live.find(b=>b.sessionId===row.sessionId);
+          assert.equal(row.status,existing?.status ?? (changed?'ALTERED':'PENDING'));
+          if (existing) assert.equal(row.id,existing.id);
+        }
+        pair.forEach(({status,count},i)=>{
+          const freed = status==='CONFIRMED' && !selected?.includes(ids[i]);
+          assert.equal(values.get('sessions/'+ids[i]).bookedCount,freed && count!==undefined?count-1:count);
+        });
+      }
+    }
+  }
+  assert.deepEqual(totals,{saved:6054,refused:4776,unchanged:489});
+});

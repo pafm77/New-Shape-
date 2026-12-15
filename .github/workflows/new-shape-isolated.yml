@@ -24,6 +24,7 @@ on:
       - 'scripts/verify-sandbox-apk.py'
       - 'scripts/android-emulator-smoke.sh'
       - 'scripts/check-android-build.sh'
+      - 'scripts/check-android-build.test.cjs'
       - '.github/workflows/new-shape-isolated.yml'
 permissions:
   contents: read
@@ -38,6 +39,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - run: node --test scripts/check-android-build.test.cjs
       - run: node --experimental-strip-types --test web/tests/localFirebaseConfig.test.mjs web/tests/pin-compatibility.test.mjs web/tests/request-gate.test.mjs web/tests/pt-approval-state.test.mjs web/tests/secondary-bundle-demand.test.mjs web/tests/achievement-attendance.test.mjs web/tests/booking-changes.test.mjs web/tests/student-week-service.test.mjs
       - run: npm ci --no-audit --no-fund
         working-directory: web
