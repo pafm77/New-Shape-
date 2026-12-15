@@ -102,3 +102,5 @@
 
 - Aplicada a decisão NS-DEC-009 ao portal web e móvel isolado. Entrada com o PIN existente, confirmação simulada do telemóvel para fichas sem PIN e registo autónomo com consentimento.
 - Ampliados o isolamento entre alunos, os testes de sessão, o filtro da agenda e o ensaio de recuperação. Consultar o [registo técnico](ACESSO-AUTONOMO.md).
+
+- Acrescentadas verificações de expiração e saída com ligação interrompida. A associação do aluno ao dispositivo passa a ser confirmada na transação de acesso. O navegador testa que uma nova entrada no mesmo dispositivo preserva a data dessa associação.

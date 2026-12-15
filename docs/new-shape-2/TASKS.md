@@ -116,8 +116,8 @@ O [registo da intervenção](INTERVENCAO-2026-12-15.md) reúne alterações, com
 | NS-TASK-001 e 002 | Branch isolada e bloqueio no repositório confirmado | Reconfirmar o remoto antes de integrar qualquer alteração e manter a publicação bloqueada. |
 | NS-TASK-003 | Compilação e execução isoladas demonstradas no CI | Manter verificações de origem, manifesto, tráfego e credenciais. |
 | NS-TASK-004 | [Acesso autónomo aprovado](DECISIONS.md) e [implementado no emulador](ACESSO-AUTONOMO.md) | Confirmar uma solução de verificação a custo zero e completar os testes de autorização de todas as operações por perfil. |
-| NS-TASK-005 | Medições sintéticas parciais | Medir a utilização total por fluxo e testar agrupamentos de muitos planos com a política experimental. |
-| NS-TASK-006 | Testes de regressão ampliados | Cobrir rede instável, dados antigos e concorrência em mais operações da agenda. |
+| NS-TASK-005 | Medições sintéticas parciais | Medir a utilização total por fluxo. O [ensaio do portal](ACESSO-AUTONOMO.md) validou grupos de cinco planos e mediu repetição de entradas. |
+| NS-TASK-006 | Testes de regressão ampliados | A saída com falhas de rede foi ensaiada. Alargar os testes de reconexão, dados antigos e concorrência na agenda. |
 | NS-TASK-007 | Tema atual mantido | Sem alterações estéticas autorizadas. |
 | NS-TASK-008 | [Procedimento de recuperação isolada](RECUPERACAO-ISOLADA.md) | Confirmar viabilidade, cobertura e custo de uma cópia integral antes de propor qualquer operação real. |
 | NS-TASK-009 | Agenda e oito medalhas verificadas nas duas plataformas com dados fictícios | Validar usabilidade em diferentes tamanhos de ecrã e a compreensão do aviso de histórico parcial. |

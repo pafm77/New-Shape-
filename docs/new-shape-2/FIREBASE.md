@@ -73,3 +73,19 @@ A medição do portal externo com um aluno fictício confirmou 30 documentos na 
 A reconciliação de vagas verifica as divergências por agregação no servidor. A gravação é condicional e a comparação evita aplicar um valor quando a sessão já mudou. Esta proteção acrescenta consultas nos casos de divergência. Uma escrita em lote continua a contabilizar operações por documento.
 
 Na próxima medição distinguir abertura, sessão já carregada, reconexão, alteração de conta e atualização manual. Comparar resultados equivalentes, separando leituras iniciais, atualizações de subscrições, agregações, escritas e custos da política de acesso. Não extrapolar poupança global nem prometer cumprimento de uma quota a partir dos testes atuais.
+
+## 15 de dezembro de 2026 — operações de acesso ao portal
+
+O teste `security/student-access-emulator.test.cjs` usa um adaptador em memória e um relógio controlado. A contagem soma as leituras de documentos por identificador, os resultados da consulta de telemóvel e as escritas pedidas pelo serviço. Foram repetidos os mesmos passos com um aluno fictício e uma única ficha correspondente. A reserva de tentativas mantém-se em ambas as versões.
+
+| Passo isolado | Leituras em `ecdee5b` | Leituras em `22051bf` | Escritas do serviço antes | Escritas do serviço depois |
+|---|---:|---:|---:|---:|
+| Começar pelo telemóvel | 5 | 5 | 0 | 0 |
+| Submeter um PIN incorreto | 5 | 2 | 1 | 1 |
+| Submeter o PIN correto | 7 | 7 | 2 | 3 |
+| Bloquear, voltar pelo atalho e confirmar o PIN | 13 | 13 | 3 | 3 |
+| Total do serviço | 30 | 27 | 6 | 7 |
+
+Antes, a aplicação web pedia uma escrita da associação após cada uma das duas entradas válidas, fora do serviço. Essas duas chamadas foram identificadas na revisão do fluxo e estão excluídas da coluna de escritas anterior. Agora a associação é gravada pelo serviço na transação de confirmação da primeira entrada. Uma segunda entrada com a mesma associação não volta a gravá-la. O teste no navegador compara a data de atualização das duas entradas.
+
+A validação do convite, da conta do treinador e do membro é feita dentro da transação que concede o acesso. O exemplo poupou três leituras na tentativa incorreta. O ensaio não mede faturação, leituras das regras, autenticação, apresentação do perfil, agenda ou subscrições. Faltam medições completas antes de estimar uma percentagem para toda a aplicação.

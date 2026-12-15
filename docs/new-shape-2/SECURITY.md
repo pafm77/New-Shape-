@@ -49,3 +49,9 @@ Ampliado o protótipo de leitura individual aos itens de planos de treino por re
 A seleção do aluno está vinculada à ficha ativa e à versão confirmada do PIN. A autorização efetiva tem de ser aplicada em ambiente de confiança. A política em `security/` permanece exclusiva do ensaio com dados fictícios e não foi instalada num projeto real. A matriz exercita 18 cenários da política experimental e dez da associação, incluindo o envio de feedback para um plano próprio, a expiração de várias sessões e a conservação das revogações no [ensaio de recuperação](RECUPERACAO-ISOLADA.md).
 
 O [acesso autónomo](DECISIONS.md) foi aprovado e tem um [ensaio isolado no portal](ACESSO-AUTONOMO.md). Continuam em aberto a autorização integral de todas as operações, a verificação de telemóveis fora do emulador, a recuperação e os limites de utilização. A validação de feedback com plano atribuído ainda não cobre todas as variantes de títulos, nomes antigos e registos sem plano. A aplicação atual mantém a compatibilidade existente. Não promover o protótipo diretamente.
+
+## Sessões do portal em caso de falha de ligação
+
+No emulador, a confirmação tem uma validade experimental de oito horas para novos pedidos. A duração é uma escolha técnica de ensaio. Uma nova confirmação válida invalida os pedidos anteriores do mesmo dispositivo. A referência à ficha só é escrita pelo serviço após confirmação.
+
+Ao sair, a aplicação retira os dados do ecrã e a identidade local. Se o serviço de acesso falhar, tenta confirmar no emulador Firestore o bloqueio da própria sessão. A permissão de recurso permite apenas bloquear. Uma indisponibilidade total impede garantir o fecho remoto imediato. Nesse caso a aplicação deve informar o aluno de que falta a confirmação do servidor. A validade avaliada pelas regras em cada pedido não garante o encerramento instantâneo de uma subscrição já aberta.

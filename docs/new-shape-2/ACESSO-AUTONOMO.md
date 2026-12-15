@@ -40,16 +40,20 @@ node --experimental-strip-types --test web/tests/*.test.mjs scripts/firestore-te
 
 ## Resultados
 
-Na máquina de desenvolvimento, passaram **63 testes** sem rede, a verificação de tipos e a compilação Vite. Permanece o aviso de tamanho de alguns módulos web. A rede local recusou a transferência do emulador Firestore. Os ensaios integrados usaram os executores isolados do GitHub Actions.
+Na máquina de desenvolvimento, passaram **66 testes** sem rede, a verificação de tipos e a compilação Vite. Permanece o aviso de tamanho de alguns módulos web. A rede local recusou a transferência do emulador Firestore. Os ensaios integrados usaram os executores isolados do GitHub Actions.
 
 A entrada por PIN, a ficha sem PIN, o registo com consentimento e o regresso com PIN foram ensaiados no navegador. Os testes impedem a leitura de outra ficha e exigem nova confirmação após recarregar ou desativar uma ficha. A matriz do portal usa 12 coleções privadas. O ensaio de recuperação cobre 27 documentos principais, cinco documentos de controlo e uma identidade Auth fictícia.
 
 A comparação das medalhas manteve os mesmos dados de cálculo com 9 documentos devolvidos em vez de 30 no cenário fictício. Há novas verificações de identidade e autorização durante o acesso. Falta medir as operações totais com essas verificações, as reconexões e os custos das leituras dependentes das regras. Não há estimativa de poupança global.
 
+A última matriz em emulador cobre 18 testes de autorização do portal. O serviço passou a confirmar a associação dentro da transação de acesso e a evitar a escrita redundante no regresso. O navegador confirma que a data da associação se mantém. Consultar a [medição isolada das operações](FIREBASE.md).
+
+No teste de saída, o bloqueio foi confirmado no servidor mesmo quando o pedido ao serviço de acesso falhou. Quando se interromperam também as comunicações com o Firestore, a aplicação limpou a sessão local, avisou da falta de confirmação remota e voltou a exigir autenticação após reconexão. Continua a ser impossível confirmar um bloqueio remoto imediato sem rede. Para este ensaio escolheu-se uma validade de oito horas para novos pedidos. A comparação inicial de relógios admite uma diferença de 30 segundos. A duração é experimental.
+
 ## Limites para a versão candidata
 
 - O serviço de ensaio depende das funções de teste do emulador. Falta validar um serviço de confiança para verificação de identidade e de telemóveis, com uso comercial permitido, proteção de dados e limite de custo comprovado de 0 €. Não promover o adaptador de teste.
-- Ainda é preciso verificar falhas de ligação durante o fecho da sessão, recuperação de conta e mudanças simultâneas de número, PIN ou convite. Confirmar permissões de escrita em todos os percursos, índices e disponibilidade das consultas com volumes representativos de dados fictícios.
+- Ainda é preciso verificar reconexões prolongadas, recuperação de conta e mudanças simultâneas de número, PIN ou convite. Confirmar permissões de escrita em todos os percursos, índices e disponibilidade das consultas com volumes representativos de dados fictícios.
 - A recuperação integral de uma instalação real e a autorização expressa para publicar continuam pendentes. Não há publicação prevista neste ensaio.
 
 ## Evidência do GitHub Actions
@@ -60,6 +64,8 @@ A comparação das medalhas manteve os mesmos dados de cálculo com 9 documentos
 | [49496646892](https://github.com/pafm77/New-Shape-/actions/runs/49496646892) | `bb279d4` | Passaram os cinco trabalhos após a correção do comprimento do telemóvel com indicativo e espaços. Inclui mudança de aluno e registo. |
 | [49497391136](https://github.com/pafm77/New-Shape-/actions/runs/49497391136) | `e5864cb` | Passaram os cinco trabalhos, incluindo a matriz de autorização, grupos de cinco planos, consentimento e o restauro ampliado. |
 | [49498085902](https://github.com/pafm77/New-Shape-/actions/runs/49498085902) | `eef50ce` | Passaram os cinco trabalhos. A política foi testada em 16 cenários do portal. Dos quatro horários fictícios, só a aula pública chegou ao aluno. |
+| [49542267626](https://github.com/pafm77/New-Shape-/actions/runs/49542267626) | `ecdee5b` | Passaram a compilação web, o Firestore e os dois trabalhos Android. O navegador parou após introduzir o PIN correto. A etapa anterior não permitia determinar a causa exata. |
+| [49542821967](https://github.com/pafm77/New-Shape-/actions/runs/49542821967) | `22051bf` | Passaram os cinco trabalhos. A confirmação, a leitura da ficha e a abertura da página inicial têm verificações distintas. Passaram o regresso sem repetir a escrita, ambas as falhas de ligação, os 18 testes de autorização do portal e a recuperação. |
 
 Na inspeção dos 26 ficheiros JavaScript compilados, não foram encontrados os identificadores pesquisados do serviço privilegiado e dos utilitários de teste. A API de deployments do GitHub devolveu uma lista vazia para a branch de desenvolvimento.
 
@@ -69,5 +75,8 @@ Na inspeção dos 26 ficheiros JavaScript compilados, não foram encontrados os 
 - [bb279d4](https://github.com/pafm77/New-Shape-/commit/bb279d4c6ef6198c823a58ccf20849f05c3d7f87) alterou `security/student-access-emulator.cjs`, `security/student-binding-prototype.cjs`, `security/student-binding-prototype.test.cjs`, `security/student-read-policy.rules`, `web/src/App.tsx`, `web/src/components/AuthScreens.tsx`, `web/src/services/portalAccess.ts`, `web/student-access-plugin.mjs`, `web/tests/browser-smoke.mjs`.
 - [e5864cb](https://github.com/pafm77/New-Shape-/commit/e5864cbf1850dca70608dd0dfb53aef140df58fd) alterou `.github/workflows/new-shape-isolated.yml`, `scripts/synthetic-auth-recovery.cjs`, `security/student-access-emulator.cjs`, `security/student-access-emulator.test.cjs`, `security/student-access-policy.test.cjs`, `security/student-access-sandbox-rules.cjs`, `security/student-binding-prototype.cjs`, `web/src/App.tsx`, `web/src/components/AuthScreens.tsx`, `web/src/services/portalAccess.ts`, `web/tests/browser-smoke.mjs`.
 - [eef50ce](https://github.com/pafm77/New-Shape-/commit/eef50ce066ff361d2ae8bc8d70b432b9432598f8) alterou `security/student-access-emulator.cjs`, `security/student-access-policy.test.cjs`, `security/student-access-sandbox-rules.cjs`, `web/src/services/firestoreRepository.ts`, `web/src/services/portalAccess.ts`, `web/student-access-plugin.mjs`, `web/tests/browser-smoke.mjs`, `web/tests/pt-browser-fixtures.mjs`.
+- [fdc959d](https://github.com/pafm77/New-Shape-/commit/fdc959de205e9d16f48cdfbf4e66dbfb83744729) alterou `docs/new-shape-2/ACESSO-AUTONOMO.md`, `docs/new-shape-2/CHANGELOG.md`, `docs/new-shape-2/DECISIONS.md`, `docs/new-shape-2/INTERVENCAO-2026-12-15.md`, `docs/new-shape-2/RECUPERACAO-ISOLADA.md`, `docs/new-shape-2/RELEASE.md`, `docs/new-shape-2/SECURITY.md`, `docs/new-shape-2/TASKS.md`, `docs/new-shape-2/TESTS.md`.
+- [ecdee5b](https://github.com/pafm77/New-Shape-/commit/ecdee5ba326f612513a24681e45f208492b42f38) alterou `.github/workflows/new-shape-isolated.yml`, `security/student-access-emulator.cjs`, `security/student-access-emulator.test.cjs`, `security/student-access-policy.test.cjs`, `security/student-access-sandbox-rules.cjs`, `security/student-binding-prototype.cjs`, `web/src/App.tsx`, `web/src/services/portalAccess.ts`, `web/tests/browser-smoke.mjs`, `web/tests/check-portal-bundle.mjs`, `web/tests/portal-probes.mjs`, `web/tests/pt-browser-fixtures.mjs`.
+- [22051bf](https://github.com/pafm77/New-Shape-/commit/22051bf82d8737e9783cc8527b903e2fc427c915) alterou `security/student-access-emulator.cjs`, `security/student-access-emulator.test.cjs`, `security/student-access-policy.test.cjs`, `security/student-access-sandbox-rules.cjs`, `security/student-binding-prototype.cjs`, `web/src/App.tsx`, `web/src/services/firestoreRepository.ts`, `web/tests/browser-smoke.mjs`, `web/tests/portal-probes.mjs`.
 
-O registo documental abrange `ACESSO-AUTONOMO.md`, `CHANGELOG.md`, `DECISIONS.md`, `INTERVENCAO-2026-12-15.md`, `RECUPERACAO-ISOLADA.md`, `RELEASE.md`, `SECURITY.md`, `TASKS.md` e `TESTS.md` em `docs/new-shape-2/`.
+A atualização documental posterior a `22051bf` abrange este ficheiro, `CHANGELOG.md`, `FIREBASE.md`, `SECURITY.md`, `TASKS.md` e `TESTS.md`. A branch de desenvolvimento e o bloqueio de publicação mantêm-se. Custo adicional de 0 €.

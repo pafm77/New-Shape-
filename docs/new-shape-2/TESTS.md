@@ -153,3 +153,5 @@ O [registo da intervenção](INTERVENCAO-2026-12-15.md) identifica o SHA de cada
 ### Portal do aluno e acesso autónomo
 
 A [matriz de acesso autónomo](ACESSO-AUTONOMO.md) complementa os testes da política experimental. As provas locais exercitam expiração, consentimento e concorrência. O navegador e o emulador verificam que cada aluno só recebe os registos autorizados. Os testes utilizam exclusivamente números e identidades fictícios.
+
+A verificação do portal inclui duas falhas provocadas no navegador de teste. Na primeira, verifica-se diretamente no emulador o estado da sessão anterior depois de interromper o pedido de saída ao serviço local. Na segunda, desliga-se também o SDK Firestore do dispositivo fictício. O teste exige a remoção dos dados da página, um aviso sobre a falta de confirmação remota e nova autenticação ao voltar a ligar. O trabalho web inspeciona ainda os ficheiros JavaScript gerados para detetar identificadores exclusivos do serviço de teste.
