@@ -4,6 +4,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.security.StudentPinHasher
 import com.example.data.FirestoreStudioRepository
+import com.example.data.model.BookingRecord
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
@@ -81,6 +84,34 @@ class SandboxFirebaseInstrumentedTest {
                 checkCount(3, 2L)
                 checkCount(2, 1L)
                 checkCount(1, 1L)
+                val pending = BookingRecord(id = "local-PENDING", userId = uid, weekKey = "2026-W50",
+                    sessionId = session.id, clientId = ref.id, status = "PENDING", requestedAtMillis = 1L)
+                val confirmed = pending.copy(status = "CONFIRMED")
+                val first = confirmed.copy(id = "local-CONFIRMED")
+                suspend fun assertBooking(count: Long, status: String?) {
+                    val live = studio.collection("bookings").document(pending.id).get(Source.SERVER).await()
+                    assertEquals(status, live.getString("status"))
+                    assertEquals(count, session.get(Source.SERVER).await().getLong("bookedCount") ?: -1L)
+                }
+                awaitAll(
+                    async { repository.confirmClientBookings(listOf(pending, pending)).getOrThrow() },
+                    async { repository.confirmClientBookings(listOf(pending)).getOrThrow() }
+                )
+                assertBooking(2L,"CONFIRMED")
+                awaitAll(
+                    async { repository.restoreBookings(listOf(pending)).getOrThrow() },
+                    async { repository.restoreBookings(listOf(pending)).getOrThrow() }
+                )
+                assertBooking(1L,"PENDING")
+                assertTrue(repository.confirmClientBookings(listOf(pending, first.copy(sessionId = "old-session"))).isFailure)
+                assertBooking(1L,"PENDING")
+                repository.confirmClientBookings(listOf(pending)).getOrThrow()
+                awaitAll(
+                    async { repository.removeBooking(first.id,first).getOrThrow() },
+                    async { repository.removeBooking(confirmed.id,confirmed).getOrThrow() }
+                )
+                repository.removeBooking(first.id,first).getOrThrow()
+                assertBooking(0L,null)
             } finally {
                 auth.signOut()
             }

@@ -22,6 +22,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
+import { nextBookedCount, planBookingChange, type BookingAction } from './bookingChanges';
 import { createPortalAccess } from './portalAccess';
 import { canReplacePin } from './studentSession';
 import {
@@ -2203,109 +2204,76 @@ export async function addManualBooking(
   await batch.commit();
 }
 
+type BookingTarget = {id:string; expected:BookingRecord | null};
+
+async function changeBookings(uid:string, action:BookingAction, targets:BookingTarget[]): Promise<void> {
+  const unique = new Map<string,BookingTarget>();
+  for (const target of targets) {
+    if (!target.id || (target.expected && target.expected.id !== target.id))
+      throw Error('Marcação inválida.');
+    const previous = unique.get(target.id);
+    if (previous?.expected && target.expected) {
+      // Conflicting copies of one request cannot be applied as one operation.
+      planBookingChange(uid,'remove',previous.expected,target.expected);
+    }
+    unique.set(target.id,target);
+  }
+  if (!unique.size) return;
+  await runTransaction(db,async tx=>{
+    if (auth.currentUser?.uid !== uid) throw Error('Sessão inválida.');
+    const changes = await Promise.all([...unique.values()].map(async ({id,expected})=>{
+      const ref = doc(subcol(uid,'bookings'),id);
+      const snap = await tx.get(ref);
+      const current = snap.exists() ? {...snap.data(),id} as BookingRecord : null;
+      const change = planBookingChange(uid,action,expected,current);
+      return {ref,expected,current,...change};
+    }));
+    const deltas = new Map<string,number>();
+    for (const {current,delta} of changes) {
+      if (current && delta) deltas.set(current.sessionId,(deltas.get(current.sessionId) ?? 0)+delta);
+    }
+    const sessions = await Promise.all([...deltas].map(async ([id,delta])=>{
+      const ref = doc(subcol(uid,'sessions'),id);
+      const snap = await tx.get(ref);
+      if (!snap.exists() && delta>0) throw Error('O horário já não existe.');
+      const count = snap.data()?.bookedCount;
+      return {ref,count,next:nextBookedCount(count,delta)};
+    }));
+    if (auth.currentUser?.uid !== uid) throw Error('Sessão inválida.');
+    for (const {ref,operation,expected} of changes) {
+      if (operation === 'skip') continue;
+      if (operation === 'delete') tx.delete(ref);
+      else if (operation === 'recreate' && expected) {
+        tx.set(ref,{userId:uid,clientId:expected.clientId,sessionId:expected.sessionId,
+          weekKey:expected.weekKey,status:'CANCELLED',requestedAtMillis:expected.requestedAtMillis,
+          ...(expected.attendanceStatus ? {attendanceStatus:expected.attendanceStatus} : {}),
+          createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+      } else {
+        tx.update(ref,{status:operation==='confirm' ? 'CONFIRMED' : expected!.status,updatedAt:serverTimestamp()});
+      }
+    }
+    for (const {ref,count,next} of sessions) {
+      if (next !== undefined && next !== count) tx.update(ref,{bookedCount:next,updatedAt:serverTimestamp()});
+    }
+  });
+}
+
 export async function removeBooking(
-  uid: string,
-  bookingId: string,
-  options?: {
-    booking?: BookingRecord | null;
-    session?: TrainingSessionRecord | null;
-  }
-): Promise<void> {
-  const booking = options?.booking;
-  const session = options?.session;
-
-  const shouldDecrementCount = Boolean(
-    booking &&
-      booking.status === 'CONFIRMED' &&
-      session &&
-      typeof session.bookedCount === 'number' &&
-      session.bookedCount > 0
-  );
-
-  if (shouldDecrementCount && session) {
-    const batch = writeBatch(db);
-    batch.delete(doc(subcol(uid, 'bookings'), bookingId));
-    batch.update(doc(subcol(uid, 'sessions'), session.id), {
-      bookedCount: Math.max(0, (session.bookedCount ?? 0) - 1),
-      updatedAt: serverTimestamp(),
-    });
-    await batch.commit();
-    return;
-  }
-
-  await deleteDoc(doc(subcol(uid, 'bookings'), bookingId));
+  uid:string, bookingId:string, options?:{booking?:BookingRecord|null; session?:TrainingSessionRecord|null}
+):Promise<void> {
+  return changeBookings(uid,'remove',[{id:bookingId,expected:options?.booking ?? null}]);
 }
 
 export async function confirmClientBookings(
-  uid: string,
-  bookings: BookingRecord[],
-  _sessionsById?: Map<string, TrainingSessionRecord>
-): Promise<void> {
-  const batch = writeBatch(db);
-  const newlyConfirmedBySession = new Map<string, number>();
-  bookings.forEach((b) => {
-    const ref = doc(subcol(uid, 'bookings'), b.id);
-    if (b.status === 'CANCELLED') {
-      batch.delete(ref);
-    } else {
-      batch.update(ref, { status: 'CONFIRMED', updatedAt: serverTimestamp() });
-      if (b.status !== 'CONFIRMED') {
-        newlyConfirmedBySession.set(
-          b.sessionId,
-          (newlyConfirmedBySession.get(b.sessionId) ?? 0) + 1
-        );
-      }
-    }
-  });
-  newlyConfirmedBySession.forEach((delta, sid) => {
-    batch.update(doc(subcol(uid, 'sessions'), sid), {
-      bookedCount: increment(delta),
-      updatedAt: serverTimestamp(),
-    });
-  });
-  await batch.commit();
+  uid:string, bookings:BookingRecord[], _sessionsById?:Map<string,TrainingSessionRecord>
+):Promise<void> {
+  return changeBookings(uid,'confirm',bookings.map(expected=>({id:expected.id,expected})));
 }
 
 export async function restoreBookings(
-  uid: string,
-  snapshots: BookingRecord[],
-  sessionsById?: Map<string, TrainingSessionRecord>
-): Promise<void> {
-  const batch = writeBatch(db);
-  const revertConfirmedBySession = new Map<string, number>();
-  snapshots.forEach((b) => {
-    const ref = doc(subcol(uid, 'bookings'), b.id);
-    if (b.status === 'CANCELLED') {
-      batch.set(ref, {
-        userId: uid,
-        sessionId: b.sessionId,
-        weekKey: b.weekKey,
-        clientId: b.clientId,
-        status: b.status,
-        requestedAtMillis: Math.round(b.requestedAtMillis),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      batch.update(ref, { status: b.status, updatedAt: serverTimestamp() });
-      if (b.status !== 'CONFIRMED') {
-        revertConfirmedBySession.set(
-          b.sessionId,
-          (revertConfirmedBySession.get(b.sessionId) ?? 0) + 1
-        );
-      }
-    }
-  });
-  revertConfirmedBySession.forEach((delta, sid) => {
-    const sess = sessionsById?.get(sid);
-    if (sess && typeof sess.bookedCount === 'number' && sess.bookedCount > 0) {
-      batch.update(doc(subcol(uid, 'sessions'), sid), {
-        bookedCount: Math.max(0, sess.bookedCount - delta),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  });
-  await batch.commit();
+  uid:string, snapshots:BookingRecord[], _sessionsById?:Map<string,TrainingSessionRecord>
+):Promise<void> {
+  return changeBookings(uid,'restore',snapshots.map(expected=>({id:expected.id,expected})));
 }
 
 export async function moveBooking(uid: string, bookingId: string, newSessionId: string): Promise<void> {

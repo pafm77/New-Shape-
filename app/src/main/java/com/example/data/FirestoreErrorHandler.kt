@@ -1,12 +1,7 @@
 package com.example.data
 
 import android.util.Log
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
-import kotlinx.coroutines.CancellationException
-import org.json.JSONArray
-import org.json.JSONObject
 
 enum class OperationType(val value: String) {
     CREATE("create"),
@@ -17,36 +12,20 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
-fun handleFirestoreError(exception: Throwable, operationType: OperationType, path: String?): String {
-    val causes = generateSequence(exception) { it.cause }
-    val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
-        ?: causes.firstOrNull { it !is CancellationException }
-        ?: exception
+// Keep diagnostics on a fixed vocabulary. An exception message, path or
+// authentication provider can contain personal or confidential information.
+internal fun firestoreDiagnostic(exception: Throwable, operationType: OperationType): String {
+    val code = generateSequence(exception) { it.cause }
+        .take(12)
+        .filterIsInstance<FirebaseFirestoreException>()
+        .firstOrNull()?.code?.name ?: "UNKNOWN"
+    return """{"operationType":"${operationType.value}","code":"$code"}"""
+}
 
-    val currentUser = Firebase.auth.currentUser
-    val providerInfoList = currentUser?.providerData?.map { provider ->
-        JSONObject().apply {
-            put("providerId", provider.providerId)
-            put("email", provider.email)
-        }
-    } ?: emptyList()
-
-    val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
-    }
-
-    val errorInfoJson = JSONObject().apply {
-        put("error", rootError.message ?: rootError.toString())
-        put("operationType", operationType.value)
-        put("path", path)
-        put("authInfo", authInfoJson)
-    }
-
-    val jsonString = errorInfoJson.toString()
-    Log.e("FirestoreError", "Firestore Error: $jsonString")
-    return jsonString
+fun handleFirestoreError(
+    exception: Throwable, operationType: OperationType, @Suppress("UNUSED_PARAMETER") path: String?
+): String {
+    val diagnostic = firestoreDiagnostic(exception, operationType)
+    Log.e("FirestoreError", diagnostic)
+    return diagnostic
 }

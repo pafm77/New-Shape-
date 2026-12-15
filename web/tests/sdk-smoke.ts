@@ -1,7 +1,8 @@
 import { auth, db, firebaseApp } from '../src/firebase';
 import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, getDocFromServer, setDoc, serverTimestamp } from 'firebase/firestore';
-import { syncSessionBookedCounts, updateClientPinHash } from '../src/services/firestoreRepository';
+import type {BookingRecord} from '../src/types/studio';
+import {confirmClientBookings,restoreBookings,removeBooking,syncSessionBookedCounts,updateClientPinHash} from '../src/services/firestoreRepository';
 import { hashStudentPin, verifyStudentPin } from '../src/services/pinCrypto';
 
 async function main() {
@@ -42,6 +43,30 @@ async function main() {
   await checkOccupancy(3,true,2);
   await checkOccupancy(2,true,1);
   await checkOccupancy(1,true,1);
+  const pending: BookingRecord = {id:'local-PENDING',userId:user.uid,weekKey:'2026-W50',
+    sessionId,clientId:ref.id,status:'PENDING',requestedAtMillis:1,attendanceStatus:''};
+  const first: BookingRecord = {...pending,id:'local-CONFIRMED',status:'CONFIRMED'};
+  const confirmed: BookingRecord = {...pending,status:'CONFIRMED'};
+  async function checkBooking(count:number,status:string | undefined) {
+    const live = await getDocFromServer(doc(db,'users',user.uid,'bookings',pending.id));
+    if (live.data()?.status !== status || (await getDocFromServer(session)).get('bookedCount') !== count)
+      throw Error('Inconsistent booking transaction');
+  }
+  // Two real concurrent operations, including a duplicate within the request.
+  await Promise.all([confirmClientBookings(user.uid,[pending,pending]),confirmClientBookings(user.uid,[pending])]);
+  await checkBooking(2,'CONFIRMED');
+  await Promise.all([restoreBookings(user.uid,[pending]),restoreBookings(user.uid,[pending])]);
+  await checkBooking(1,'PENDING');
+  let rejected = false;
+  try { await confirmClientBookings(user.uid,[pending,{...first,sessionId:'old-session'}]); }
+  catch { rejected = true; }
+  if (!rejected) throw Error('Stale booking accepted');
+  await checkBooking(1,'PENDING');
+  await confirmClientBookings(user.uid,[pending]);
+  await Promise.all([removeBooking(user.uid,first.id,{booking:first}),
+    removeBooking(user.uid,pending.id,{booking:confirmed})]);
+  await removeBooking(user.uid,first.id,{booking:first});
+  await checkBooking(0,undefined);
   await signOut(auth);
   document.getElementById('result')!.textContent = 'PASS';
 }
