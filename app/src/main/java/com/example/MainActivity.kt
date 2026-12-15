@@ -26,7 +26,9 @@ import com.example.data.FirestoreStudioRepository
 import com.example.data.model.SUPER_ADMIN_EMAIL
 import com.example.ui.AppRole
 import com.example.ui.NewShapeViewModel
+import com.example.ui.StudioAccess
 import com.example.ui.StudioStreamState
+import com.example.ui.StudioUiState
 import com.example.ui.StudioSession
 import com.example.ui.components.BrandCard
 import com.example.ui.components.DarkSecondaryButton
@@ -53,162 +55,177 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppNavigation() {
-
     val repository = remember { FirestoreStudioRepository(FirebaseFirestore.getInstance(), Firebase.auth) }
-    val session: StudioSession = viewModel(factory = viewModelFactory {
-        initializer { StudioSession(Firebase.auth, repository) }
+    val session: StudioSession = viewModel(factory = remember {
+        viewModelFactory { initializer { StudioSession(Firebase.auth, repository) } }
     })
     val access by session.access.collectAsStateWithLifecycle()
     val user = access.user
     if (user == null) {
         SandboxSignInScreen()
-        return
+    } else {
+        key(user.uid) {
+            val signOut: () -> Unit = { Firebase.auth.signOut() }
+            when {
+                access.failed -> StudioError("Não foi possível verificar o acesso ao estúdio.", signOut)
+                !access.ready -> StudioLoading()
+                !access.approved -> AwaitingApproval(user.email.orEmpty(), access.account?.status ?: "PENDING", signOut)
+                else -> ApprovedStudio(session, repository, access, signOut)
+            }
+        }
     }
+}
 
-    key(user.uid) {
-        val performSignOut: () -> Unit = { Firebase.auth.signOut() }
-        var showSelector by remember(access.approved) { mutableStateOf(false) }
-        if (access.ready && !access.failed && !access.approved) {
-            if (showSelector) {
-                AuthRoleScreen(
-                    clients = emptyList(),
-                    userEmail = user.email.orEmpty(),
-                    onSignOut = performSignOut,
-                    onEnterPt = { showSelector = false },
-                    onEnterStudent = { showSelector = false },
-                    onSetStudentPin = { _, _, done -> done(false) },
-                    onRegisterNewStudent = { _, _, _, _ -> showSelector = false }
-                )
-            } else {
-                PtApprovalGateScreen(
-                    email = user.email.orEmpty(),
-                    status = access.account?.status ?: "PENDING",
-                    onBackToRoleSelector = { showSelector = true },
-                    onSignOut = performSignOut
-                )
-            }
-            return@key
+@Composable
+private fun ApprovedStudio(
+    session: StudioSession,
+    repository: FirestoreStudioRepository,
+    access: StudioAccess,
+    signOut: () -> Unit
+) {
+    val user = requireNotNull(access.user)
+    val factory = remember(session, user.uid, access.account) {
+        viewModelFactory {
+            initializer { NewShapeViewModel(repository, user.uid, user.email.orEmpty(), access.account) }
         }
-        val studio = if (access.approved) {
-            viewModel<NewShapeViewModel>(
-                viewModelStoreOwner = session,
-                key = user.uid,
-                factory = viewModelFactory {
-                    initializer {
-                        NewShapeViewModel(repository, user.uid, user.email.orEmpty(), access.account)
-                    }
-                }
+    }
+    val studio: NewShapeViewModel = viewModel(viewModelStoreOwner = session, key = user.uid, factory = factory)
+    val state by studio.streamState.collectAsStateWithLifecycle()
+    when (val current = state) {
+        is StudioStreamState.Loading -> StudioLoading()
+        is StudioStreamState.Error -> StudioError(current.message, signOut)
+        is StudioStreamState.Ready -> StudioRoles(studio, current.data, user.email.orEmpty(), signOut)
+    }
+}
+
+@Composable
+private fun AwaitingApproval(email: String, status: String, performSignOut: () -> Unit) {
+    var showSelector by remember { mutableStateOf(false) }
+    if (showSelector) {
+        AuthRoleScreen(
+            clients = emptyList(),
+            userEmail = email,
+            onSignOut = performSignOut,
+            onEnterPt = { showSelector = false },
+            onEnterStudent = { showSelector = false },
+            onSetStudentPin = { _, _, done -> done(false) },
+            onRegisterNewStudent = { _, _, _, _ -> showSelector = false }
+        )
+    } else {
+        PtApprovalGateScreen(
+            email = email,
+            status = status,
+            onBackToRoleSelector = { showSelector = true },
+            onSignOut = performSignOut
+        )
+    }
+}
+
+@Composable
+private fun StudioLoading() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            NewShapeLogo()
+            Spacer(Modifier.height(24.dp))
+            CircularProgressIndicator(color = NewShapeGold)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "A sincronizar New Shape...",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondaryDark
             )
-        } else null
-        val streamState = when {
-            access.failed -> StudioStreamState.Error("Não foi possível verificar o acesso ao estúdio.")
-            studio == null -> StudioStreamState.Loading
-            else -> studio.streamState.collectAsStateWithLifecycle().value
         }
+    }
+}
 
-        when (val current = streamState) {
-            is StudioStreamState.Loading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(ObsidianBg)
-                        .windowInsetsPadding(WindowInsets.safeDrawing),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        NewShapeLogo()
-                        Spacer(Modifier.height(24.dp))
-                        CircularProgressIndicator(color = NewShapeGold)
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "A sincronizar New Shape...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondaryDark
-                        )
-                    }
-                }
-            }
-
-            is StudioStreamState.Error -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(ObsidianBg)
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.widthIn(max = 420.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.CloudOff,
-                            contentDescription = null,
-                            tint = DangerRed,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "Erro ao ligar ao Firestore",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimaryDark
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = current.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondaryDark,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(20.dp))
-                        GoldPrimaryButton(
-                            text = "Terminar sessão",
-                            onClick = performSignOut,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-
-            is StudioStreamState.Ready -> {
-                val studioViewModel = requireNotNull(studio)
-                val data = current.data
-                when (data.role) {
-                    AppRole.ROLE_SELECTOR -> AuthRoleScreen(
-                        clients = data.clients,
-                        userEmail = user.email.orEmpty(),
-                        onSignOut = performSignOut,
-                        onEnterPt = { studioViewModel.enterPtMode() },
-                        onEnterStudent = { id -> studioViewModel.enterStudentMode(id) },
-                        onSetStudentPin = { clientId, pinHash, onDone ->
-                            studioViewModel.updateClientPinHash(
-                                clientId = clientId,
-                                loginPinHash = pinHash,
-                                expectedHash = "",
-                                successMessage = "PIN de 4 dígitos guardado com sucesso!",
-                                onDone = onDone
-                            )
-                        },
-                        onRegisterNewStudent = { name, phone, rgpdNote, pinHash ->
-                            studioViewModel.registerAndEnterStudentMode(name, phone, rgpdNote, pinHash)
-                        }
-                    )
-
-                    AppRole.PT -> PtMainScaffold(
-                        state = data,
-                        viewModel = studioViewModel,
-                        onSignOut = performSignOut
-                    )
-
-                    AppRole.STUDENT -> StudentMainScaffold(
-                        state = data,
-                        viewModel = studioViewModel,
-                        onSignOut = performSignOut
-                    )
-                }
-            }
+@Composable
+private fun StudioError(message: String, performSignOut: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianBg)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.widthIn(max = 420.dp)
+        ) {
+            Icon(
+                Icons.Default.CloudOff,
+                contentDescription = null,
+                tint = DangerRed,
+                modifier = Modifier.size(48.dp)
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Erro ao ligar ao Firestore",
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimaryDark
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondaryDark,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(20.dp))
+            GoldPrimaryButton(
+                text = "Terminar sessão",
+                onClick = performSignOut,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
+    }
+}
+
+@Composable
+private fun StudioRoles(
+    studioViewModel: NewShapeViewModel,
+    data: StudioUiState,
+    email: String,
+    performSignOut: () -> Unit
+) {
+    when (data.role) {
+        AppRole.ROLE_SELECTOR -> AuthRoleScreen(
+            clients = data.clients,
+            userEmail = email,
+            onSignOut = performSignOut,
+            onEnterPt = { studioViewModel.enterPtMode() },
+            onEnterStudent = { id -> studioViewModel.enterStudentMode(id) },
+            onSetStudentPin = { clientId, pinHash, onDone ->
+                studioViewModel.updateClientPinHash(
+                    clientId = clientId,
+                    loginPinHash = pinHash,
+                    expectedHash = "",
+                    successMessage = "PIN de 4 dígitos guardado com sucesso!",
+                    onDone = onDone
+                )
+            },
+            onRegisterNewStudent = { name, phone, rgpdNote, pinHash ->
+                studioViewModel.registerAndEnterStudentMode(name, phone, rgpdNote, pinHash)
+            }
+        )
+
+        AppRole.PT -> PtMainScaffold(
+            state = data,
+            viewModel = studioViewModel,
+            onSignOut = performSignOut
+        )
+
+        AppRole.STUDENT -> StudentMainScaffold(
+            state = data,
+            viewModel = studioViewModel,
+            onSignOut = performSignOut
+        )
     }
 }
 
