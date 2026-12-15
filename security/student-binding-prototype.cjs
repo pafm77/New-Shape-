@@ -42,7 +42,7 @@ async function revokeStudentBinding(db, identity) {
   return db.runTransaction(async tx => {
     const grant = await tx.get(ref);
     if (!grant.exists) {
-      tx.set(ref, { clientId, active: false });
+      tx.set(ref, { clientId, active: false, accessVersion: 0 });
     } else {
       if (grant.data().clientId !== clientId) return false;
       if (grant.data().active !== false) tx.update(ref, { active: false });

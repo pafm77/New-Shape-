@@ -67,7 +67,7 @@ test('existing binding cannot be reassigned or reactivated by login', async () =
     const grant = refFor(db,'student_access',memberUid);
     await grant.update({active:false});
     assert.equal(await establishStudentBinding(db,a,'0123',clock),false);
-    assert.deepEqual((await grant.get()).data(),{clientId:'client-a',active:false});
+    assert.deepEqual((await grant.get()).data(),{clientId:'client-a',active:false,accessVersion:0});
   });
 });
 test('exhausted budget denies even a correct PIN', async () => {
@@ -114,7 +114,7 @@ test('revocation survives concurrent provisioning and further login attempts', {
     assert.equal(revoked,true);
     assert.equal(await establishStudentBinding(db,a,'0123',clock),false);
     assert.deepEqual((await refFor(db,'student_access',memberUid).get()).data(),
-      {clientId:a.clientId,active:false});
+      {clientId:a.clientId,active:false,accessVersion:0});
   });
 });
 
