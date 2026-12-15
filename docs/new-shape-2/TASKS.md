@@ -138,3 +138,18 @@ O [registo da agenda](AGENDA-CONCORRENCIA.md) reúne alterações, ficheiros, co
 | NS-TASK-008 · P0 | Recuperação de 28 documentos principais, cinco de controlo e uma identidade de teste. | Verificar cobertura e custo de uma cópia integral antes de qualquer proposta que envolva dados reais. |
 
 O [CI 49607551337](https://github.com/pafm77/New-Shape-/actions/runs/49607551337) de `3d98d517d69303f8426eac9e81048fe288771557` terminou com os cinco trabalhos aprovados. O ensaio de reconexão no dispositivo Android virtual e os testes das oito medalhas passaram. Os resultados continuam limitados ao ambiente isolado.
+
+## 15 de dezembro de 2026 — portal, agenda e continuidade com a versão atual
+
+| Tarefa | Progresso demonstrado | Trabalho pendente |
+|---|---|---|
+| NS-TASK-001 e 003 | Confirmado o bloqueio de publicação automática. A instalação web, os testes sem rede e o registo seguido de entrada no Auth local passaram. | O acesso ao ficheiro oficial do emulador Firestore foi recusado pela rede da máquina de desenvolvimento. Usar os emuladores descartáveis do GitHub Actions enquanto se aguarda a configuração de rede. |
+| NS-TASK-004 · P0 | A política experimental passou a testar as escritas pessoais, a separação de perfis e o autor dos avisos. A semana do aluno é validada pelo serviço isolado. | Completar a revisão de autorizações, a recuperação de conta e a viabilidade da confirmação de identidade sem custos fora dos emuladores. |
+| NS-TASK-005 · P1 | Medidas 11 ações semanais. Nas 10 830 combinações, 489 decisões foram aceites sem mudanças e 4 776 recusadas sem escrita. | Medir o consumo total incluindo reabertura, reconexão, subscrições e regras, com o mesmo volume de dados. |
+| NS-TASK-006 · P0/P1 | Ensaios de lotação, simultaneidade entre PT e aluno, troca de dispositivo, aviso individual, pesquisa e mudança de domingo. As medalhas mantêm-se acessíveis no início. | Repetir a transição de sábado para domingo na interface Android com o dispositivo ligado. |
+| NS-TASK-008 · P0 | O procedimento de recuperação continua a usar apenas Auth e Firestore fictícios. | Verificar a cobertura integral, o custo e as condições de recuperação antes de qualquer proposta que envolva dados reais. |
+| Inventário funcional · P2 | Identificadas [três remoções anteriores](FEATURES.md). | Aguardar indicação do proprietário antes de repor qualquer uma. |
+
+O [registo técnico](ESCRITAS-PORTAL.md) distingue os resultados por commit e a adaptação da pesquisa e da agenda de `c11acf1`. Não houve publicação, alteração de regras reais ou contratação de serviços. A versão candidata continua pendente.
+
+O [CI 49671931428](https://github.com/pafm77/New-Shape-/actions/runs/49671931428) de `f33a4590b0aad2584fa2407e9c6919a3bd19bb87` terminou com os cinco trabalhos aprovados, incluindo o dispositivo Android virtual. O GitHub continua a indicar a descontinuação de Node 20 numa ação de checkout já executada em Node 24.

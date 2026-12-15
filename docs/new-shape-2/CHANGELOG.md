@@ -112,3 +112,11 @@
 - A confirmação, reposição, remoção, troca de horários, marcação manual e promoção da lista de espera passam a validar o estado atual do servidor na web e no Android.
 - A submissão semanal consulta apenas a semana do aluno. Os testes cobrem seleção desatualizada, indisponibilidade, dois dispositivos e recuperação de ligação. O campo opcional de compensação passou a fazer parte do ensaio de recuperação de dados.
 - O teste de reconexão web de `13de0b3` passou. Consultar os [resultados por commit](AGENDA-CONCORRENCIA.md) e a [comparação das duas plataformas](TESTS.md).
+
+### 15 de dezembro de 2026 — portal do aluno e pesquisa de marcações
+
+- As novas marcações verificam a lotação conhecida ao gravar. Uma seleção desatualizada deixa intacta uma indisponibilidade mais recente. Os avisos preservam a data da primeira leitura.
+- A validação de [escritas no portal](ESCRITAS-PORTAL.md) foi alargada com testes de autorização, decisões simultâneas e uma matriz de 10 830 combinações. Os testes de compilação Android distinguem falhas de dependências de erros da aplicação.
+- A pesquisa do PT restringe a seleção aos resultados visíveis. Ao domingo, a escolha de horários pelo aluno passa para a semana seguinte. Adaptado o comportamento de `c11acf1` com os controlos existentes.
+- O [inventário funcional](FEATURES.md) identifica três remoções históricas. Não houve reposição dessas funcionalidades nem alteração dos menus.
+- A criação de avisos na web confirma a identidade do PT e a ausência do documento antes de gravar. Requer ligação. A regressão verifica abertura e fecho do aviso, recusa de autoria indevida e preservação da data da primeira leitura.

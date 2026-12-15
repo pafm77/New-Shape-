@@ -97,3 +97,29 @@ O [ensaio da agenda](AGENDA-CONCORRENCIA.md) devolveu 2 documentos em vez de 24 
 ### Limite de custo para a versão candidata
 
 A verificação de telemóvel e a exportação foram exercitadas em emuladores. O acesso às páginas públicas de preços e condições do Firebase e do Google Cloud a partir deste ambiente devolveu HTTP 403 em 15 de dezembro. Ficaram por verificar os [limites de autenticação](https://firebase.google.com/docs/auth/limits), os [preços](https://firebase.google.com/pricing) e as [condições de exportação](https://firebase.google.com/docs/firestore/manage-data/export-import). Não se pressupõe a existência de SMS ou cópias integrais gratuitas. Não foi iniciada sessão num projeto real nem ativada faturação.
+
+## 15 de dezembro de 2026 — consumo por ação no portal de ensaio
+
+Em `web/tests/student-week-service.test.mjs`, o serviço real de decisão da semana é chamado com um repositório em memória. Em cada linha, executa uma consulta por aluno e semana e uma tentativa de transação. As leituras da transação incluem documentos inexistentes. O teste verifica que, dentro da tentativa, cada caminho é lido no máximo uma vez e escrito no máximo uma vez. Um documento devolvido pela consulta pode ser relido na transação para validar o seu estado atual.
+
+| Ação | Documentos devolvidos pela consulta | Leituras dentro da transação | Escritas |
+|---|---:|---:|---:|
+| Primeiro pedido com um horário | 0 | 6 | 1 |
+| Primeiro pedido com dois horários | 0 | 8 | 2 |
+| Guardar sem mudanças | 1 | 7 | 0 |
+| Retirar um pedido pendente | 1 | 7 | 1 |
+| Cancelar uma confirmação | 1 | 7 | 2 |
+| Trocar um treino confirmado por um pedido noutro horário | 1 | 8 | 3 |
+| Indicar indisponibilidade com um treino confirmado | 1 | 7 | 3 |
+| Repetir a indisponibilidade sem treinos | 0 | 5 | 0 |
+| Voltar a pedir um treino após a indisponibilidade | 0 | 6 | 2 |
+| Usar uma seleção anterior à confirmação pelo PT | 1 | 7 | 0 |
+| Ficar indisponível com um treino público e outro privado | 2 | 9 | 3 |
+
+As cinco leituras comuns verificam a ficha do aluno, as definições do estúdio, a semana, a resposta e a possível criação simultânea da primeira nova marcação. O horário privado fica intacto no último cenário. A contagem exclui autenticação, leituras das regras, pedidos de rede, novas tentativas, subscrições e notificações. Uma consulta vazia pode ter custo. Antes de concluir sobre a meta global de redução é preciso comparar percursos completos em condições equivalentes.
+
+O portal usa a mesma leitura da resposta para rejeitar uma seleção que apagaria uma indisponibilidade mais recente. Também aproveita a leitura do horário para verificar a lotação. Na pré-visualização do treinador em Android e na web, a transação lê ainda o possível identificador de cada novo pedido, com o mínimo de um, para detetar uma inserção concorrente. Estas leituras adicionais da pré-visualização não entram na tabela do portal. Ler o contador em falta mantém o tratamento anterior dos horários antigos.
+
+A [matriz de 10 830 combinações](TESTS.md) verifica também as operações sem efeito. Os 489 casos aceites sem escritas e as 4 776 recusas sem escritas correspondem à seleção de cenários no teste. A sua proporção não estima a frequência real de utilização.
+
+Na web, a criação de um aviso pelo treinador passa a depender de uma transação com ligação ao servidor. Acrescenta uma leitura por tentativa para impedir a substituição de um aviso existente. A data da primeira leitura de cada aluno é preservada. A atualização do calendário ao domingo e o filtro de pesquisa trabalham com os dados já carregados.

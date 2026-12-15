@@ -176,3 +176,42 @@ Um ensaio pontual fora da aplicação comparou, linha a linha, os resultados de 
 Para repetir a matriz, formar 49 possibilidades por marcação. Incluir a ausência do documento e o produto dos quatro estados, três valores da compensação (ausente, verdadeiro, falso), duas presenças (vazia, presente) e duas sessões. Usar cada par ordenado como estado apresentado e atual nas três ações do PT. Comparar a operação e a variação do contador, tratando a remoção confirmada como eliminação com variação −1.
 
 Para o aluno, usar os mesmos pares como dois registos de identificadores distintos, ignorar ausências e apresentar a lista pela ordem inversa. Comparar o novo estado, as remoções, as indicações de cancelamento e as adições. Usar seleção vazia, cada sessão isolada, ambas pela ordem inversa, uma terceira sessão e indisponibilidade sem seleção. Para o contador, variar o valor observado de −1 a 201 e a variação de −3 a 3. Para os identificadores, variar de 0 a 20 os documentos existentes, com nomes `old-0`, `old-1` e seguintes em ordem inversa. Esta matriz foi executada em memória, sem operações Firestore.
+
+## 15 de dezembro de 2026 — decisões da semana em dois dispositivos
+
+A [intervenção no portal](ESCRITAS-PORTAL.md) separa a validação da decisão, a autorização no emulador e a utilização da aplicação. Para repetir os ensaios sem rede na raiz do repositório, usar Node 22 atualizado ou Node 24, sem credenciais externas.
+
+```sh
+node --experimental-strip-types --test web/tests/*.test.mjs scripts/check-android-build.test.cjs scripts/firestore-test-target.test.cjs security/pin-verification-prototype.test.cjs security/student-access-emulator.test.cjs
+```
+
+O último ensaio local passou os 98 testes Node. Inclui os sete testes de compilação simulada com substitutos locais de Gradle e da espera. Estes cobrem o sucesso imediato, a falha de compilação, a mudança de erro e a recuperação ou persistência de dois erros de dependências. A compilação real e o dispositivo virtual são trabalhos independentes no GitHub Actions.
+
+Em `web/tests/student-week-service.test.mjs`, cada um dos dois horários admite cinco estados da marcação e quatro situações do contador. Exclui-se a combinação de confirmação com ocupação zero. Cruzam-se as 19 possibilidades de cada horário com cinco decisões do aluno, três estados da resposta guardada e duas indicações de disponibilidade no ecrã.
+
+| Resultado em memória | Casos |
+|---|---:|
+| Aceite com escrita | 5 565 |
+| Aceite sem alteração | 489 |
+| Recusado sem escrita | 4 776 |
+| Total | 10 830 |
+
+A matriz verifica a decisão, as operações, as marcações ativas, os identificadores conservados, a disponibilidade e a ocupação final. Cada combinação usa uma nova cópia dos registos fictícios. A medição de [11 ações individuais](FIREBASE.md) permite identificar o custo em operações de cada percurso. Estes testes não simulam as repetições automáticas do SDK nem a faturação do Firestore.
+
+Antes da respetiva correção, falharam os testes da última vaga e do pedido enviado com a disponibilidade antiga. A nova seleção após atualização continua a ser aceite. A verificação de integração usa o projeto descartável `demo-new-shape` e as etapas de `.github/workflows/new-shape-isolated.yml`. O teste do navegador separa os contextos dos dois dispositivos do aluno e a sessão do treinador. O teste instrumentado Android cobre o repositório do treinador no modo de pré-visualização do aluno.
+
+### Pesquisa e semana de treino ao domingo
+
+Os testes de `BookingSelectionTest.kt` e `booking-selection.test.mjs` usam fichas fictícias com acentos, números separados por espaços, pesquisas sem resultados e seleções que deixaram de estar visíveis. Os três testes de cada plataforma passaram em `Europe/Lisbon`, `Atlantic/Azores`, `Europe/London` e `UTC`. As repetições em fusos diferentes não são somadas aos totais de 98 testes Node e 12 JUnit.
+
+Para as semanas, a amostra inclui os domingos 29 de março e 25 de outubro de 2026, 3 de janeiro de 2027 e 31 de dezembro de 2028. Em cada caso verifica a semana do treinador, a semana seguinte para o aluno, o caso sem oferta futura, uma publicação posterior e os seis dias anteriores. O ensaio cobre as funções de decisão. A passagem pela meia-noite foi testada separadamente no portal web. A transição com a aplicação Android aberta continua por verificar no dispositivo.
+
+### Ensaios adicionais de interface e de sessão
+
+Em Chromium local, a 390 e 1 280 píxeis de largura, compilámos os componentes React com esbuild em memória. Substituímos o acesso à base de dados por um adaptador que recusa operações e intercetámos o tráfego do navegador. Estes ensaios temporários usaram formulários reais e registos fictícios. Não integram a contagem dos testes automáticos.
+
+- Na pesquisa das marcações de grupo e no formulário de treino personalizado, começar com a primeira ficha selecionada. Procurar a segunda ficha pelo nome sem acentos e por um segmento do telefone com espaços. Procurar uma ficha inativa e uma expressão inexistente. Nenhuma das duas pesquisas pode selecionar alguém. Voltar à segunda ficha e validar os filtros de estado. Confirmar no formulário privado que o botão fica inativo sem resultados e que só a segunda ficha chega à função de submissão. Passaram os quatro ensaios.
+- No portal do aluno, abrir a agenda às 23 h 59 min 30 s de sábado, 28 de março de 2026, no fuso de Lisboa. Avançar o relógio de ensaio 40 segundos. Repetir com a semana seguinte publicada e por publicar. Confirmar que aparece a semana seguinte ou a indicação de indisponibilidade de horários, abrir as conquistas e consultar a marcação anterior com a semana de origem. Passaram os quatro ensaios.
+- Com a função de criação de avisos de `f33a459` e um adaptador Firestore em memória, testar uma gravação válida, um autor incorreto, a perda de sessão antes da leitura, a troca de conta durante a leitura, um documento já existente, uma falha de ligação e um título vazio. A primeira gravou um documento com duração de um dia. As outras seis terminaram sem gravar. A política do emulador é validada separadamente.
+
+Executámos também os mesmos dois ensaios de interface sobre o código de `0d9e31a`, com os mesmos dados e dependências. A pesquisa no formulário privado manteve a primeira ficha quando devia ter selecionado a segunda. No teste de sábado para domingo, o portal não apresentou a semana seguinte dentro dos quatro segundos após o avanço do relógio. A repetição em `f33a459` passou nos dois tamanhos de ecrã, nas duas vistas de pesquisa e nas duas situações de publicação da agenda.

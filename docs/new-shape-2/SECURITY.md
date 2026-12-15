@@ -59,3 +59,9 @@ Ao sair, a aplicação retira os dados do ecrã e a identidade local. Se o servi
 ## 15 de dezembro de 2026 — integridade da agenda
 
 O portal de ensaio valida a associação entre a resposta semanal, a semana e o aluno. O repositório Android limita o diagnóstico do Firestore à operação e ao código de erro. Os testes de [concorrência da agenda](AGENDA-CONCORRENCIA.md) usam exclusivamente identidades e informações fictícias. As verificações da aplicação complementam a autorização no servidor. A revisão integral das permissões continua aberta.
+
+## 15 de dezembro de 2026 — autorização das escritas no portal de ensaio
+
+No emulador, a operação semanal volta a verificar a identidade, o âmbito da ficha e as condições da semana a cada tentativa. Cabe ao serviço local calcular o efeito da seleção. O contexto usado na gravação fica sujeito à política experimental do Firestore. A aplicação não guarda credenciais do serviço. As regras experimentais são construídas em memória. Mantém-se o ficheiro de regras de produção.
+
+A [matriz das escritas](ESCRITAS-PORTAL.md) cobre a agenda, alterações pessoais, referências aos planos de treino, avaliações, avisos e lista de espera. A inspeção dos ficheiros JavaScript gerados verifica a ausência dos identificadores conhecidos do serviço de teste. A revisão integral das autorizações continua pendente. O adaptador para emuladores é exclusivo do ensaio local e não serve para validar telemóveis reais.
