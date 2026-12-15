@@ -5,6 +5,8 @@ import com.example.data.BookingChange
 import com.example.data.model.BookingRecord
 import com.example.data.nextBookedCount
 import com.example.data.planBookingChange
+import com.example.data.planStudentWeek
+import com.example.data.studentBookingIds
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -55,5 +57,28 @@ class BookingChangesTest {
         for (count in listOf("1", 1.5, -1L, 200L)) {
             assertTrue(runCatching { nextBookedCount(count,1) }.isFailure)
         }
+    }
+
+    @Test fun matchingWeekStateUsesExactlyTheSameIdsAsWeb() {
+        val ids = studentBookingIds("studio","2026-W50","student",listOf("z","abc"),2)
+        assertEquals("ns2_6824e4700092614de429ac9d0472bc1ebfc1615edbdddddadc6af9b92c2b8a95",ids[0])
+        assertEquals(ids.first(),studentBookingIds("studio","2026-W50","student",listOf("abc","z"),1).first())
+        assertNotEquals(ids[0],ids[1])
+    }
+
+    @Test fun staleWeekCannotResurrectOrDeleteBookings() {
+        for (prior in listOf(emptyList(),listOf(pending),listOf(confirmed.copy(weekKey="2026-W49")))) {
+            assertTrue(runCatching {
+                planStudentWeek("studio","2026-W50","student",listOf(confirmed),prior,emptySet(),false)
+            }.isFailure)
+        }
+    }
+
+    @Test fun cancellationPreservesOnlyOneAcknowledgementPerSession() {
+        val live = listOf(confirmed,pending.copy(id="duplicate"))
+        val plan = planStudentWeek("studio","2026-W50","student",live,live,emptySet(),false)
+        assertEquals(listOf(true,false),plan.removed.map { it.second })
+        val unavailable = planStudentWeek("studio","2026-W50","student",live,live,emptySet(),true)
+        assertTrue(unavailable.removed.none { it.second })
     }
 }

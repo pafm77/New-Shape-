@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  getDocsFromServer,
   increment,
   limit,
   onSnapshot,
@@ -22,7 +23,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { nextBookedCount, planBookingChange, type BookingAction } from './bookingChanges';
+import { nextBookedCount, planBookingChange, planStudentWeek, studentBookingIds, type BookingAction } from './bookingChanges';
 import { createPortalAccess } from './portalAccess';
 import { canReplacePin } from './studentSession';
 import {
@@ -2340,212 +2341,98 @@ export async function setBookingAttendance(
 const inFlightStudentBookingKeys = new Set<string>();
 
 export async function submitStudentBookings(
-  uid: string,
-  weekKey: string,
-  clientId: string,
-  selectedSessionIds: Set<string>,
-  existingClientBookings: BookingRecord[],
-  visibleSessionDayById?: Map<string, number>,
-  sessionsById?: Map<string, TrainingSessionRecord>
-): Promise<void> {
-  const lockKey = `${uid}_${weekKey}_${clientId}`;
-  if (inFlightStudentBookingKeys.has(lockKey)) {
-    throw new Error('Marcação já em curso. Aguarda um momento.');
-  }
-  inFlightStudentBookingKeys.add(lockKey);
-
-  try {
-    // Block students from ever booking PT-only personalized sessions
-    for (const sid of selectedSessionIds) {
-      const targetSession = sessionsById?.get(sid);
-      if (targetSession && isPtOnlyPersonalSession(targetSession)) {
-        throw new Error('Este horário é exclusivo de treino personalizado (gerido pelo PT).');
-      }
-    }
-
-    // Enforce at most 1 training per day across selected sessions
-    if (visibleSessionDayById && visibleSessionDayById.size > 0) {
-      const seenDays = new Set<number>();
-      for (const sid of selectedSessionIds) {
-        const day = visibleSessionDayById.get(sid);
-        if (day !== undefined) {
-          if (seenDays.has(day)) {
-            throw new Error('Só podes marcar 1 treino por dia.');
-          }
-          seenDays.add(day);
-        }
-      }
-    }
-
-    // Fetch ONLY this student's own bookings (never read colleagues' bookings!)
-    const liveById = new Map<string, BookingRecord>();
-    try {
-      const liveSnap = await getDocs(
-        query(subcol(uid, 'bookings'), where('clientId', '==', clientId))
-      );
-      liveSnap.docs.forEach((d) => {
-        const data = d.data();
-        const bWeekKey = String(data.weekKey ?? '');
-        const bClientId = String(data.clientId ?? '');
-        const bSessionId = String(data.sessionId ?? '');
-        const bStatus = String(data.status ?? 'PENDING') as BookingRecord['status'];
-        if (bWeekKey !== weekKey || bClientId !== clientId || bStatus === 'CANCELLED') return;
-        if (visibleSessionDayById && visibleSessionDayById.size > 0 && !visibleSessionDayById.has(bSessionId)) {
-          return;
-        }
-        liveById.set(d.id, {
-          id: d.id,
-          userId: String(data.userId ?? uid),
-          sessionId: bSessionId,
-          weekKey: bWeekKey,
-          clientId: bClientId,
-          status: bStatus,
-          attendanceStatus: String(data.attendanceStatus ?? '') as AttendanceStatus,
-          requestedAtMillis: Number(data.requestedAtMillis ?? 0),
-        });
-      });
-    } catch {
-      // Fallback to caller-provided existing bookings if query fails
-    }
-
-    existingClientBookings.forEach((b) => {
-      if (b.status === 'CANCELLED') return;
-      if (visibleSessionDayById && visibleSessionDayById.size > 0 && !visibleSessionDayById.has(b.sessionId)) {
-        return;
-      }
-      if (!liveById.has(b.id)) {
-        liveById.set(b.id, b);
-      }
-    });
-
-    // Prefer keeping CONFIRMED bookings first if legacy duplicates exist for the same session
-    const activeExisting = Array.from(liveById.values()).sort((a, b) => {
-      if (a.status === 'CONFIRMED' && b.status !== 'CONFIRMED') return -1;
-      if (b.status === 'CONFIRMED' && a.status !== 'CONFIRMED') return 1;
-      return a.requestedAtMillis - b.requestedAtMillis;
-    });
-
-    const batch = writeBatch(db);
-    batch.delete(doc(subcol(uid, 'week_responses'), `${weekKey}_${clientId}`));
-
-    const wasConfirmed = activeExisting.some((b) => b.status === 'CONFIRMED');
-    const now = Date.now();
-    const removedConfirmedBySession = new Map<string, number>();
-
-    const applySessionBookedCountDecrements = () => {
-      removedConfirmedBySession.forEach((delta, sid) => {
-        const sess = sessionsById?.get(sid);
-        if (sess && typeof sess.bookedCount === 'number' && sess.bookedCount > 0) {
-          batch.update(doc(subcol(uid, 'sessions'), sid), {
-            bookedCount: Math.max(0, sess.bookedCount - delta),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      });
-    };
-
-    if (selectedSessionIds.size === 0 && activeExisting.length > 0) {
-      if (wasConfirmed) {
-        const cancelledSessions = new Set<string>();
-        activeExisting.forEach((b) => {
-          if (b.status === 'CONFIRMED') {
-            removedConfirmedBySession.set(
-              b.sessionId,
-              (removedConfirmedBySession.get(b.sessionId) ?? 0) + 1
-            );
-          }
-          if (cancelledSessions.has(b.sessionId)) {
-            batch.delete(doc(subcol(uid, 'bookings'), b.id));
-          } else {
-            cancelledSessions.add(b.sessionId);
-            batch.update(doc(subcol(uid, 'bookings'), b.id), {
-              status: 'CANCELLED',
-              requestedAtMillis: now,
-              updatedAt: serverTimestamp(),
-            });
-          }
-        });
-      } else {
-        activeExisting.forEach((b) => batch.delete(doc(subcol(uid, 'bookings'), b.id)));
-      }
-      applySessionBookedCountDecrements();
-      await batch.commit();
-      return;
-    }
-
-    const keptSessionIds = new Set<string>();
-    activeExisting.forEach((b) => {
-      if (!selectedSessionIds.has(b.sessionId) || keptSessionIds.has(b.sessionId)) {
-        batch.delete(doc(subcol(uid, 'bookings'), b.id));
-        if (b.status === 'CONFIRMED') {
-          removedConfirmedBySession.set(
-            b.sessionId,
-            (removedConfirmedBySession.get(b.sessionId) ?? 0) + 1
-          );
-        }
-      } else {
-        keptSessionIds.add(b.sessionId);
-      }
-    });
-
-    const addedSessionIds = Array.from(selectedSessionIds).filter((sid) => !keptSessionIds.has(sid));
-
-    addedSessionIds.forEach((sid) => {
-      batch.set(doc(subcol(uid, 'bookings')), {
-        userId: uid,
-        sessionId: sid,
-        weekKey,
-        clientId,
-        status: wasConfirmed ? 'ALTERED' : 'PENDING',
-        requestedAtMillis: now,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    });
-
-    applySessionBookedCountDecrements();
-    await batch.commit();
-  } finally {
-    inFlightStudentBookingKeys.delete(lockKey);
-  }
+  uid:string, weekKey:string, clientId:string, selectedSessionIds:Set<string>,
+  existingClientBookings:BookingRecord[], visibleSessionDayById?:Map<string,number>,
+  sessionsById?:Map<string,TrainingSessionRecord>
+):Promise<void> {
+  return saveStudentWeek(uid,weekKey,clientId,new Set(selectedSessionIds),existingClientBookings,
+    visibleSessionDayById,sessionsById,false);
 }
 
 export async function markStudentUnavailable(
-  uid: string,
-  weekKey: string,
-  clientId: string,
-  existingBookings: BookingRecord[],
-  sessionsById?: Map<string, TrainingSessionRecord>
-): Promise<void> {
-  const batch = writeBatch(db);
-  const removedConfirmedBySession = new Map<string, number>();
-  existingBookings.forEach((b) => {
-    batch.delete(doc(subcol(uid, 'bookings'), b.id));
-    if (b.status === 'CONFIRMED') {
-      removedConfirmedBySession.set(
-        b.sessionId,
-        (removedConfirmedBySession.get(b.sessionId) ?? 0) + 1
-      );
+  uid:string, weekKey:string, clientId:string, existingBookings:BookingRecord[],
+  sessionsById?:Map<string,TrainingSessionRecord>
+):Promise<void> {
+  const days = sessionsById && new Map([...sessionsById].filter(([,s])=>!isPtOnlyPersonalSession(s))
+    .map(([id,s])=>[id,s.dayOfWeek]));
+  return saveStudentWeek(uid,weekKey,clientId,new Set(),existingBookings,days,sessionsById,true);
+}
+
+async function saveStudentWeek(
+  uid:string, weekKey:string, clientId:string, selected:Set<string>, previous:BookingRecord[],
+  days:Map<string,number>|undefined, sessions:Map<string,TrainingSessionRecord>|undefined,
+  unavailable:boolean
+) {
+  const member = auth.currentUser?.uid;
+  const lockKey = JSON.stringify([uid,weekKey,clientId]);
+  if (!member) throw Error('Sessão inválida.');
+  if (inFlightStudentBookingKeys.has(lockKey)) throw Error('Marcação já em curso. Aguarda um momento.');
+  inFlightStudentBookingKeys.add(lockKey);
+  try {
+    const seenDays = new Set<number>();
+    for (const id of selected) {
+      const session = sessions?.get(id);
+      if ((days && !days.has(id)) || (session && (session.weekKey!==weekKey || isPtOnlyPersonalSession(session))))
+        throw Error('Este horário não está disponível.');
+      const day = days?.get(id) ?? session?.dayOfWeek;
+      if (day !== undefined) {
+        if (seenDays.has(day)) throw Error('Só podes marcar 1 treino por dia.');
+        seenDays.add(day);
+      }
     }
-  });
-  removedConfirmedBySession.forEach((delta, sid) => {
-    const sess = sessionsById?.get(sid);
-    if (sess && typeof sess.bookedCount === 'number' && sess.bookedCount > 0) {
-      batch.update(doc(subcol(uid, 'sessions'), sid), {
-        bookedCount: Math.max(0, sess.bookedCount - delta),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  });
-  batch.set(doc(subcol(uid, 'week_responses'), `${weekKey}_${clientId}`), {
-    userId: uid,
-    weekKey,
-    clientId,
-    status: 'UNAVAILABLE',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  await batch.commit();
+    const bookings = subcol(uid,'bookings');
+    const result = await getDocsFromServer(query(bookings,where('clientId','==',clientId),where('weekKey','==',weekKey)));
+    const live = result.docs.map(d=>({...d.data(),id:d.id} as BookingRecord))
+      .filter(b=>b.status!=='CANCELLED' && (!days || days.has(b.sessionId)));
+    const {removed,added,newStatus} = planStudentWeek(uid,weekKey,clientId,live,previous,selected,unavailable);
+    const ids = await studentBookingIds(uid,weekKey,clientId,result.docs.map(d=>d.id),added.length);
+    const response = doc(subcol(uid,'week_responses'),weekKey+'_'+clientId);
+    const now = Date.now();
+    await runTransaction(db,async tx=>{
+      if (auth.currentUser?.uid!==member) throw Error('Sessão inválida.');
+      const answer = await tx.get(response);
+      if (answer.exists() && (answer.data().clientId!==clientId || answer.data().weekKey!==weekKey))
+        throw Error('A resposta semanal foi alterada.');
+      await Promise.all(live.map(async b=>{
+        const current = await tx.get(doc(bookings,b.id));
+        if (!current.exists()) throw Error('Atualiza a agenda antes de continuar.');
+        planBookingChange(uid,'remove',b,{...current.data(),id:b.id} as BookingRecord);
+      }));
+      const deltas = new Map<string,number>();
+      for (const {booking:b} of removed) {
+        if (b.status==='CONFIRMED') deltas.set(b.sessionId,(deltas.get(b.sessionId) ?? 0)-1);
+      }
+      const slots = await Promise.all([...deltas].map(async ([id,delta])=>{
+        const ref = doc(subcol(uid,'sessions'),id);
+        const count = (await tx.get(ref)).data()?.bookedCount;
+        return {ref,count,next:nextBookedCount(count,delta)};
+      }));
+      await Promise.all(added.map(async id=>{
+        const session = (await tx.get(doc(subcol(uid,'sessions'),id))).data();
+        if (!session || session.weekKey!==weekKey || (days && days.get(id)!==session.dayOfWeek) ||
+            isPtOnlyPersonalSession({capacity:session.capacity,note:session.note,ptPrivatePersonal:session.ptPrivatePersonal}))
+          throw Error('O horário foi alterado. Atualiza a agenda.');
+      }));
+      if (auth.currentUser?.uid!==member) throw Error('Sessão inválida.');
+      if (unavailable) {
+        if (!answer.exists()) tx.set(response,{userId:uid,weekKey,clientId,status:'UNAVAILABLE',
+          createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+        else if (answer.data().status!=='UNAVAILABLE') tx.update(response,{status:'UNAVAILABLE',updatedAt:serverTimestamp()});
+      } else if (answer.exists()) tx.delete(response);
+      for (const {booking:b,cancel} of removed) {
+        const ref = doc(bookings,b.id);
+        if (cancel) tx.update(ref,{status:'CANCELLED',requestedAtMillis:now,updatedAt:serverTimestamp()});
+        else tx.delete(ref);
+      }
+      added.forEach((sessionId,i)=>tx.set(doc(bookings,ids[i]),{
+        userId:uid,sessionId,weekKey,clientId,status:newStatus,requestedAtMillis:now,
+        createdAt:serverTimestamp(),updatedAt:serverTimestamp()
+      }));
+      for (const {ref,count,next} of slots) {
+        if (next!==undefined && next!==count) tx.update(ref,{bookedCount:next,updatedAt:serverTimestamp()});
+      }
+    });
+  } finally { inFlightStudentBookingKeys.delete(lockKey); }
 }
 
 export async function markClientReminded(

@@ -50,3 +50,47 @@ internal fun nextBookedCount(observed: Any?, delta: Int): Long? {
     if (observed !is Long || observed !in 0L..200L || observed + delta > 200L) staleBooking()
     return maxOf(0L, observed + delta)
 }
+
+internal data class StudentWeekPlan(
+    val removed: List<Pair<BookingRecord, Boolean>>,
+    val added: List<String>,
+    val newStatus: String
+)
+
+internal fun planStudentWeek(
+    uid: String, weekKey: String, clientId: String, live: List<BookingRecord>,
+    previous: List<BookingRecord>, selected: Set<String>, unavailable: Boolean
+): StudentWeekPlan {
+    val prior = previous.associateBy { it.id }
+    if (prior.size != live.size || prior.size != previous.size) staleBooking()
+    for (booking in live) {
+        val expected = prior[booking.id] ?: staleBooking()
+        if (booking.clientId != clientId || booking.weekKey != weekKey ||
+            booking.status == BookingStatus.CANCELLED.name) staleBooking()
+        planBookingChange(uid, BookingAction.REMOVE, expected, booking)
+    }
+    val active = live.sortedWith(compareBy<BookingRecord> { it.status != BookingStatus.CONFIRMED.name }
+        .thenBy { it.requestedAtMillis }.thenBy { it.id })
+    val changed = active.any { it.status == BookingStatus.CONFIRMED.name || it.status == BookingStatus.ALTERED.name }
+    val seen = mutableSetOf<String>()
+    val removed = mutableListOf<Pair<BookingRecord, Boolean>>()
+    for (booking in active) {
+        val first = seen.add(booking.sessionId)
+        if (!first || booking.sessionId !in selected) {
+            removed.add(booking to (first && !unavailable && selected.isEmpty() && changed))
+        }
+    }
+    return StudentWeekPlan(removed,selected.filter { it !in seen },
+        if (changed) BookingStatus.ALTERED.name else BookingStatus.PENDING.name)
+}
+
+internal fun studentBookingIds(
+    uid: String, weekKey: String, clientId: String, ids: List<String>, count: Int
+): List<String> {
+    val base = (listOf(uid,weekKey,clientId) + ids.sorted()).joinToString("\u0000")
+    return List(count) { i ->
+        val bytes = (base + "\u0000" + i).toByteArray(Charsets.UTF_8)
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        "ns2_" + digest.joinToString("") { (it.toInt() and 255).toString(16).padStart(2,'0') }
+    }
+}

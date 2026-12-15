@@ -89,6 +89,10 @@ function sandboxRules(source) {
       const check = kind === 'workout_plan_items' ? 'isStudentPlan' : 'isStudentRecord';
       const own = data => check + '(userId,' + data + '.' + field + ')';
       restriction = op === 'create' ? own('request.resource.data') : own('resource.data');
+      if (kind === 'week_responses' && op === 'get') {
+        // A student's first booking may precede any weekly response.
+        restriction = "(resource == null && isStudioMember(userId) && responseId.matches('^.+_' + studentGrant(userId).clientId + '$')) || " + restriction;
+      }
       if (op === 'update') restriction += ' && ' + own('request.resource.data');
     }
     wrapping = !rest.includes(';');

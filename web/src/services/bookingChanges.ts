@@ -50,3 +50,44 @@ export function nextBookedCount(observed: unknown, delta: number): number | unde
       observed > 200 || observed + delta > 200) return stale();
   return Math.max(0,observed+delta);
 }
+
+export function planStudentWeek(
+  uid:string, weekKey:string, clientId:string, live:BookingRecord[], previous:BookingRecord[],
+  selected:ReadonlySet<string>, unavailable:boolean
+) {
+  const prior = new Map(previous.map(b=>[b.id,b]));
+  if (prior.size !== live.length || prior.size !== previous.length) return stale();
+  for (const booking of live) {
+    const expected = prior.get(booking.id);
+    if (!expected || booking.clientId !== clientId || booking.weekKey !== weekKey ||
+        booking.status === 'CANCELLED') return stale();
+    planBookingChange(uid,'remove',expected,booking);
+  }
+  const active = [...live].sort((a,b)=>
+    Number(b.status==='CONFIRMED')-Number(a.status==='CONFIRMED') ||
+    a.requestedAtMillis-b.requestedAtMillis || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const changed = active.some(b=>b.status==='CONFIRMED' || b.status==='ALTERED');
+  const seen = new Set<string>();
+  const removed: {booking:BookingRecord;cancel:boolean}[] = [];
+  for (const booking of active) {
+    const first = !seen.has(booking.sessionId);
+    seen.add(booking.sessionId);
+    if (!first || !selected.has(booking.sessionId)) {
+      removed.push({booking,cancel:first && !unavailable && !selected.size && changed});
+    }
+  }
+  return {removed,added:[...selected].filter(id=>!seen.has(id)),newStatus:changed?'ALTERED':'PENDING'};
+}
+
+// Two concurrent submissions against the same set of existing IDs contend
+// for the same first new document. Existing identifiers are never rewritten.
+export async function studentBookingIds(
+  uid:string,weekKey:string,clientId:string,ids:string[],count:number
+):Promise<string[]> {
+  const base = [uid,weekKey,clientId,...[...ids].sort()].join('\0');
+  return Promise.all(Array.from({length:count},async (_,i)=>{
+    const bytes = new TextEncoder().encode(base+'\0'+i);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    return 'ns2_'+Array.from(digest,x=>x.toString(16).padStart(2,'0')).join('');
+  }));
+}

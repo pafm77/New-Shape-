@@ -238,7 +238,7 @@ try {
       const finish = result => { clearTimeout(timer); stop(); resolve(result); };
       const timer = setTimeout(()=>finish(false),12000);
       const stop = access.subscribeAgenda(
-        rows=>finish(rows.length===1 && rows[0].id==='ui-past'),
+        rows=>finish(rows.map(row=>row.id).sort().join(',')==='bookable,ui-past'),
         ()=>finish(false)
       );
     });
@@ -297,14 +297,6 @@ try {
   await home.waitFor();
   stage = 'link unchanged after second confirmation';
   assert.equal(await linkTime(),originalTime);
-  stage = 'profile deactivation';
-  await setFixtureStudentActive(tools, studio, false);
-  await home.waitFor({state:'detached'});
-  await setFixtureStudentActive(tools, studio, true);
-  await submitPin.waitFor();
-  assert.equal(await home.count(),0);
-  await deniedProfile(page,studio,'pin-client');
-  console.log('PASS: deactivation closes the portal and reactivation needs a fresh PIN');
   stage = 'new mobile device';
   const mobile = await openDevice(browser,studio);
   await enterPhone(mobile.tab,'+351 900 000 003');
@@ -314,6 +306,23 @@ try {
   stage = 'mobile home';
   await mobile.tab.getByTestId('student_home_achievements').waitFor();
   await deniedProfile(mobile.tab,studio,'ui-client');
+  const weekAction = (tab,action)=>tab.evaluate(async args=>{
+    const {testBooking} = await import('/tests/portal-probes.mjs');
+    return testBooking(args.studio,args.action);
+  },{studio,action});
+  stage = 'concurrent booking requests from two devices';
+  const results = await Promise.all([weekAction(page,'request'),weekAction(mobile.tab,'request')]);
+  assert.deepEqual(results.sort(),['conflict','saved']);
+  stage = 'one pending booking across both devices';
+  assert.deepEqual(await weekAction(page,'read'),{statuses:['PENDING'],unavailable:false});
+  stage = 'weekly unavailability from a second device';
+  assert.deepEqual(await weekAction(mobile.tab,'unavailable'),{statuses:[],unavailable:true});
+  assert.deepEqual(await weekAction(page,'unavailable'),{statuses:[],unavailable:true});
+  stage = 'new booking clears unavailability';
+  assert.equal(await weekAction(page,'request'),'saved');
+  assert.deepEqual(await weekAction(mobile.tab,'read'),{statuses:['PENDING'],unavailable:false});
+  stage = 'student cancels the pending booking';
+  assert.deepEqual(await weekAction(mobile.tab,'cancel'),{statuses:[],unavailable:false});
   stage = 'switch student on shared mobile device';
   const currentDevice = tab => tab.evaluate(async ()=>(await import('/src/firebase.ts')).auth.currentUser.uid);
   const oldDevice = await currentDevice(mobile.tab);
@@ -321,6 +330,14 @@ try {
   await mobile.tab.getByPlaceholder('912 345 678').waitFor();
   await assertFixtureDeviceLocked(tools,studio,oldDevice);
   await deniedProfile(mobile.tab,studio,'pin-client');
+  stage = 'profile deactivation';
+  await setFixtureStudentActive(tools, studio, false);
+  await home.waitFor({state:'detached'});
+  await setFixtureStudentActive(tools, studio, true);
+  await submitPin.waitFor();
+  assert.equal(await home.count(),0);
+  await deniedProfile(page,studio,'pin-client');
+  console.log('PASS: deactivation closes the portal and reactivation needs a fresh PIN');
   stage = 'legacy phone ownership';
   const legacy = mobile;
   await enterPhone(legacy.tab,clientPhone);

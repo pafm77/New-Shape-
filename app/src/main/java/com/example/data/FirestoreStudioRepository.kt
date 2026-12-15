@@ -2131,161 +2131,105 @@ class FirestoreStudioRepository(
         existingBookings: List<BookingRecord>,
         visibleSessionDayById: Map<String, Int> = emptyMap(),
         sessionsById: Map<String, TrainingSessionRecord> = emptyMap()
+    ): Result<Unit> = saveStudentWeek(
+        weekKey, clientId, selectedSessionIds.toSet(), existingBookings,
+        visibleSessionDayById, sessionsById, unavailable = false
+    )
+
+    private suspend fun saveStudentWeek(
+        weekKey: String, clientId: String, selected: Set<String>, previous: List<BookingRecord>,
+        days: Map<String, Int>, sessions: Map<String, TrainingSessionRecord>, unavailable: Boolean
     ): Result<Unit> {
-        val uid = try {
-            requireUserId()
-        } catch (e: Exception) {
-            return Result.failure(e)
-        }
-        val lockKey = "${uid}_${weekKey}_${clientId}"
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Sessão inválida."))
+        val lockKey = listOf(uid, weekKey, clientId).joinToString("\u0000")
         if (!inFlightStudentBookingKeys.add(lockKey)) {
             return Result.failure(IllegalStateException("Marcação já em curso. Aguarda um momento."))
         }
-
         return try {
-            // Block students from ever booking PT-only personalized sessions
-            for (sid in selectedSessionIds) {
-                val targetSession = sessionsById[sid]
-                if (targetSession != null && targetSession.isPtOnlyPersonalSession()) {
-                    return Result.failure(IllegalStateException("Este horário é exclusivo de treino personalizado (gerido pelo PT)."))
+            val scope = kotlinx.coroutines.currentCoroutineContext()
+            val studio = userDoc(uid)
+            val seenDays = mutableSetOf<Int>()
+            for (id in selected) {
+                val slot = sessions[id]
+                check((days.isEmpty() || id in days) &&
+                    (slot == null || (slot.weekKey == weekKey && !slot.isPtOnlyPersonalSession()))) {
+                    "Este horário não está disponível."
                 }
+                val day = days[id] ?: slot?.dayOfWeek
+                check(day == null || seenDays.add(day)) { "Só podes marcar 1 treino por dia." }
             }
-
-            // Enforce at most 1 training per day across selected sessions
-            if (visibleSessionDayById.isNotEmpty()) {
-                val seenDays = mutableSetOf<Int>()
-                for (sid in selectedSessionIds) {
-                    val day = visibleSessionDayById[sid]
-                    if (day != null && !seenDays.add(day)) {
-                        return Result.failure(IllegalStateException("Só podes marcar 1 treino por dia."))
-                    }
-                }
+            val bookings = studio.collection("bookings")
+            val result = bookings.whereEqualTo("clientId", clientId).whereEqualTo("weekKey", weekKey)
+                .get(com.google.firebase.firestore.Source.SERVER).await()
+            val live = result.toObjects(BookingRecord::class.java).filter {
+                it.status != BookingStatus.CANCELLED.name && (days.isEmpty() || it.sessionId in days)
             }
-
-            // Query ONLY this student's bookings to prevent race-condition duplicates without reading colleagues
-            val liveById = linkedMapOf<String, BookingRecord>()
-            try {
-                val liveSnap = userDoc(uid).collection("bookings")
-                    .whereEqualTo("clientId", clientId)
-                    .get()
-                    .await()
-                liveSnap.documents.forEach { doc ->
-                    val bWeekKey = doc.getString("weekKey").orEmpty()
-                    val bClientId = doc.getString("clientId").orEmpty()
-                    val bSessionId = doc.getString("sessionId").orEmpty()
-                    val bStatus = doc.getString("status") ?: BookingStatus.PENDING.name
-                    if (bWeekKey != weekKey || bClientId != clientId || bStatus == BookingStatus.CANCELLED.name) return@forEach
-                    if (visibleSessionDayById.isNotEmpty() && bSessionId !in visibleSessionDayById) {
-                        return@forEach
-                    }
-                    liveById[doc.id] = BookingRecord(
-                        id = doc.id,
-                        userId = uid,
-                        sessionId = bSessionId,
-                        weekKey = bWeekKey,
-                        clientId = bClientId,
-                        status = bStatus,
-                        attendanceStatus = doc.getString("attendanceStatus").orEmpty(),
-                        requestedAtMillis = doc.getLong("requestedAtMillis") ?: 0L
-                    )
-                }
-            } catch (_: Exception) {
-                // Fallback to caller-provided existing bookings if query fails
-            }
-
-            existingBookings.forEach { b ->
-                if (b.status == BookingStatus.CANCELLED.name) return@forEach
-                if (visibleSessionDayById.isNotEmpty() && b.sessionId !in visibleSessionDayById) return@forEach
-                if (b.id !in liveById) {
-                    liveById[b.id] = b
-                }
-            }
-
-            // Prefer keeping CONFIRMED bookings first if legacy duplicates exist for the same session
-            val activeExisting = liveById.values.sortedWith(
-                compareBy<BookingRecord> { if (it.status == BookingStatus.CONFIRMED.name) 0 else 1 }
-                    .thenBy { it.requestedAtMillis }
-            )
-
-            val batch = db.batch()
-            batch.delete(userDoc(uid).collection("week_responses").document("${weekKey}_$clientId"))
-            val hadConfirmed = activeExisting.any {
-                it.status == BookingStatus.CONFIRMED.name || it.status == BookingStatus.ALTERED.name
-            }
+            val plan = planStudentWeek(uid, weekKey, clientId, live, previous, selected, unavailable)
+            val ids = studentBookingIds(uid, weekKey, clientId, result.documents.map { it.id }, plan.added.size)
+            val response = studio.collection("week_responses").document("${weekKey}_$clientId")
             val now = System.currentTimeMillis()
-            val confirmedDecrementBySession = mutableMapOf<String, Int>()
-
-            if (selectedSessionIds.isEmpty()) {
-                if (hadConfirmed) {
-                    val cancelledSessions = mutableSetOf<String>()
-                    activeExisting.forEach { b ->
-                        if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
-                            confirmedDecrementBySession[b.sessionId] = (confirmedDecrementBySession[b.sessionId] ?: 0) + 1
-                        }
-                        if (!cancelledSessions.add(b.sessionId)) {
-                            batch.delete(userDoc(uid).collection("bookings").document(b.id))
-                        } else {
-                            batch.update(
-                                userDoc(uid).collection("bookings").document(b.id),
-                                mapOf(
-                                    "status" to BookingStatus.CANCELLED.name,
-                                    "requestedAtMillis" to now,
-                                    "updatedAt" to FieldValue.serverTimestamp()
-                                )
-                            )
-                        }
-                    }
-                } else {
-                    activeExisting.forEach { b ->
-                        batch.delete(userDoc(uid).collection("bookings").document(b.id))
+            db.runTransaction { tx ->
+                scope.ensureActive()
+                check(requireUserId() == uid)
+                val answer = tx.get(response)
+                check(!answer.exists() || (answer.getString("clientId") == clientId && answer.getString("weekKey") == weekKey)) {
+                    "A resposta semanal foi alterada."
+                }
+                for (booking in live) {
+                    val current = tx.get(bookings.document(booking.id)).toObject(BookingRecord::class.java)
+                    checkNotNull(current) { "Atualiza a agenda antes de continuar." }
+                    planBookingChange(uid, BookingAction.REMOVE, booking, current)
+                }
+                val deltas = mutableMapOf<String, Int>()
+                for ((booking, _) in plan.removed) {
+                    if (booking.status == BookingStatus.CONFIRMED.name) {
+                        val sid = booking.sessionId
+                        deltas[sid] = (deltas[sid] ?: 0) - 1
                     }
                 }
-            } else {
-                val newStatus = if (hadConfirmed) BookingStatus.ALTERED.name else BookingStatus.PENDING.name
-                val keptSessionIds = mutableSetOf<String>()
-
-                activeExisting.forEach { b ->
-                    if (b.sessionId !in selectedSessionIds || !keptSessionIds.add(b.sessionId)) {
-                        // Delete unselected bookings AND any duplicate docs for the same sessionId
-                        batch.delete(userDoc(uid).collection("bookings").document(b.id))
-                        if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
-                            confirmedDecrementBySession[b.sessionId] = (confirmedDecrementBySession[b.sessionId] ?: 0) + 1
-                        }
+                val slots = deltas.map { (id, delta) ->
+                    val ref = studio.collection("sessions").document(id)
+                    val count = tx.get(ref).get("bookedCount")
+                    Triple(ref, count, nextBookedCount(count, delta))
+                }
+                for (id in plan.added) {
+                    val slot = tx.get(studio.collection("sessions").document(id))
+                        .toObject(TrainingSessionRecord::class.java)
+                    check(slot != null && slot.weekKey == weekKey && !slot.isPtOnlyPersonalSession() &&
+                        (days.isEmpty() || days[id] == slot.dayOfWeek)) { "O horário foi alterado. Atualiza a agenda." }
+                }
+                scope.ensureActive()
+                check(requireUserId() == uid)
+                if (unavailable) {
+                    if (!answer.exists()) {
+                        tx.set(response, mapOf("userId" to uid, "weekKey" to weekKey, "clientId" to clientId,
+                            "status" to "UNAVAILABLE", "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()))
+                    } else if (answer.getString("status") != "UNAVAILABLE") {
+                        tx.update(response, mapOf("status" to "UNAVAILABLE", "updatedAt" to FieldValue.serverTimestamp()))
+                    }
+                } else if (answer.exists()) tx.delete(response)
+                for ((booking, cancel) in plan.removed) {
+                    val ref = bookings.document(booking.id)
+                    if (cancel) {
+                        tx.update(ref, mapOf("status" to BookingStatus.CANCELLED.name,
+                            "requestedAtMillis" to now, "updatedAt" to FieldValue.serverTimestamp()))
+                    } else tx.delete(ref)
+                }
+                plan.added.forEachIndexed { index, sessionId ->
+                    tx.set(bookings.document(ids[index]), mapOf(
+                        "userId" to uid, "sessionId" to sessionId, "weekKey" to weekKey, "clientId" to clientId,
+                        "status" to plan.newStatus, "requestedAtMillis" to now,
+                        "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                }
+                for ((ref, count, next) in slots) {
+                    if (next != null && next != count) {
+                        tx.update(ref, mapOf("bookedCount" to next, "updatedAt" to FieldValue.serverTimestamp()))
                     }
                 }
-
-                val addedSessionIds = selectedSessionIds.filter { it !in keptSessionIds }
-
-                addedSessionIds.forEach { sessionId ->
-                    val ref = userDoc(uid).collection("bookings").document()
-                    batch.set(
-                        ref,
-                        mapOf(
-                            "userId" to uid,
-                            "sessionId" to sessionId,
-                            "weekKey" to weekKey,
-                            "clientId" to clientId,
-                            "status" to newStatus,
-                            "requestedAtMillis" to now,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            }
-            confirmedDecrementBySession.forEach { (sid, delta) ->
-                val cur = sessionsById[sid]?.bookedCount
-                if (cur != null && cur > 0) {
-                    batch.update(
-                        userDoc(uid).collection("sessions").document(sid),
-                        mapOf(
-                            "bookedCount" to maxOf(0, cur - delta),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            }
-            batch.commit().await()
+                Unit
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2303,55 +2247,33 @@ class FirestoreStudioRepository(
         status: String,
         existingBookings: List<BookingRecord> = emptyList(),
         sessionsById: Map<String, TrainingSessionRecord> = emptyMap()
-    ): Result<Unit> = try {
-        val uid = requireUserId()
-        val batch = db.batch()
+    ): Result<Unit> {
         if (status == "UNAVAILABLE") {
-            val decrementBySession = mutableMapOf<String, Int>()
-            existingBookings.forEach { b ->
-                batch.delete(userDoc(uid).collection("bookings").document(b.id))
-                if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
-                    decrementBySession[b.sessionId] = (decrementBySession[b.sessionId] ?: 0) + 1
-                }
-            }
-            decrementBySession.forEach { (sid, delta) ->
-                val cur = sessionsById[sid]?.bookedCount
-                if (cur != null && cur > 0) {
-                    batch.update(
-                        userDoc(uid).collection("sessions").document(sid),
-                        mapOf(
-                            "bookedCount" to maxOf(0, cur - delta),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            }
+            val days = sessionsById.filterValues { !it.isPtOnlyPersonalSession() }.mapValues { it.value.dayOfWeek }
+            return saveStudentWeek(weekKey, clientId, emptySet(), existingBookings, days, sessionsById, unavailable = true)
         }
-        val docId = "${weekKey}_$clientId"
-        val ref = userDoc(uid).collection("week_responses").document(docId)
-        val snap = ref.get().await()
-        if (snap.exists()) {
-            batch.update(ref, mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp()))
-        } else {
-            batch.set(
-                ref,
-                mapOf(
-                    "userId" to uid,
-                    "weekKey" to weekKey,
-                    "clientId" to clientId,
-                    "status" to status,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
+        return try {
+            val uid = requireUserId()
+            val ref = userDoc(uid).collection("week_responses").document("${weekKey}_$clientId")
+            db.runTransaction { tx ->
+                val snap = tx.get(ref)
+                check(requireUserId() == uid)
+                if (!snap.exists()) {
+                    tx.set(ref, mapOf("userId" to uid, "weekKey" to weekKey, "clientId" to clientId,
+                        "status" to status, "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()))
+                } else if (snap.getString("status") != status) {
+                    tx.update(ref, mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp()))
+                }
+                Unit
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "users/$uidOrUnknown/week_responses")
+            Result.failure(e)
         }
-        batch.commit().await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.WRITE, "users/$uidOrUnknown/week_responses")
-        Result.failure(e)
     }
 
     // --- Payments ---

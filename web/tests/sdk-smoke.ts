@@ -1,6 +1,6 @@
 import { auth, db, firebaseApp } from '../src/firebase';
 import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { doc, getDocFromServer, setDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDocFromServer, getDocsFromServer, query, where, writeBatch, setDoc, serverTimestamp } from 'firebase/firestore';
 import type {BookingRecord} from '../src/types/studio';
 import {confirmClientBookings,restoreBookings,removeBooking,syncSessionBookedCounts,updateClientPinHash} from '../src/services/firestoreRepository';
 import { hashStudentPin, verifyStudentPin } from '../src/services/pinCrypto';
@@ -67,6 +67,22 @@ async function main() {
     removeBooking(user.uid,pending.id,{booking:confirmed})]);
   await removeBooking(user.uid,first.id,{booking:first});
   await checkBooking(0,undefined);
+  const history = collection(db,'users',user.uid,'bookings');
+  const batch = writeBatch(db);
+  for (let week=39;week<=50;week++) {
+    for (let n=0;n<2;n++) {
+      batch.set(doc(history,'history-'+week+'-'+n),{
+        userId:user.uid,weekKey:'2026-W'+week,sessionId,clientId:ref.id,status:'PENDING',requestedAtMillis:n,...timestamps
+      });
+    }
+  }
+  await batch.commit();
+  const byStudent = query(history,where('clientId','==',ref.id));
+  const all = await getDocsFromServer(byStudent);
+  const weekly = await getDocsFromServer(query(byStudent,where('weekKey','==','2026-W50')));
+  const filtered = all.docs.filter(d=>d.get('weekKey')==='2026-W50').map(d=>d.id).sort();
+  if (all.size!==24 || weekly.size!==2 || filtered.join()!==weekly.docs.map(d=>d.id).sort().join())
+    throw Error('Unexpected weekly query comparison');
   await signOut(auth);
   document.getElementById('result')!.textContent = 'PASS';
 }

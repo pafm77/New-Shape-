@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.security.StudentPinHasher
 import com.example.data.FirestoreStudioRepository
 import com.example.data.model.BookingRecord
+import com.example.data.model.TrainingSessionRecord
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import com.google.firebase.FirebaseApp
@@ -23,7 +24,7 @@ import org.junit.runner.RunWith
 class SandboxFirebaseInstrumentedTest {
     @Test
     fun syntheticAuthFirestoreAndPinRoundTrip() = runBlocking {
-        withTimeout(60_000L) {
+        withTimeout(100_000L) {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             assertEquals("com.aistudio.newshape.kxmpzq.sandbox", context.packageName)
             assertTrue(context.applicationContext is SandboxApplication)
@@ -112,6 +113,32 @@ class SandboxFirebaseInstrumentedTest {
                 )
                 repository.removeBooking(first.id,first).getOrThrow()
                 assertBooking(0L,null)
+                val week = "2026-W50"
+                val days = mapOf(session.id to 1)
+                val slots = mapOf(session.id to TrainingSessionRecord(id = session.id, weekKey = week, dayOfWeek = 1))
+                suspend fun readWeek() = studio.collection("bookings")
+                    .whereEqualTo("clientId", ref.id).whereEqualTo("weekKey", week)
+                    .get(Source.SERVER).await().toObjects(BookingRecord::class.java)
+                suspend fun submit(ids: Set<String>, prior: List<BookingRecord>) =
+                    repository.submitStudentBookings(week,ref.id,ids,prior,days,slots)
+                submit(setOf(session.id),emptyList()).getOrThrow()
+                val request = readWeek().single()
+                assertEquals("PENDING",request.status)
+                assertTrue(submit(setOf(session.id),emptyList()).isFailure)
+                repository.confirmClientBookings(listOf(request)).getOrThrow()
+                assertTrue(submit(emptySet(),listOf(request)).isFailure)
+                assertEquals(1L,session.get(Source.SERVER).await().getLong("bookedCount") ?: -1L)
+                submit(emptySet(),readWeek()).getOrThrow()
+                val cancellation = readWeek().single()
+                assertEquals("CANCELLED",cancellation.status)
+                assertEquals(0L,session.get(Source.SERVER).await().getLong("bookedCount") ?: -1L)
+                repository.confirmClientBookings(listOf(cancellation)).getOrThrow()
+                repository.upsertWeekResponse(week,ref.id,"UNAVAILABLE",emptyList(),slots).getOrThrow()
+                repository.upsertWeekResponse(week,ref.id,"UNAVAILABLE",emptyList(),slots).getOrThrow()
+                submit(setOf(session.id),emptyList()).getOrThrow()
+                assertEquals("PENDING",readWeek().single().status)
+                val reply = studio.collection("week_responses").document("${week}_${ref.id}")
+                assertFalse(reply.get(Source.SERVER).await().exists())
             } finally {
                 auth.signOut()
             }

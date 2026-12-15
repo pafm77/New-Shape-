@@ -1456,8 +1456,9 @@ class NewShapeViewModel(
 
     fun markStudentUnavailable(weekKey: String, clientId: String) {
         val data = currentData
+        val visible = data?.sessions?.filterNot { it.isPtOnlyPersonalSession() }?.map { it.id }?.toSet().orEmpty()
         val existing = data?.bookings?.filter {
-            it.weekKey == weekKey && it.clientId == clientId && it.status != BookingStatus.CANCELLED.name
+            it.weekKey == weekKey && it.clientId == clientId && it.status != BookingStatus.CANCELLED.name && it.sessionId in visible
         }.orEmpty()
         val clientName = data?.clients?.find { it.id == clientId }?.name ?: "Aluno"
         val weekLabel = data?.weeks?.find { it.weekKey == weekKey }?.label ?: weekKey

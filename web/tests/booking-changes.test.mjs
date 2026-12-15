@@ -53,3 +53,40 @@ test('legacy counts remain unknown for reconciliation and never become negative'
   assert.equal(nextBookedCount(6,1),7);
   for (const count of ['1',NaN,1.5,-1,200]) assert.throws(()=>nextBookedCount(count,1));
 });
+
+import {planStudentWeek, studentBookingIds} from '../src/services/bookingChanges.ts';
+const weekPlan = (live,previous,selection,unavailable=false) =>
+  planStudentWeek('studio','2026-W50','student',live,previous,new Set(selection),unavailable);
+
+test('a stale student screen cannot remove a newer request or revive a deleted one',()=>{
+  assert.throws(()=>weekPlan([confirmed],[pending],[]));
+  assert.throws(()=>weekPlan([pending],[],[]));
+  assert.throws(()=>weekPlan([],[pending],['class']));
+  assert.throws(()=>weekPlan([pending],[{...pending,clientId:'other'}],[]));
+  assert.throws(()=>weekPlan([pending],[{...pending,weekKey:'2026-W51'}],[]));
+});
+
+test('one cancellation per slot, no duplicate delta and no update to an already cancelled request',()=>{
+  const duplicate = {...pending,id:'dup'};
+  const result = weekPlan([confirmed,duplicate],[confirmed,duplicate],[]);
+  assert.deepEqual(result.removed.map(item=>[item.booking.id,item.cancel]),[['item',true],['dup',false]]);
+  assert.deepEqual(weekPlan([],[],[]).removed,[]);
+  assert.equal(weekPlan([confirmed],[confirmed],[],true).removed[0].cancel,false);
+  assert.equal(weekPlan([pending],[pending],[]).removed[0].cancel,false);
+});
+
+test('unchanged bookings stay in place and altered requests retain their status',()=>{
+  const altered = {...pending,status:'ALTERED'};
+  assert.deepEqual(weekPlan([confirmed],[confirmed],['class']).added,[]);
+  assert.equal(weekPlan([altered],[altered],['other']).newStatus,'ALTERED');
+  assert.equal(weekPlan([],[],['class']).newStatus,'PENDING');
+});
+
+test('two devices compute the same first new ID for one week state, independently of order',async()=>{
+  const ids = await studentBookingIds('studio','2026-W50','student',['z','abc'],2);
+  assert.equal(ids[0],(await studentBookingIds('studio','2026-W50','student',['abc','z'],1))[0]);
+  assert.equal(ids[0],'ns2_6824e4700092614de429ac9d0472bc1ebfc1615edbdddddadc6af9b92c2b8a95');
+  assert.notEqual(ids[0],ids[1]);
+  assert.notEqual(ids[0],(await studentBookingIds('studio','2026-W51','student',['abc','z'],1))[0]);
+  assert.notEqual(ids[0],(await studentBookingIds('studio','2026-W50','student',['abc'],1))[0]);
+});
