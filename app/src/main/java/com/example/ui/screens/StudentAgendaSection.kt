@@ -119,33 +119,66 @@ internal fun StudentAgendaSection(
     val context = LocalContext.current
     val bookingActionBusy by viewModel.bookingActionBusy.collectAsStateWithLifecycle()
     val firstName = student.name.trim().split(" ").firstOrNull().orEmpty()
-    val publishedWeeks = remember(state.weeks) { state.weeks.filter { it.published } }
+    var todayKey by remember {
+        mutableStateOf(
+            Calendar.getInstance().let {
+                "${it.get(Calendar.YEAR)}-${it.get(Calendar.DAY_OF_YEAR)}"
+            }
+        )
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            val nextKey = Calendar.getInstance().let {
+                "${it.get(Calendar.YEAR)}-${it.get(Calendar.DAY_OF_YEAR)}"
+            }
+            if (nextKey != todayKey) {
+                todayKey = nextKey
+            }
+        }
+    }
+    val currentDateMillis = remember(todayKey) { System.currentTimeMillis() }
+    val isSundayBookingMode = remember(todayKey) { SeedCatalog.isSundayDate(currentDateMillis) }
+    val bookingTargetMillis = remember(todayKey) {
+        SeedCatalog.studentBookingTargetMillis(currentDateMillis)
+    }
+    val allPublishedWeeks = remember(state.weeks) { state.weeks.filter { it.published } }
+    val publishedWeeks = remember(allPublishedWeeks, todayKey) {
+        SeedCatalog.filterStudentBookingWeeks(allPublishedWeeks, currentDateMillis)
+    }
     var subTab by remember { mutableIntStateOf(0) } // 0 = Horários (Marcar), 1 = Marcações (Confirmados)
     var selectedWeekKey by remember { mutableStateOf("") }
     var userChangedWeek by remember { mutableStateOf(false) }
 
-    LaunchedEffect(publishedWeeks) {
-        if (publishedWeeks.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(todayKey) {
+        userChangedWeek = false
+    }
+
+    LaunchedEffect(publishedWeeks, todayKey) {
+        if (publishedWeeks.isEmpty()) {
+            selectedWeekKey = ""
+            return@LaunchedEffect
+        }
         val stillValid = publishedWeeks.any { it.weekKey == selectedWeekKey }
         if (!userChangedWeek || !stillValid) {
-            selectedWeekKey = SeedCatalog.pickDefaultWeekForDate(publishedWeeks)?.weekKey.orEmpty()
+            selectedWeekKey = SeedCatalog.pickStudentDefaultWeek(allPublishedWeeks, currentDateMillis)?.weekKey.orEmpty()
         }
     }
 
-    val weekIndex = remember(publishedWeeks, selectedWeekKey) {
+    val weekIndex = remember(publishedWeeks, selectedWeekKey, todayKey) {
         val idx = publishedWeeks.indexOfFirst { it.weekKey == selectedWeekKey }
         if (idx >= 0) idx
         else {
-            val def = SeedCatalog.pickDefaultWeekForDate(publishedWeeks)
+            val def = SeedCatalog.pickStudentDefaultWeek(allPublishedWeeks, currentDateMillis)
             publishedWeeks.indexOfFirst { it.weekKey == def?.weekKey }.coerceAtLeast(0)
         }
     }
     val currentWeek = publishedWeeks.getOrNull(weekIndex)
-    val todayPublishedWeek = remember(publishedWeeks) {
-        publishedWeeks.firstOrNull { SeedCatalog.isWeekContainingDate(it) }
+    val targetPublishedWeek = remember(publishedWeeks, bookingTargetMillis) {
+        publishedWeeks.firstOrNull { SeedCatalog.isWeekContainingDate(it, bookingTargetMillis) }
     }
-    val isViewingCurrentWeek = remember(currentWeek) {
-        SeedCatalog.isWeekContainingDate(currentWeek)
+    val isViewingTargetWeek = remember(currentWeek, bookingTargetMillis) {
+        SeedCatalog.isWeekContainingDate(currentWeek, bookingTargetMillis)
     }
 
     val studioDefaultLeadMinutes = state.settings.effectiveReminderLeadMinutes()
@@ -658,8 +691,16 @@ internal fun StudentAgendaSection(
                 item {
                     EmptyStateBox(
                         icon = Icons.Default.EventBusy,
-                        title = "Sem semanas publicadas",
-                        subtitle = "O teu PT ainda está a preparar os horários desta semana."
+                        title = if (isSundayBookingMode) {
+                            "Horários da próxima semana ainda não publicados"
+                        } else {
+                            "Sem semanas publicadas"
+                        },
+                        subtitle = if (isSundayBookingMode) {
+                            "O teu PT ainda está a preparar os horários da próxima semana."
+                        } else {
+                            "O teu PT ainda está a preparar os horários desta semana."
+                        }
                     )
                 }
                 return@LazyColumn
@@ -696,23 +737,27 @@ internal fun StudentAgendaSection(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = if (isViewingCurrentWeek) "Semana atual" else "Semana",
+                                    text = if (isViewingTargetWeek) {
+                                        if (isSundayBookingMode) "Próxima semana" else "Semana atual"
+                                    } else {
+                                        "Semana"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = NewShapeGold
                                 )
-                                if (!isViewingCurrentWeek && todayPublishedWeek != null) {
+                                if (!isViewingTargetWeek && targetPublishedWeek != null) {
                                     Surface(
                                         onClick = {
                                             userChangedWeek = true
-                                            selectedWeekKey = todayPublishedWeek.weekKey
+                                            selectedWeekKey = targetPublishedWeek.weekKey
                                         },
                                         color = NewShapeGoldMuted,
                                         shape = RoundedCornerShape(99.dp),
                                         border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.6f))
                                     ) {
                                         Text(
-                                            text = "Ir para atual",
+                                            text = if (isSundayBookingMode) "Ir para próxima" else "Ir para atual",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = NewShapeGoldBright,

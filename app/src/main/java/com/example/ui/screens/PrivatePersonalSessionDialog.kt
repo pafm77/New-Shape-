@@ -65,10 +65,17 @@ internal fun PrivatePersonalSessionDialog(
 
     var searchQuery by remember { mutableStateOf("") }
     val filteredClients = remember(sortedClients, searchQuery) {
-        val q = searchQuery.trim().lowercase()
+        val norm = { s: String ->
+            java.text.Normalizer.normalize(s.trim(), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                .lowercase()
+        }
+        val q = norm(searchQuery)
+        val qDigits = searchQuery.filter(Char::isDigit)
         if (q.isBlank()) sortedClients
         else sortedClients.filter {
-            it.name.lowercase().contains(q) || it.phone.contains(q)
+            norm(it.name).contains(q) ||
+                (qDigits.isNotEmpty() && it.phone.filter(Char::isDigit).contains(qDigits))
         }
     }
 
@@ -81,8 +88,8 @@ internal fun PrivatePersonalSessionDialog(
     var clientMenuExpanded by remember { mutableStateOf(false) }
 
     val selectedClient = filteredClients.find { it.id == selectedClientId }
-        ?: sortedClients.find { it.id == selectedClientId }
         ?: filteredClients.firstOrNull()
+        ?: if (searchQuery.isBlank()) sortedClients.find { it.id == selectedClientId } else null
 
     var dateMillis by remember(initialDateMillis) { mutableLongStateOf(normalizeDayStart(initialDateMillis)) }
     var hour by remember { mutableIntStateOf(18) }

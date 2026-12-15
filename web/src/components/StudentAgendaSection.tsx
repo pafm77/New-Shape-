@@ -31,6 +31,8 @@ import {
   formatCutoffLabel,
   formatFixedSlotsSummary,
   getEffectiveCutoffMinutes,
+  getStudentBookingTargetDate,
+  isSundayDate,
   isWeekContainingDate,
   MONTHS_PT,
 } from '../data/seedCatalog';
@@ -105,6 +107,9 @@ export interface StudentAgendaSectionProps {
   client: ClientRecord;
   firstName: string;
   publishedWeeks: TrainingWeekRecord[];
+  allPublishedWeeks?: TrainingWeekRecord[];
+  bookingTargetDate?: Date;
+  isSundayBookingMode?: boolean;
   activeWeek: TrainingWeekRecord | null;
   activeWeekIdx: number;
   onSelectWeekKey: (weekKey: string) => void;
@@ -135,6 +140,9 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
   client,
   firstName,
   publishedWeeks,
+  allPublishedWeeks,
+  bookingTargetDate,
+  isSundayBookingMode,
   activeWeek,
   activeWeekIdx,
   onSelectWeekKey,
@@ -221,7 +229,15 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
     sessionMap.forEach((s, id) => map.set(id, s.dayOfWeek));
     return map;
   }, [sessionMap]);
-  const weekMap = useMemo(() => new Map(publishedWeeks.map((w) => [w.weekKey, w])), [publishedWeeks]);
+  const effectiveTargetDate = useMemo(
+    () => bookingTargetDate ?? getStudentBookingTargetDate(),
+    [bookingTargetDate]
+  );
+  const sundayMode = isSundayBookingMode ?? isSundayDate();
+  const weekMap = useMemo(
+    () => new Map((allPublishedWeeks ?? publishedWeeks).map((w) => [w.weekKey, w])),
+    [allPublishedWeeks, publishedWeeks]
+  );
 
   const myConfirmedItems = useMemo(() => {
     return bookings
@@ -669,7 +685,11 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
           {publishedWeeks.length === 0 ? (
             <EmptyState
               icon={<Calendar className="h-6 w-6" />}
-              title="Sem semanas publicadas"
+              title={
+                sundayMode
+                  ? 'Horários da próxima semana ainda não publicados'
+                  : 'Sem semanas publicadas'
+              }
               subtitle="O teu Personal Trainer ainda não publicou os horários da próxima semana."
             />
           ) : (
@@ -692,21 +712,27 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
                   <div className="text-center">
                     <div className="flex flex-wrap items-center justify-center gap-1.5">
                       <p className="text-xs font-semibold text-[#EAB308]">
-                        {isWeekContainingDate(activeWeek)
-                          ? 'Semana atual'
+                        {isWeekContainingDate(activeWeek, effectiveTargetDate)
+                          ? sundayMode
+                            ? 'Próxima semana'
+                            : 'Semana atual'
                           : 'Escolhe o dia e a hora do treino'}
                       </p>
-                      {!isWeekContainingDate(activeWeek) &&
-                        publishedWeeks.some((w) => isWeekContainingDate(w)) && (
+                      {!isWeekContainingDate(activeWeek, effectiveTargetDate) &&
+                        publishedWeeks.some((w) =>
+                          isWeekContainingDate(w, effectiveTargetDate)
+                        ) && (
                           <button
                             type="button"
                             onClick={() => {
-                              const curr = publishedWeeks.find((w) => isWeekContainingDate(w));
-                              if (curr) onSelectWeekKey(curr.weekKey);
+                              const targetWeek = publishedWeeks.find((w) =>
+                                isWeekContainingDate(w, effectiveTargetDate)
+                              );
+                              if (targetWeek) onSelectWeekKey(targetWeek.weekKey);
                             }}
                             className="rounded-full border border-[#EAB308]/50 bg-[#3D3314]/70 px-2 py-0.5 text-[10px] font-bold text-[#FACC15] hover:border-[#EAB308]"
                           >
-                            Ir para semana atual
+                            {sundayMode ? 'Ir para próxima semana' : 'Ir para semana atual'}
                           </button>
                         )}
                     </div>

@@ -82,19 +82,26 @@ export const PrivatePersonalSessionModal: React.FC<PrivatePersonalSessionModalPr
   }, [open, initialClientId, initialDateMs, sortedActiveClients]);
 
   const filteredClients = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const norm = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+    const q = norm(search);
     if (!q) return sortedActiveClients;
+    const qDigits = search.replace(/\D/g, '');
     return sortedActiveClients.filter(
       (c) =>
-        c.name.toLowerCase().includes(q) ||
-        (c.phone && c.phone.replace(/\D/g, '').includes(q.replace(/\D/g, '')))
+        norm(c.name).includes(q) ||
+        (qDigits.length > 0 && Boolean(c.phone) && c.phone.replace(/\D/g, '').includes(qDigits))
     );
   }, [sortedActiveClients, search]);
 
   const selectedClient =
     filteredClients.find((c) => c.id === clientId) ||
-    sortedActiveClients.find((c) => c.id === clientId) ||
     filteredClients[0] ||
+    (!search.trim() ? sortedActiveClients.find((c) => c.id === clientId) : null) ||
     null;
 
   const handleSave = async () => {

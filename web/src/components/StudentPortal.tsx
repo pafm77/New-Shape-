@@ -59,9 +59,12 @@ import {
   formatFixedSlotsSummary,
   formatPhoneDisplay,
   formatShortDate,
+  filterStudentBookingWeeks,
   getClientFidelizacaoStatus,
   getEffectiveReminderLeadMinutes,
-  pickDefaultWeekForDate,
+  getStudentBookingTargetDate,
+  isSundayDate,
+  pickStudentDefaultWeek,
 } from '../data/seedCatalog';
 import * as repo from '../services/firestoreRepository';
 import {
@@ -488,9 +491,43 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     });
   };
 
-  const publishedWeeks = useMemo(
+  const [todayIso, setTodayIso] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const d = new Date();
+      const nextIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      setTodayIso((prev) => (prev === nextIso ? prev : nextIso));
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const currentCalendarDate = useMemo(() => {
+    const [y, m, day] = todayIso.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, day || 1, 12, 0, 0, 0);
+  }, [todayIso]);
+
+  const isSundayBookingMode = useMemo(
+    () => isSundayDate(currentCalendarDate),
+    [currentCalendarDate]
+  );
+
+  const bookingTargetDate = useMemo(
+    () => getStudentBookingTargetDate(currentCalendarDate),
+    [currentCalendarDate]
+  );
+
+  const allPublishedWeeks = useMemo(
     () => weeks.filter((w) => w.published),
     [weeks]
+  );
+
+  const publishedWeeks = useMemo(
+    () => filterStudentBookingWeeks(allPublishedWeeks, currentCalendarDate),
+    [allPublishedWeeks, currentCalendarDate]
   );
 
   const userSelectedWeekRef = useRef(false);
@@ -501,11 +538,18 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       );
       if (match) return match.weekKey;
     }
-    return pickDefaultWeekForDate(publishedWeeks)?.weekKey || '';
+    return pickStudentDefaultWeek(allPublishedWeeks, currentCalendarDate)?.weekKey || '';
   });
 
   useEffect(() => {
-    if (publishedWeeks.length === 0) return;
+    userSelectedWeekRef.current = false;
+  }, [todayIso]);
+
+  useEffect(() => {
+    if (publishedWeeks.length === 0) {
+      if (selectedWeekKey) setSelectedWeekKey('');
+      return;
+    }
     const stillValid = publishedWeeks.some((w) => w.weekKey === selectedWeekKey);
     if (!userSelectedWeekRef.current || !stillValid) {
       const match = initialWeekSlug
@@ -513,12 +557,13 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             (w) => w.weekKey.toLowerCase() === initialWeekSlug.toLowerCase()
           )
         : undefined;
-      const targetKey = match?.weekKey || pickDefaultWeekForDate(publishedWeeks)?.weekKey || '';
+      const targetKey =
+        match?.weekKey || pickStudentDefaultWeek(allPublishedWeeks, currentCalendarDate)?.weekKey || '';
       if (targetKey && targetKey !== selectedWeekKey) {
         setSelectedWeekKey(targetKey);
       }
     }
-  }, [publishedWeeks, selectedWeekKey, initialWeekSlug]);
+  }, [publishedWeeks, allPublishedWeeks, selectedWeekKey, initialWeekSlug, currentCalendarDate]);
 
   const handleSelectWeekKey = (weekKey: string) => {
     userSelectedWeekRef.current = true;
@@ -529,7 +574,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
     0,
     publishedWeeks.findIndex((w) => w.weekKey === selectedWeekKey)
   );
-  const activeWeek = publishedWeeks[activeWeekIdx] || pickDefaultWeekForDate(publishedWeeks) || null;
+  const activeWeek =
+    publishedWeeks[activeWeekIdx] || pickStudentDefaultWeek(allPublishedWeeks, currentCalendarDate) || null;
 
   const clientWeekBookings = useMemo(
     () =>
@@ -556,11 +602,6 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         (r) => r.weekKey === activeWeek.weekKey && r.clientId === client.id
       )
     : undefined;
-
-  const todayIso = useMemo(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  }, []);
 
   const clientPlans = useMemo(
     () =>
@@ -831,6 +872,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 client={client}
                 firstName={firstName}
                 publishedWeeks={publishedWeeks}
+                allPublishedWeeks={allPublishedWeeks}
+                bookingTargetDate={bookingTargetDate}
+                isSundayBookingMode={isSundayBookingMode}
                 activeWeek={activeWeek}
                 activeWeekIdx={activeWeekIdx}
                 onSelectWeekKey={handleSelectWeekKey}

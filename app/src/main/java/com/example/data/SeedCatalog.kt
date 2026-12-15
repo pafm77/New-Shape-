@@ -168,6 +168,55 @@ object SeedCatalog {
         return weeks.maxByOrNull { it.startDateMillis }
     }
 
+    fun isSundayDate(dateMillis: Long = System.currentTimeMillis()): Boolean {
+        val cal = Calendar.getInstance().apply { timeInMillis = dateMillis }
+        return cal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
+    }
+
+    /**
+     * For student workout bookings ONLY:
+     * - On Sunday, returns tomorrow (Monday of the following week) so students always see next week's days.
+     * - Monday through Saturday, returns the current date unchanged.
+     */
+    fun studentBookingTargetMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (cal.get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    /**
+     * On Sunday ONLY, restricts student booking weeks to next week onward so the finished week is never shown.
+     * Monday through Saturday, returns all published weeks unchanged.
+     */
+    fun filterStudentBookingWeeks(
+        publishedWeeks: List<TrainingWeekRecord>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<TrainingWeekRecord> {
+        if (!isSundayDate(nowMillis)) return publishedWeeks
+        val targetMillis = studentBookingTargetMillis(nowMillis)
+        val nextMondayMs = mondayOf(targetMillis).timeInMillis
+        return publishedWeeks.filter { w ->
+            isWeekContainingDate(w, targetMillis) ||
+                w.startDateMillis >= nextMondayMs - 12L * 3_600_000L
+        }
+    }
+
+    fun pickStudentDefaultWeek(
+        publishedWeeks: List<TrainingWeekRecord>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): TrainingWeekRecord? {
+        val eligible = filterStudentBookingWeeks(publishedWeeks, nowMillis)
+        return pickDefaultWeekForDate(eligible, studentBookingTargetMillis(nowMillis))
+    }
+
     fun formatWeekRangeLabel(mondayCal: Calendar): String {
         val start = mondayCal.clone() as Calendar
         val end = (mondayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 6) }

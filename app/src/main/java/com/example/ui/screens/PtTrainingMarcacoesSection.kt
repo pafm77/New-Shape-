@@ -38,7 +38,14 @@ import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import java.text.Normalizer
 import java.util.Calendar
+
+private fun normalizeMarcacoesSearch(raw: String): String {
+    return Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        .lowercase()
+}
 
 private val PT_BOOK_DAYS = listOf(
     Triple(1, "Seg", "Segunda"),
@@ -122,9 +129,16 @@ internal fun PtTrainingMarcacoesSection(
     }
     val unbookedClientsCount = (activeClients.size - bookedClientsCount).coerceAtLeast(0)
 
+    fun matchesSearchQuery(client: ClientRecord, rawQuery: String): Boolean {
+        val q = normalizeMarcacoesSearch(rawQuery)
+        if (q.isBlank()) return true
+        val qDigits = rawQuery.filter(Char::isDigit)
+        val nameMatch = normalizeMarcacoesSearch(client.name).contains(q)
+        val phoneMatch = qDigits.isNotEmpty() && client.phone.filter(Char::isDigit).contains(qDigits)
+        return nameMatch || phoneMatch
+    }
+
     val filteredClients = remember(activeClients, searchQuery, bookingStatusFilter, clientWeekBookingCounts) {
-        val q = searchQuery.trim().lowercase()
-        val qDigits = q.filter(Char::isDigit)
         activeClients.filter { c ->
             val counts = clientWeekBookingCounts[c.id]
             val hasWeekBooking = ((counts?.first ?: 0) + (counts?.second ?: 0)) > 0
@@ -133,15 +147,22 @@ internal fun PtTrainingMarcacoesSection(
                 "UNBOOKED" -> !hasWeekBooking
                 else -> true
             }
-            val matchesSearch = q.isBlank() ||
-                c.name.lowercase().contains(q) ||
-                (qDigits.isNotEmpty() && c.phone.filter(Char::isDigit).contains(qDigits))
-            matchesStatus && matchesSearch
+            matchesStatus && matchesSearchQuery(c, searchQuery)
         }
     }
-    val selectedClient = activeClients.find { it.id == selectedClientId }
-        ?: filteredClients.firstOrNull()
-        ?: activeClients.firstOrNull()
+
+    val queryMatchesInAllCount = remember(activeClients, searchQuery, bookingStatusFilter) {
+        if (searchQuery.isBlank() || bookingStatusFilter == "ALL") 0
+        else activeClients.count { matchesSearchQuery(it, searchQuery) }
+    }
+
+    val selectedClient = when {
+        filteredClients.isNotEmpty() ->
+            filteredClients.find { it.id == selectedClientId } ?: filteredClients.first()
+        searchQuery.isBlank() && bookingStatusFilter == "ALL" ->
+            activeClients.find { it.id == selectedClientId } ?: activeClients.firstOrNull()
+        else -> null
+    }
 
     var clientMenuExpanded by remember { mutableStateOf(false) }
 
@@ -403,6 +424,70 @@ internal fun PtTrainingMarcacoesSection(
                     modifier = Modifier.fillMaxWidth().testTag("pt_training_marcacoes_search"),
                     colors = darkFieldColors()
                 )
+
+                if (searchQuery.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    if (filteredClients.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            filteredClients.take(8).forEach { client ->
+                                val isSel = selectedClient?.id == client.id
+                                FilterChip(
+                                    selected = isSel,
+                                    onClick = { onSelectClient(client.id) },
+                                    label = { Text(client.name, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = NewShapeGold,
+                                        selectedLabelColor = TextOnGold
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = ObsidianBg,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, HairlineBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (bookingStatusFilter != "ALL" && queryMatchesInAllCount > 0) {
+                                        "Nenhum neste filtro ($queryMatchesInAllCount em Todos)"
+                                    } else {
+                                        "Nenhum aluno encontrado para \"${searchQuery.trim()}\""
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondaryDark,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (bookingStatusFilter != "ALL" && queryMatchesInAllCount > 0) {
+                                    TextButton(
+                                        onClick = { bookingStatusFilter = "ALL" },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            "Ver em Todos",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = NewShapeGoldBright
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Spacer(Modifier.height(8.dp))
 

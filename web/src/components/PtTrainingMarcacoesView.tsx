@@ -155,30 +155,47 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
   );
   const unbookedClientsCount = activeClients.length - bookedClientsCount;
 
+  const normalizeSearchText = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+  const matchesClientQuery = (c: ClientRecord, rawQuery: string) => {
+    const q = normalizeSearchText(rawQuery);
+    if (!q) return true;
+    const qDigits = rawQuery.replace(/\D/g, '');
+    const nameMatch = normalizeSearchText(c.name).includes(q);
+    const phoneMatch =
+      qDigits.length > 0 && Boolean(c.phone) && c.phone.replace(/\D/g, '').includes(qDigits);
+    return nameMatch || phoneMatch;
+  };
+
   const filteredClients = useMemo(() => {
-    const q = clientQuery.trim().toLowerCase();
     return activeClients.filter((c) => {
       const st = clientWeekBookingCounts.get(c.id);
       const totalBooked = (st?.confirmed ?? 0) + (st?.pending ?? 0);
       if (bookingStatusFilter === 'BOOKED' && totalBooked === 0) return false;
       if (bookingStatusFilter === 'UNBOOKED' && totalBooked > 0) return false;
-      if (!q) return true;
-      return (
-        c.name.toLowerCase().includes(q) ||
-        (c.phone && c.phone.replace(/\D/g, '').includes(q.replace(/\D/g, '')))
-      );
+      return matchesClientQuery(c, clientQuery);
     });
   }, [activeClients, clientQuery, bookingStatusFilter, clientWeekBookingCounts]);
 
+  const queryMatchesInAllCount = useMemo(() => {
+    if (!clientQuery.trim() || bookingStatusFilter === 'ALL') return 0;
+    return activeClients.filter((c) => matchesClientQuery(c, clientQuery)).length;
+  }, [activeClients, clientQuery, bookingStatusFilter]);
+
   const effectiveClient = useMemo(() => {
-    return (
-      filteredClients.find((c) => c.id === selectedClientId) ||
-      filteredClients[0] ||
-      activeClients.find((c) => c.id === selectedClientId) ||
-      activeClients[0] ||
-      null
-    );
-  }, [activeClients, filteredClients, selectedClientId]);
+    if (filteredClients.length > 0) {
+      return filteredClients.find((c) => c.id === selectedClientId) || filteredClients[0];
+    }
+    if (!clientQuery.trim() && bookingStatusFilter === 'ALL') {
+      return activeClients.find((c) => c.id === selectedClientId) || activeClients[0] || null;
+    }
+    return null;
+  }, [activeClients, filteredClients, selectedClientId, clientQuery, bookingStatusFilter]);
 
   const weekSessions = useMemo(
     () =>
@@ -634,8 +651,19 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                 value={clientQuery}
                 onChange={(e) => setClientQuery(e.target.value)}
                 placeholder="Nome ou telemóvel..."
-                className="pl-9"
+                className="pl-9 pr-9"
+                data-testid="pt_training_marcacoes_search"
               />
+              {clientQuery && (
+                <button
+                  type="button"
+                  onClick={() => setClientQuery('')}
+                  aria-label="Limpar pesquisa"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#A1A1AA] hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -670,6 +698,64 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
             </select>
           </div>
         </div>
+
+        {clientQuery.trim().length > 0 && (
+          <div className="mt-2.5">
+            {filteredClients.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {filteredClients.slice(0, 8).map((c) => {
+                  const isSelected = effectiveClient?.id === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => onSelectClient(c.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold transition ${
+                        isSelected
+                          ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
+                          : 'border-[#323238] bg-[#242429] text-[#F4F4F5] hover:border-[#EAB308]/60'
+                      }`}
+                    >
+                      {c.name}
+                    </button>
+                  );
+                })}
+                {filteredClients.length > 8 && (
+                  <span className="self-center text-[11px] text-[#A1A1AA]">
+                    +{filteredClients.length - 8} mais no seletor
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#323238] bg-[#1A1A1E] px-3 py-2 text-xs text-[#A1A1AA]">
+                <span>
+                  Nenhum aluno encontrado para &ldquo;{clientQuery.trim()}&rdquo;
+                  {bookingStatusFilter !== 'ALL' && queryMatchesInAllCount > 0
+                    ? ` neste filtro (${queryMatchesInAllCount} em Todos)`
+                    : '.'}
+                </span>
+                <div className="flex items-center gap-2">
+                  {bookingStatusFilter !== 'ALL' && queryMatchesInAllCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setBookingStatusFilter('ALL')}
+                      className="font-bold text-[#FACC15] hover:underline"
+                    >
+                      Ver em Todos
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setClientQuery('')}
+                    className="font-bold text-[#E4E4E7] hover:underline"
+                  >
+                    Limpar pesquisa
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {effectiveClient && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#323238] bg-[#242429]/70 px-3.5 py-2.5">
