@@ -55,18 +55,29 @@ async function checkStudentAccess(uid, token) {
     await assert.rejects(stale.doc(root + 'workout_plans/synthetic-plan').get({source:'server'}),
       error => error.code === 'permission-denied');
     const base = 'http://' + host + ':' + port + '/v1/projects/' + projectId +
-      '/databases/(default)/documents/' + root;
-    for (const [path, status] of [
+      '/databases/(default)/documents/';
+    const checks = [
       ['workout_plans/synthetic-plan', 200],
       ['workout_plan_items/synthetic-item', 200],
       ['workout_plans/synthetic-other-plan', 403],
-    ]) {
-      const response = await fetch(base + path, {
+      ['workout_feedback/synthetic-feedback', 200],
+      ['workout_load_logs/synthetic-load', 200],
+      ['physical_assessments/synthetic-assessment', 200],
+      ['payments/synthetic-payment', 200],
+      ['admin_integrations/synthetic-disabled', 403],
+    ];
+    for (const [path, status] of checks) {
+      const response = await fetch(base + root + path, {
         headers: { Authorization: 'Bearer ' + token }, redirect:'error', signal:AbortSignal.timeout(10000),
       });
       assert.equal(response.status, status, 'Unexpected synthetic record access');
       await response.body?.cancel();
     }
+    const otherStudio = await fetch(base + 'users/synthetic-other-pt/workout_plans/synthetic-plan', {
+      headers: { Authorization: 'Bearer ' + token }, redirect:'error', signal:AbortSignal.timeout(10000),
+    });
+    assert.equal(otherStudio.status, 403, 'Cross-studio access must be denied');
+    await otherStudio.body?.cancel();
   } finally { await env.cleanup(); }
 }
 async function main() {
