@@ -62,13 +62,14 @@ export async function testBooking(studio,action) {
 
 export async function testNotice(studio,id,action) {
   const repo = await import('../src/services/firestoreRepository.ts');
-  if (action==='create') {
-    if (auth.currentUser?.uid!==studio) return {error:'identity'};
+  if (action==='create' || action==='wrong-author') {
+    if ((auth.currentUser?.uid===studio)!==(action==='create')) return {error:'identity'};
     try {
       return {id:await repo.createStudioAnnouncement(studio,{
         title:'Ensaio',message:'Aviso de teste',durationDays:1
       })};
     } catch (error) {
+      if (error.message==='Sessão inválida.') return {error:'author'};
       return {error:error.code};
     }
   }

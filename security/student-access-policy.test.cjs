@@ -344,3 +344,24 @@ test('receipts are individual and can only be created for an active announcement
     await denied(db.doc(root+'announcement_reads/'+id+'_a').set({...data,announcementId:id}));
   }
 });
+
+test('only the trainer can create a studio notice and close it',async()=>{
+  const {db,owner,common,stamp} = writeFixture();
+  const now = Date.now();
+  const notice = {...common,title:'Ensaio',message:'Aviso de teste',durationDays:1,
+    active:true,createdAtMillis:now,expiresAtMillis:now+86400000};
+  const ref = owner.collection(root+'studio_announcements').doc();
+  await denied(db.doc(ref.path).set(notice));
+  await owner.runTransaction(async tx=>{
+    assert.equal((await tx.get(ref)).exists,false);
+    tx.set(ref,notice);
+  });
+  const published = await ref.get(server);
+  assert.equal(published.get('userId'),studio);
+  assert.equal(published.get('active'),true);
+  const close = {active:false,updatedAt:stamp};
+  await denied(db.doc(ref.path).update(close));
+  assert.equal((await ref.get(server)).get('active'),true);
+  await ref.update(close);
+  assert.equal((await ref.get(server)).get('active'),false);
+});

@@ -375,10 +375,13 @@ try {
     const {testNotice} = await import('/tests/portal-probes.mjs');
     return testNotice(args.studio,args.id,args.action);
   },{studio,id,action});
+  stage = 'student cannot create a trainer notice';
+  assert.deepEqual(await notice(mobile.tab,'wrong-author'),{error:'author'});
+  stage = 'trainer creates a synthetic notice';
   const created = await notice(trainer,'create');
   if (!created.id) {
     const code = ['permission-denied','unauthenticated','unavailable','invalid-argument',
-      'failed-precondition','aborted','internal','identity'].includes(created.error)
+      'failed-precondition','aborted','internal','identity','author'].includes(created.error)
       ? created.error : 'other';
     stage = 'synthetic notice creation failed - '+code;
     assert.fail();

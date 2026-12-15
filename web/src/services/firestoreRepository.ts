@@ -3577,19 +3577,28 @@ export async function createStudioAnnouncement(
     throw new Error('Preenche o título e a mensagem do aviso.');
   }
   const durationDays = Math.max(1, Math.min(90, Math.round(payload.durationDays || 7)));
-  const now = Date.now();
-  const expiresAtMillis = now + durationDays * 86_400_000;
   const ref = doc(subcol(uid, 'studio_announcements'));
-  await setDoc(ref, {
-    userId: uid,
-    title,
-    message,
-    durationDays,
-    createdAtMillis: now,
-    expiresAtMillis,
-    active: true,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+  const checkAuthor = () => {
+    if (!uid || auth.currentUser?.uid !== uid) throw Error('Sessão inválida.');
+  };
+  checkAuthor();
+  await runTransaction(db, async tx => {
+    checkAuthor();
+    const prior = await tx.get(ref);
+    checkAuthor();
+    if (prior.exists()) throw Error('Este aviso já existe. Atualiza os avisos antes de continuar.');
+    const now = Date.now();
+    tx.set(ref, {
+      userId: uid,
+      title,
+      message,
+      durationDays,
+      createdAtMillis: now,
+      expiresAtMillis: now + durationDays * DAY_MS,
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
   });
   notifyBundleDirty('announcements');
   return ref.id;
