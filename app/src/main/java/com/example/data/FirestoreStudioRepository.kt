@@ -3269,11 +3269,13 @@ class FirestoreStudioRepository(
         clientId: String = "",
         planId: String = "",
         exerciseId: String = "",
-        exerciseName: String = ""
+        exerciseName: String = "",
+        repsDone: String? = null
     ): Result<Unit> = try {
         val uid = requireUserId()
         val cleanLoad = loadKg.trim().take(40)
         val cleanPrev = previousLoadKg?.trim()?.take(40).orEmpty()
+        val cleanReps = repsDone?.trim()?.take(40)
         val now = System.currentTimeMillis()
         val payload = mutableMapOf<String, Any>(
             "loadKg" to cleanLoad,
@@ -3285,23 +3287,28 @@ class FirestoreStudioRepository(
         } else if (cleanPrev.isBlank() && cleanLoad.isNotBlank()) {
             payload["lastLoadKg"] = cleanLoad
         }
+        if (cleanReps != null) {
+            payload["lastRepsDone"] = cleanReps
+        }
         userDoc(uid).collection("workout_plan_items").document(itemId).update(payload).await()
-        if (clientId.isNotBlank() && exerciseName.isNotBlank() && cleanLoad.isNotBlank()) {
-            userDoc(uid).collection("workout_load_logs").document().set(
-                mapOf(
-                    "userId" to uid,
-                    "clientId" to clientId.take(128),
-                    "planId" to planId.take(128),
-                    "planItemId" to itemId.take(128),
-                    "exerciseId" to exerciseId.take(128),
-                    "exerciseName" to exerciseName.trim().take(120),
-                    "loadKg" to cleanLoad,
-                    "numericKg" to parseLoadKgNumber(cleanLoad),
-                    "loggedAtMillis" to now,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+        if (clientId.isNotBlank() && exerciseName.isNotBlank() && (cleanLoad.isNotBlank() || !cleanReps.isNullOrBlank())) {
+            val logPayload = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "clientId" to clientId.take(128),
+                "planId" to planId.take(128),
+                "planItemId" to itemId.take(128),
+                "exerciseId" to exerciseId.take(128),
+                "exerciseName" to exerciseName.trim().take(120),
+                "loadKg" to cleanLoad,
+                "numericKg" to parseLoadKgNumber(cleanLoad),
+                "loggedAtMillis" to now,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!cleanReps.isNullOrBlank()) {
+                logPayload["repsDone"] = cleanReps
+            }
+            userDoc(uid).collection("workout_load_logs").document().set(logPayload).await()
         }
         Result.success(Unit)
     } catch (e: CancellationException) {

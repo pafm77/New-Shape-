@@ -641,6 +641,7 @@ export async function fetchTrainingBundle(
     reps: String(d.reps ?? '10-12'),
     loadKg: String(d.loadKg ?? ''),
     lastLoadKg: typeof d.lastLoadKg === 'string' ? d.lastLoadKg : '',
+    lastRepsDone: typeof d.lastRepsDone === 'string' ? d.lastRepsDone : '',
     lastLoggedAtMillis: Number(d.lastLoggedAtMillis ?? 0),
     restSeconds: Number(d.restSeconds ?? 90),
     notes: String(d.notes ?? ''),
@@ -741,6 +742,7 @@ export async function fetchTrainingBundle(
         exerciseId: String(d.exerciseId ?? ''),
         exerciseName: String(d.exerciseName ?? ''),
         loadKg: String(d.loadKg ?? ''),
+        repsDone: typeof d.repsDone === 'string' ? d.repsDone : '',
         numericKg: Number(d.numericKg ?? 0),
         loggedAtMillis: Number(d.loggedAtMillis ?? 0),
       };
@@ -3391,18 +3393,26 @@ export async function updateWorkoutPlanItemLoad(
     planId: string;
     exerciseId: string;
     exerciseName: string;
-  }
+  },
+  repsDone?: string
 ): Promise<void> {
   const cleanLoad = loadKg.trim().slice(0, 40);
   const cleanPrev = (previousLoadKg !== undefined ? previousLoadKg : cleanLoad).trim().slice(0, 40);
+  const cleanReps = repsDone !== undefined ? repsDone.trim().slice(0, 40) : undefined;
   const now = Date.now();
   await updateDoc(doc(subcol(uid, 'workout_plan_items'), itemId), {
     loadKg: cleanLoad,
     lastLoadKg: cleanPrev || cleanLoad,
     lastLoggedAtMillis: now,
     updatedAt: serverTimestamp(),
+    ...(cleanReps !== undefined ? { lastRepsDone: cleanReps } : {}),
   });
-  if (logContext && logContext.clientId && logContext.exerciseName.trim() && cleanLoad) {
+  if (
+    logContext &&
+    logContext.clientId &&
+    logContext.exerciseName.trim() &&
+    (cleanLoad || (cleanReps && cleanReps.length > 0))
+  ) {
     await setDoc(doc(subcol(uid, 'workout_load_logs')), {
       userId: uid,
       clientId: logContext.clientId.slice(0, 128),
@@ -3411,6 +3421,7 @@ export async function updateWorkoutPlanItemLoad(
       exerciseId: logContext.exerciseId.slice(0, 128),
       exerciseName: logContext.exerciseName.trim().slice(0, 120),
       loadKg: cleanLoad,
+      ...(cleanReps ? { repsDone: cleanReps } : {}),
       numericKg: parseLoadKgNumber(cleanLoad),
       loggedAtMillis: now,
       createdAt: serverTimestamp(),

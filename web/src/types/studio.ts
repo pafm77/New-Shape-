@@ -321,6 +321,7 @@ export interface WorkoutPlanItemRecord {
   reps: string;
   loadKg: string;
   lastLoadKg?: string;
+  lastRepsDone?: string;
   lastLoggedAtMillis?: number;
   restSeconds: number;
   notes: string;
@@ -397,6 +398,7 @@ export interface WorkoutLoadLogRecord {
   exerciseId: string;
   exerciseName: string;
   loadKg: string;
+  repsDone?: string;
   numericKg: number;
   loggedAtMillis: number;
 }

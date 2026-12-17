@@ -65,6 +65,7 @@ export const ExerciseProgressModal: React.FC<ExerciseProgressModalProps> = ({
           dateLabel: formatShortDate(l.loggedAtMillis),
           loggedAtMillis: l.loggedAtMillis,
           loadKg: l.loadKg,
+          repsDone: (l.repsDone || '').trim(),
           kg,
         };
       });
@@ -77,6 +78,7 @@ export const ExerciseProgressModal: React.FC<ExerciseProgressModalProps> = ({
       dateLabel: string;
       loggedAtMillis: number;
       loadKg: string;
+      repsDone: string;
       kg: number;
     }> = [];
     const lastKgNum = parseNumericLoadKg(lastLoadKg);
@@ -87,6 +89,7 @@ export const ExerciseProgressModal: React.FC<ExerciseProgressModalProps> = ({
         dateLabel: 'Anterior',
         loggedAtMillis: Math.max(0, (lastLoggedAtMillis || Date.now()) - 86_400_000),
         loadKg: lastLoadKg.trim(),
+        repsDone: '',
         kg: lastKgNum,
       });
     }
@@ -96,6 +99,7 @@ export const ExerciseProgressModal: React.FC<ExerciseProgressModalProps> = ({
         dateLabel: lastLoggedAtMillis ? formatShortDate(lastLoggedAtMillis) : 'Atual',
         loggedAtMillis: lastLoggedAtMillis || Date.now(),
         loadKg: currentLoadKg.trim(),
+        repsDone: '',
         kg: curKgNum,
       });
     }
@@ -242,7 +246,11 @@ export const ExerciseProgressModal: React.FC<ExerciseProgressModalProps> = ({
                     >
                       <span className="text-[#A1A1AA]">{p.dateLabel}</span>
                       <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-[#F4F4F5]">{p.loadKg}</span>
+                        <span className="font-extrabold text-[#F4F4F5]">
+                          {p.loadKg && p.repsDone
+                            ? `${p.loadKg} · ${p.repsDone} reps`
+                            : p.loadKg || (p.repsDone ? `${p.repsDone} reps` : '—')}
+                        </span>
                         {isPr && <StatusPill tone="gold">🏆 PR</StatusPill>}
                       </div>
                     </div>

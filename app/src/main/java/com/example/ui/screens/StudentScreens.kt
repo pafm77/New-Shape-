@@ -1125,7 +1125,8 @@ private fun StudentWorkoutScreen(
             if (doneSets <= 0) 0.0
             else {
                 val kg = parseNumericLoadKg(item.loadKg) ?: parseNumericLoadKg(item.lastLoadKg) ?: 0.0
-                kg * doneSets * parseRepAverage(item.reps)
+                val repsUsed = parseRepAverage(item.lastRepsDone.trim().ifBlank { item.reps })
+                kg * doneSets * repsUsed
             }
         }
     }
@@ -1146,7 +1147,8 @@ private fun StudentWorkoutScreen(
             if (setsDone <= 0) 0.0
             else {
                 val kg = parseNumericLoadKg(item.loadKg) ?: parseNumericLoadKg(item.lastLoadKg) ?: 0.0
-                kg * setsDone * parseRepAverage(item.reps)
+                val repsUsed = parseRepAverage(item.lastRepsDone.trim().ifBlank { item.reps })
+                kg * setsDone * repsUsed
             }
         }
         workoutSummaryData = ActiveWorkoutSummaryData(
@@ -1165,7 +1167,12 @@ private fun StudentWorkoutScreen(
         restSecondsLeft = 0
     }
 
-    fun handleSaveExerciseLoad(exItem: WorkoutPlanItemRecord, newLoad: String, isExecuting: Boolean) {
+    fun handleSaveExerciseLoad(
+        exItem: WorkoutPlanItemRecord,
+        newLoad: String,
+        newRepsDone: String,
+        isExecuting: Boolean
+    ) {
         if (isExecuting) {
             val newKg = parseNumericLoadKg(newLoad)
             if (newKg != null && newKg > 0.0) {
@@ -1184,10 +1191,16 @@ private fun StudentWorkoutScreen(
                 }
             }
         }
+        val prevLoad = if (newLoad.trim() != exItem.loadKg.trim()) {
+            exItem.loadKg
+        } else {
+            exItem.lastLoadKg.ifBlank { exItem.loadKg }
+        }
         viewModel.updateWorkoutPlanItemLoad(
             itemId = exItem.id,
             loadKg = newLoad,
-            previousLoadKg = exItem.loadKg
+            previousLoadKg = prevLoad,
+            repsDone = newRepsDone
         )
     }
 
@@ -1523,8 +1536,8 @@ private fun StudentWorkoutScreen(
                                                     restExerciseName = "Bloco ${block.blockNumber} (${exItem.exerciseName})"
                                                 },
                                                 onOpenHistory = { historyTargetItem = exItem },
-                                                onSaveLoad = { newLoad ->
-                                                    handleSaveExerciseLoad(exItem, newLoad, isExecuting)
+                                                onSaveLoad = { newLoad, newReps ->
+                                                    handleSaveExerciseLoad(exItem, newLoad, newReps, isExecuting)
                                                 }
                                             )
                                             if (isNonLast) {
@@ -1584,8 +1597,8 @@ private fun StudentWorkoutScreen(
                                         restExerciseName = exItem.exerciseName
                                     },
                                     onOpenHistory = { historyTargetItem = exItem },
-                                    onSaveLoad = { newLoad ->
-                                        handleSaveExerciseLoad(exItem, newLoad, isExecuting)
+                                    onSaveLoad = { newLoad, newReps ->
+                                        handleSaveExerciseLoad(exItem, newLoad, newReps, isExecuting)
                                     }
                                 )
                                 flatIdx += 1
@@ -1671,11 +1684,19 @@ private fun StudentExerciseLoadRow(
     onToggleComplete: () -> Unit,
     onStartRest: () -> Unit,
     onOpenHistory: () -> Unit,
-    onSaveLoad: (String) -> Unit
+    onSaveLoad: (String, String) -> Unit
 ) {
     var loadInput by remember(item.id, item.loadKg) { mutableStateOf(item.loadKg) }
+    var repsInput by remember(item.id, item.lastRepsDone) { mutableStateOf(item.lastRepsDone) }
     val normalizedTrim = loadInput.trim()
-    val hasChanges = normalizedTrim != item.loadKg.trim()
+    val formattedLoad = if (normalizedTrim.matches(Regex("^\\d+([.,]\\d+)?$"))) {
+        "${normalizedTrim.replace(',', '.')} kg"
+    } else {
+        normalizedTrim
+    }
+    val normalizedReps = repsInput.trim().take(40)
+    val hasChanges = formattedLoad != item.loadKg.trim() || normalizedReps != item.lastRepsDone.trim()
+    val hasAnyValue = formattedLoad.isNotEmpty() || normalizedReps.isNotEmpty()
 
     val resolvedHistory = remember(item, clientId, workoutPlans, workoutPlanItems) {
         resolveLastExerciseLoad(
@@ -1709,8 +1730,9 @@ private fun StudentExerciseLoadRow(
                     isSupersetLast -> "Descanso após bloco: ${item.restSeconds}s"
                     else -> "Descanso ${item.restSeconds}s"
                 }
+                val repsDoneSummary = if (item.lastRepsDone.isNotBlank()) " · Feitas: ${item.lastRepsDone} reps" else ""
                 Text(
-                    text = "${item.sets} séries × ${item.reps} · $restSummary",
+                    text = "${item.sets} séries × ${item.reps}$repsDoneSummary · $restSummary",
                     style = MaterialTheme.typography.bodySmall,
                     color = NewShapeGold
                 )
@@ -1849,35 +1871,49 @@ private fun StudentExerciseLoadRow(
         if (item.notes.isNotBlank()) {
             Text(item.notes, style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
         }
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedTextField(
-                value = loadInput,
-                onValueChange = { loadInput = it.take(40) },
-                label = { Text(if (isExecuting) "Carga de hoje (kg)" else "Carga (kg)") },
-                placeholder = { Text("ex: 50 kg") },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("student_load_input_${item.id}"),
-                colors = darkFieldColors()
-            )
-            GoldPrimaryButton(
-                text = "Guardar",
-                enabled = hasChanges && normalizedTrim.isNotEmpty(),
-                onClick = {
-                    val formatted = if (normalizedTrim.matches(Regex("^\\d+([.,]\\d+)?$"))) {
-                        "$normalizedTrim kg"
-                    } else {
-                        normalizedTrim
-                    }
-                    onSaveLoad(formatted)
-                },
-                testTag = "student_save_load_${item.id}"
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = loadInput,
+                    onValueChange = { loadInput = it.take(40) },
+                    label = { Text(if (isExecuting) "Carga (kg)" else "Carga (kg)") },
+                    placeholder = { Text("ex: 50 kg") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("student_load_input_${item.id}"),
+                    colors = darkFieldColors()
+                )
+                OutlinedTextField(
+                    value = repsInput,
+                    onValueChange = { repsInput = it.take(40) },
+                    label = { Text("Reps feitas") },
+                    placeholder = { Text(if (item.reps.isNotBlank()) "ex: ${item.reps}" else "ex: 12") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("student_reps_input_${item.id}"),
+                    colors = darkFieldColors()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                GoldPrimaryButton(
+                    text = "Guardar",
+                    enabled = hasChanges && hasAnyValue,
+                    onClick = { onSaveLoad(formattedLoad, normalizedReps) },
+                    testTag = "student_save_load_${item.id}"
+                )
+            }
         }
     }
 }
