@@ -135,7 +135,7 @@ private fun PorConfirmarSection(
         countInactiveActiveStudents(state.clients, state.sessions, state.bookings, 7)
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

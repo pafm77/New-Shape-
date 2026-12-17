@@ -159,7 +159,7 @@ fun PtClientsTab(
         }
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -789,7 +789,7 @@ fun PtClientProfileScreen(
         }
 
         if (profileTab == 0) {
-            LazyColumn(
+            ScrollToTopLazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1538,7 +1538,7 @@ fun PtClientProfileScreen(
             }
         } else {
             // Tab 1: Assiduidade
-            LazyColumn(
+            ScrollToTopLazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)

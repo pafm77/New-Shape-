@@ -248,7 +248,7 @@ fun PtMarcacoesSection(
     val unsentQueuedCount = unsentQueuedGroups.size
     val currentDayInfo = dayStats.find { it.dayOfWeek == selectedDay } ?: dayStats.first()
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

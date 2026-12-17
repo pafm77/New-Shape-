@@ -151,7 +151,7 @@ private fun WorkoutPlansBuilderSection(
         else state.workoutFeedback.filter { it.clientId == selectedClient.id }
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -917,7 +917,7 @@ private fun ExerciseLibrarySection(
         }
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)

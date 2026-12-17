@@ -334,6 +334,11 @@ fun StudentMainScaffold(
             { viewModel.enterPtMode() }
         } else null
     )
+
+    ChristmasDailyPopupDialog(
+        client = student,
+        blocked = parseBirthDate(student.birthDate) == null
+    )
 }
 
 @Composable
@@ -1221,7 +1226,7 @@ private fun StudentWorkoutScreen(
         }
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1891,7 +1896,7 @@ private fun StudentAssessmentScreen(
     }
     var showNewDialog by remember { mutableStateOf(false) }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { scrollPageToTop } from './ScrollToTopButton';
 import { Calendar, ChevronDown, ChevronUp, Clock, Dumbbell, ExternalLink, Eye, Link2, Maximize2, Minimize2, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
 import {
   addDaysToIsoDate,
@@ -93,6 +94,9 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
     activeClients.find((c) => c.id === selectedClientId) || activeClients[0] || null;
 
   const [plansViewMode, setPlansViewMode] = useState<'client' | 'drafts'>('client');
+  useEffect(() => {
+    scrollPageToTop(false);
+  }, [subTab, plansViewMode]);
   const [showNewPlan, setShowNewPlan] = useState(false);
   const [targetPlan, setTargetPlan] = useState<WorkoutPlanRecord | null>(null);
   const [assignPlan, setAssignPlan] = useState<WorkoutPlanRecord | null>(null);

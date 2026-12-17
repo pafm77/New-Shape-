@@ -82,6 +82,7 @@ import type { PtHomeSubTab } from './components/PtHomeSection';
 import type { ManagementSubTab } from './components/PtManagementSection';
 import type { StudentTab } from './components/StudentPortal';
 import { BrandCard, GoldButton, Modal, SecondaryButton, StatusPill } from './components/UiPrimitives';
+import { ScrollToTopButton, scrollPageToTop } from './components/ScrollToTopButton';
 
 const PtHomeSection = lazy(() =>
   import('./components/PtHomeSection').then((m) => ({ default: m.PtHomeSection }))
@@ -322,6 +323,9 @@ export function App() {
   // UI state
   const [ptTab, setPtTab] = useState<PtMainTab>('home');
   const [studentTab, setStudentTab] = useState<StudentTab>('agenda');
+  useEffect(() => {
+    scrollPageToTop(false);
+  }, [ptTab, role]);
   const [includeFullHistory, setIncludeFullHistory] = useState(false);
   const [loadedBundles, setLoadedBundles] = useState({
     training: false,
@@ -1472,6 +1476,7 @@ export function App() {
           }}
         />
         </Suspense>
+        <ScrollToTopButton />
         {bannerMsg && <FloatingToast message={bannerMsg} />}
       </>
     );
@@ -2164,6 +2169,7 @@ export function App() {
         </Modal>
       )}
 
+      <ScrollToTopButton />
       {bannerMsg && <FloatingToast message={bannerMsg} />}
     </div>
   );

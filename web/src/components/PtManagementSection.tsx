@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { scrollPageToTop } from './ScrollToTopButton';
 import {
   AlertTriangle,
   Award,
@@ -133,6 +134,10 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
       setSubTab(initialSubTab);
     }
   }, [initialSubTab, isSuperAdmin]);
+
+  useEffect(() => {
+    scrollPageToTop(false);
+  }, [subTab]);
 
   const pendingPtCount = useMemo(
     () => ptAccounts.filter((a) => !a.isAdmin && a.status === 'PENDING').length,
