@@ -210,51 +210,19 @@ fun StudentMainScaffold(
             },
             bottomBar = {
                 if (!isWide) {
-                    Surface(
-                        color = CharcoalSurface,
-                        tonalElevation = 4.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.navigationBars),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            NavigationBar(
-                                modifier = Modifier.widthIn(max = 400.dp),
-                                containerColor = Color.Transparent,
-                                tonalElevation = 0.dp,
-                                windowInsets = WindowInsets(0, 0, 0, 0)
-                            ) {
-                                navItems.forEachIndexed { idx, (label, icon, tag) ->
-                                    NavigationBarItem(
-                                        selected = selectedTab == idx,
-                                        onClick = { selectedTab = idx },
-                                        modifier = Modifier.testTag(tag),
-                                        icon = { Icon(icon, contentDescription = label) },
-                                        label = {
-                                            Text(
-                                                text = label,
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = NewShapeGold,
-                                            selectedTextColor = NewShapeGold,
-                                            indicatorColor = NewShapeGoldMuted,
-                                            unselectedIconColor = TextSecondaryDark,
-                                            unselectedTextColor = TextSecondaryDark
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    FloatingPillBottomBar(
+                        items = navItems.map { (label, icon, tag) ->
+                            FloatingPillNavItem(
+                                label = label,
+                                icon = icon,
+                                testTag = tag
+                            )
+                        },
+                        selectedIndex = selectedTab,
+                        onSelect = { idx -> selectedTab = idx },
+                        maxWidth = 400.dp,
+                        labelFontSize = 11.sp
+                    )
                 }
             }
         ) { innerPadding ->
