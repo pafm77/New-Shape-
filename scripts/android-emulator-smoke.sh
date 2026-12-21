@@ -35,30 +35,40 @@ if [[ "${NS_ANDROID_API:?}" == 37 ]]; then
     echo "PASS: package manager ready and network isolation verified"
 
     run_instrumentation() {
-        local label=$1 expected=$2 result
+        local label=$1 expected=$2 result code=0
         shift 2
         result=$(timeout 240 adb shell am instrument -w "$@" \
-            com.aistudio.newshape.kxmpzq.sandbox.test/androidx.test.runner.AndroidJUnitRunner)
-        if ! grep -Fxq "OK ($expected)" <<<"${result//$'\r'/}"; then
+            com.aistudio.newshape.kxmpzq.sandbox.test/androidx.test.runner.AndroidJUnitRunner) || code=$?
+        if (( code != 0 )) || ! grep -Fxq "OK ($expected)" <<<"${result//$'\r'/}"; then
             echo "::error::Android instrumented test failed ($label)"
-            grep -Eo '(SandboxUpdateTest|SandboxFirebaseInstrumentedTest|StudentHomeAchievementsTest)\.kt:[0-9]+|[A-Za-z]+(Exception|Error)' <<<"$result" | sort -u | head -15 || true
-            exit 1
+            # Never include raw logcat, exception messages or account values in CI.
+            grep -Eo 'Process crashed|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|OK \([0-9]+ tests?\)|[A-Za-z]+\.kt:[0-9]+|[A-Za-z]+(Exception|Error)' <<<"$result" | sort -u | head -15 || true
+            adb logcat -b crash -d -t 120 | grep -Eo '[A-Za-z]+\.(kt|java):[0-9]+|[A-Za-z]+(Exception|Error)|Fatal signal [0-9]+' | head -25 || true
+            adb logcat -d -v raw -s SandboxUpdate:I | grep -Ex 'activity-ready|pending-account-verified' || true
+            return 1
         fi
         echo "PASS: $label ($expected)"
     }
 
     # Copy each APK completely before invoking the Android 17 package manager.
+    if cmp -s previous-sandbox/app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/app-debug.apk; then
+        echo "::error::The two sandbox APKs must differ"
+        exit 1
+    fi
     adb install --no-streaming -t previous-sandbox/app/build/outputs/apk/debug/app-debug.apk
     adb install --no-streaming -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
     run_instrumentation 'pending trainer session before update' '1 test' \
         -e class com.example.SandboxUpdateTest -e nsPhase before
     adb install --no-streaming -r -t app/build/outputs/apk/debug/app-debug.apk
+    status=0
     run_instrumentation 'pending trainer session after update' '1 test' \
-        -e class com.example.SandboxUpdateTest -e nsPhase after
+        -e class com.example.SandboxUpdateTest -e nsPhase after || status=1
     # Keep the upgraded installation for these tests instead of reinstalling via Gradle.
-    run_instrumentation 'Firebase, bookings and student achievements' '4 tests' \
-        -e class com.example.SandboxFirebaseInstrumentedTest,com.example.StudentHomeAchievementsTest
-    exit 0
+    run_instrumentation 'Firebase and bookings' '2 tests' \
+        -e class com.example.SandboxFirebaseInstrumentedTest || status=1
+    run_instrumentation 'student achievements' '2 tests' \
+        -e class com.example.StudentHomeAchievementsTest || status=1
+    exit "$status"
 fi
 
 # Restrict to the known test package and synthetic instrumentation tests.

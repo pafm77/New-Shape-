@@ -1,5 +1,6 @@
 package com.example
 
+import android.util.Log
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -26,6 +27,7 @@ class SandboxUpdateTest {
         check(compose.activity.packageName == "com.aistudio.newshape.kxmpzq.sandbox")
         check(FirebaseApp.getInstance().options.projectId == "demo-new-shape")
         val auth = FirebaseAuth.getInstance()
+        Log.i("SandboxUpdate", "activity-ready")
         if (phase == "before") {
             assertTrue(auth.currentUser == null)
             compose.onNodeWithText("Entrar como PT fictício A").assertIsDisplayed().performClick()
@@ -37,6 +39,7 @@ class SandboxUpdateTest {
         }
         compose.onNodeWithText(pending).assertIsDisplayed()
         assertTrue(auth.currentUser?.email == "test-pt-a@example.invalid")
-        if (phase == "after") auth.signOut()
+        Log.i("SandboxUpdate", "pending-account-verified")
+        // Leave the session active through activity teardown. This emulator is disposable.
     }
 }
