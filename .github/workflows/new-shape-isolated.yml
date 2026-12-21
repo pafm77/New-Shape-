@@ -170,16 +170,16 @@ jobs:
         include:
           - release: '14'
             api: '34'
-            platform: android-34
+            image: android-34;google_apis
           - release: '17'
             api: '37'
-            platform: android-37.0
+            image: android-37.0;default
     env:
       CI: 'true'
       GCP_PROJECT: demo-new-shape
       NS_ANDROID_RELEASE: ${{ matrix.release }}
       NS_ANDROID_API: ${{ matrix.api }}
-      NS_SYSTEM_IMAGE: system-images;${{ matrix.platform }};google_apis;x86_64
+      NS_SYSTEM_IMAGE: system-images;${{ matrix.image }};x86_64
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

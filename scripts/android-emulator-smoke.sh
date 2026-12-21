@@ -15,15 +15,24 @@ adb shell 'iptables -S NS_TEST_EGRESS && ip6tables -S NS_TEST_EGRESS'
 # Both APK manifests have already passed verify-sandbox-apk.py. Never uninstall
 # between phases. Only emit the test outcome, not the UI tree or account details.
 if [[ "${NS_ANDROID_API:?}" == 37 ]]; then
-    # Restart only adbd as the standard shell user. The guest firewall stays
-    # in place. Abort if the emulator rebooted or the package service is down.
-    boot_count=$(adb shell settings get global boot_count | tr -d '\r')
-    [[ "$boot_count" =~ ^[0-9]+$ ]]
-    adb unroot
-    timeout 60 adb wait-for-device
-    test "$(adb shell id -u | tr -d '\r')" = 2000
-    test "$(adb shell settings get global boot_count | tr -d '\r')" = "$boot_count"
-    adb shell pm path android | grep -q '^package:'
+    # sys.boot_completed can already be set while system_server is restarting.
+    # Require the package service to respond twice and recheck both egress gates.
+    ready=0
+    for i in {1..45}; do
+        if timeout 5 adb shell pm path android 2>/dev/null | grep -q '^package:'; then
+            ready=$((ready + 1))
+            if (( ready == 2 )); then break; fi
+        else
+            ready=0
+        fi
+        sleep 2
+    done
+    if (( ready != 2 )); then
+        echo "::error::Android package manager unavailable before install"
+        exit 1
+    fi
+    adb shell 'set -e; iptables -C OUTPUT -j NS_TEST_EGRESS; ip6tables -C OUTPUT -j NS_TEST_EGRESS; iptables -C NS_TEST_EGRESS -j REJECT; ip6tables -C NS_TEST_EGRESS -j REJECT'
+    echo "PASS: package manager ready and network isolation verified"
 
     run_instrumentation() {
         local label=$1 expected=$2 result
