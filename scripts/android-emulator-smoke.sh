@@ -15,6 +15,14 @@ adb shell 'iptables -S NS_TEST_EGRESS && ip6tables -S NS_TEST_EGRESS'
 # Both APK manifests have already passed verify-sandbox-apk.py. Never uninstall
 # between phases. Only emit the test outcome, not the UI tree or account details.
 if [[ "${NS_ANDROID_API:?}" == 37 ]]; then
+    # Include only known process names and signals from native crash reports.
+    # A previous image lost system_server after a UI activity closed.
+    report_native_crashes() {
+        timeout 10 adb logcat -b crash -d -v raw |
+            grep -Eo 'Fatal signal [0-9]+|>>> (system_server|/system/bin/surfaceflinger|/system/bin/hw/[a-zA-Z0-9._-]+|com\.aistudio\.newshape\.kxmpzq\.sandbox(\.test)?) <<<' |
+            tail -12 || true
+    }
+
     # Wait for the package and activity managers, including after package replacement.
     # A service restart must not be mistaken for an app or account failure.
     wait_for_services() {
@@ -31,6 +39,7 @@ if [[ "${NS_ANDROID_API:?}" == 37 ]]; then
             fi
             if [[ -n "$previous" && "$previous" != "$pid" ]]; then
                 echo "::warning::Android system service restarted during $phase"
+                report_native_crashes
             fi
             previous=$pid
             sleep 3
@@ -53,7 +62,8 @@ if [[ "${NS_ANDROID_API:?}" == 37 ]]; then
             echo "::error::Android instrumented test failed ($label)"
             # Never include raw logcat, exception messages or account values in CI.
             grep -Eo 'Process crashed|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED|OK \([0-9]+ tests?\)|[A-Za-z]+\.kt:[0-9]+|[A-Za-z]+(Exception|Error)' <<<"$result" | sort -u | head -15 || true
-            adb logcat -b crash -d -t 120 | grep -Eo '[A-Za-z]+\.(kt|java):[0-9]+|[A-Za-z]+(Exception|Error)|Fatal signal [0-9]+' | head -25 || true
+            timeout 10 adb logcat -b crash -d -t 120 | grep -Eo '[A-Za-z]+\.(kt|java):[0-9]+|[A-Za-z]+(Exception|Error)' | head -25 || true
+            report_native_crashes
             adb logcat -d -v raw -s SandboxUpdate:I | grep -Ex 'activity-ready|pending-account-verified' || true
             return 1
         fi
@@ -91,8 +101,15 @@ if [[ "${NS_ANDROID_API:?}" == 37 ]]; then
     wait_for_services regression 3
     run_instrumentation 'Firebase and bookings' '2 tests' \
         -e class com.example.SandboxFirebaseInstrumentedTest || status=1
-    run_instrumentation 'student achievements' '2 tests' \
-        -e class com.example.StudentHomeAchievementsTest || status=1
+    # Give each Compose activity its own instrumentation process. Never retry
+    # an interrupted test or discard a failure when the next one passes.
+    wait_for_services profiles 3
+    run_instrumentation 'student achievement profiles' '1 test' \
+        -e class 'com.example.StudentHomeAchievementsTest#medalsUseOnlyTheSelectedProfileAndLoadOnRequest' || status=1
+    wait_for_services thresholds 3
+    run_instrumentation 'student achievement thresholds' '1 test' \
+        -e class 'com.example.StudentHomeAchievementsTest#allMedalThresholdsUseOnlyTheSelectedStudent' || status=1
+    wait_for_services teardown 3
     exit "$status"
 fi
 

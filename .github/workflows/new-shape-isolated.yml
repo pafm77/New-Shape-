@@ -246,7 +246,8 @@ jobs:
           emulator -accel-check
           adb start-server
           device_args=(-gpu software)
-          if [[ "$NS_ANDROID_API" == 37 ]]; then device_args=(-partition-size 6144 -gpu swiftshader); fi
+          # Use software GLES for the headless Android 17 UI tests.
+          if [[ "$NS_ANDROID_API" == 37 ]]; then device_args=(-partition-size 6144 -gpu swiftshader -feature -Vulkan); fi
           emulator -avd ns_sandbox -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -show-kernel "${device_args[@]}" > "$RUNNER_TEMP/ns-emulator.log" 2>&1 &
           EMULATOR_PID=$!
           started=$SECONDS
