@@ -15,24 +15,34 @@ adb shell 'iptables -S NS_TEST_EGRESS && ip6tables -S NS_TEST_EGRESS'
 # Both APK manifests have already passed verify-sandbox-apk.py. Never uninstall
 # between phases. Only emit the test outcome, not the UI tree or account details.
 if [[ "${NS_ANDROID_API:?}" == 37 ]]; then
-    # sys.boot_completed can already be set while system_server is restarting.
-    # Require the package service to respond twice and recheck both egress gates.
-    ready=0
-    for i in {1..45}; do
-        if timeout 5 adb shell pm path android 2>/dev/null | grep -q '^package:'; then
-            ready=$((ready + 1))
-            if (( ready == 2 )); then break; fi
-        else
-            ready=0
+    # Wait for the package and activity managers, including after package replacement.
+    # A service restart must not be mistaken for an app or account failure.
+    wait_for_services() {
+        local phase=$1 samples=$2 pid previous='' stable=0
+        for i in {1..45}; do
+            pid=$(timeout 5 adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)
+            if [[ "$pid" =~ ^[0-9]+$ && "$pid" == "$previous" ]] &&
+               timeout 5 adb shell am get-current-user 2>/dev/null | tr -d '\r' | grep -Fxq 0 &&
+               timeout 5 adb shell pm path android 2>/dev/null | grep -q '^package:'; then
+                stable=$((stable + 1))
+                if (( stable >= samples )); then break; fi
+            else
+                stable=0
+            fi
+            if [[ -n "$previous" && "$previous" != "$pid" ]]; then
+                echo "::warning::Android system service restarted during $phase"
+            fi
+            previous=$pid
+            sleep 3
+        done
+        if (( stable < samples )); then
+            echo "::error::Android services unavailable during $phase"
+            exit 1
         fi
-        sleep 2
-    done
-    if (( ready != 2 )); then
-        echo "::error::Android package manager unavailable before install"
-        exit 1
-    fi
-    adb shell 'set -e; iptables -C OUTPUT -j NS_TEST_EGRESS; ip6tables -C OUTPUT -j NS_TEST_EGRESS; iptables -C NS_TEST_EGRESS -j REJECT; ip6tables -C NS_TEST_EGRESS -j REJECT'
-    echo "PASS: package manager ready and network isolation verified"
+        adb shell 'set -e; iptables -C OUTPUT -j NS_TEST_EGRESS; ip6tables -C OUTPUT -j NS_TEST_EGRESS; iptables -C NS_TEST_EGRESS -j REJECT; ip6tables -C NS_TEST_EGRESS -j REJECT'
+        echo "PASS: services and network isolation verified during $phase"
+    }
+    wait_for_services setup 10
 
     run_instrumentation() {
         local label=$1 expected=$2 result code=0
@@ -50,20 +60,35 @@ if [[ "${NS_ANDROID_API:?}" == 37 ]]; then
         echo "PASS: $label ($expected)"
     }
 
-    # Copy each APK completely before invoking the Android 17 package manager.
-    if cmp -s previous-sandbox/app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/app-debug.apk; then
-        echo "::error::The two sandbox APKs must differ"
-        exit 1
-    fi
-    adb install --no-streaming -t previous-sandbox/app/build/outputs/apk/debug/app-debug.apk
+    # Each job owns a fresh device. Never reinstall between the update and the tests.
+    current=app/build/outputs/apk/debug/app-debug.apk
+    initial=$current
+    case "${NS_INSTALLATION:?}" in
+        fresh) ;;
+        update)
+            initial=previous-sandbox/app/build/outputs/apk/debug/app-debug.apk
+            if cmp -s "$initial" "$current"; then
+                echo "::error::The two sandbox APKs must differ"
+                exit 1
+            fi ;;
+        *) exit 2 ;;
+    esac
+    adb install --no-streaming -t "$initial"
     adb install --no-streaming -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-    run_instrumentation 'pending trainer session before update' '1 test' \
-        -e class com.example.SandboxUpdateTest -e nsPhase before
-    adb install --no-streaming -r -t app/build/outputs/apk/debug/app-debug.apk
     status=0
-    run_instrumentation 'pending trainer session after update' '1 test' \
-        -e class com.example.SandboxUpdateTest -e nsPhase after || status=1
-    # Keep the upgraded installation for these tests instead of reinstalling via Gradle.
+    if [[ "$NS_INSTALLATION" == update ]]; then
+        run_instrumentation 'pending trainer session before update' '1 test' \
+            -e class com.example.SandboxUpdateTest -e nsPhase before
+        adb shell am force-stop com.aistudio.newshape.kxmpzq.sandbox
+        adb install --no-streaming -r -t "$current"
+        wait_for_services update 8
+        run_instrumentation 'pending trainer session after update' '1 test' \
+            -e class com.example.SandboxUpdateTest -e nsPhase after || status=1
+    else
+        run_instrumentation 'fresh trainer sign-in' '1 test' \
+            -e class com.example.SandboxUpdateTest -e nsPhase before || status=1
+    fi
+    wait_for_services regression 3
     run_instrumentation 'Firebase and bookings' '2 tests' \
         -e class com.example.SandboxFirebaseInstrumentedTest || status=1
     run_instrumentation 'student achievements' '2 tests' \
