@@ -45,7 +45,8 @@ private data class MarcacaoDayInfo(
     val isToday: Boolean,
     val sessions: List<TrainingSessionRecord>,
     val pendingCount: Int,
-    val confirmedCount: Int
+    val confirmedCount: Int,
+    val waitlistCount: Int
 )
 
 private data class ClientConfirmGroup(
@@ -93,7 +94,7 @@ fun PtMarcacoesSection(
         else state.bookings.filter { it.weekKey == weekKey }
     }
 
-    val dayStats = remember(activeWeek?.startDateMillis, weekSessions, weekBookings) {
+    val dayStats = remember(activeWeek?.startDateMillis, weekSessions, weekBookings, state.waitlistEntries) {
         val nowMs = System.currentTimeMillis()
         val nowCal = Calendar.getInstance()
         val nowYear = nowCal.get(Calendar.YEAR)
@@ -123,6 +124,7 @@ fun PtMarcacoesSection(
                 !isPast && (b.status == BookingStatus.PENDING.name || b.status == BookingStatus.ALTERED.name)
             }
             val confirmed = dBookings.count { it.status == BookingStatus.CONFIRMED.name }
+            val waitlist = state.waitlistEntries.count { it.sessionId in dSessionMap }
 
             MarcacaoDayInfo(
                 dayOfWeek = dayNum,
@@ -133,7 +135,8 @@ fun PtMarcacoesSection(
                 isToday = isToday,
                 sessions = dSessions,
                 pendingCount = pending,
-                confirmedCount = confirmed
+                confirmedCount = confirmed,
+                waitlistCount = waitlist
             )
         }
     }
@@ -202,6 +205,9 @@ fun PtMarcacoesSection(
             val isPast = s != null && s.startMillis > 0L && s.startMillis <= nowMs
             !isPast && (b.status == BookingStatus.PENDING.name || b.status == BookingStatus.ALTERED.name)
         }
+    }
+    val totalWeekWaitlist = remember(dayStats) {
+        dayStats.sumOf { it.waitlistCount }
     }
 
     val confirmedGroups = remember(activeWeek, weekSessions, weekBookings, clientMap, queuedIds, sentConfirmVersion, state.currentUserId, state.messageTemplates, state.settings) {
@@ -327,20 +333,31 @@ fun PtMarcacoesSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        StatusPill(
-                            text = if (totalWeekPending > 0) "$totalWeekPending por aceitar" else "Tudo aceite",
-                            textColor = if (totalWeekPending > 0) PendingAmber else ConfirmedGreen,
-                            containerColor = if (totalWeekPending > 0) PendingAmberContainer else ConfirmedGreenContainer
-                        )
-                        StatusPill(
-                            text = "Pers. (${monthlyPersonalGiven.first}): ${monthlyPersonalGiven.second}✓",
-                            textColor = NewShapeGoldBright,
-                            containerColor = NewShapeGoldMuted
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            StatusPill(
+                                text = if (totalWeekPending > 0) "$totalWeekPending por aceitar" else "Tudo aceite",
+                                textColor = if (totalWeekPending > 0) PendingAmber else ConfirmedGreen,
+                                containerColor = if (totalWeekPending > 0) PendingAmberContainer else ConfirmedGreenContainer
+                            )
+                            StatusPill(
+                                text = "Pers. (${monthlyPersonalGiven.first}): ${monthlyPersonalGiven.second}✓",
+                                textColor = NewShapeGoldBright,
+                                containerColor = NewShapeGoldMuted
+                            )
+                        }
+                        if (totalWeekWaitlist > 0) {
+                            StatusPill(
+                                text = "$totalWeekWaitlist em espera",
+                                textColor = InfoBlue,
+                                containerColor = InfoBlueContainer
+                            )
+                        }
                     }
                     if (pendingSendGroups.isNotEmpty()) {
                         TextButton(
@@ -436,15 +453,39 @@ fun PtMarcacoesSection(
                             }
                         }
 
+                        if (d.waitlistCount > 0) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(x = (-2).dp, y = (-4).dp)
+                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) ObsidianBg else InfoBlue)
+                                    .padding(horizontal = 3.dp)
+                                    .testTag("marcacoes_day_waitlist_${d.dayOfWeek}")
+                            ) {
+                                Text(
+                                    text = d.waitlistCount.toString(),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isSelected) InfoBlue else ObsidianBg,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
                         if (d.pendingCount > 0) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .offset(x = 2.dp, y = (-4).dp)
-                                    .size(18.dp)
+                                    .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                                     .clip(CircleShape)
                                     .background(if (isSelected) ObsidianBg else PendingAmber)
+                                    .padding(horizontal = 3.dp)
+                                    .testTag("marcacoes_day_pending_${d.dayOfWeek}")
                             ) {
                                 Text(
                                     text = d.pendingCount.toString(),
@@ -454,6 +495,52 @@ fun PtMarcacoesSection(
                                     textAlign = TextAlign.Center
                                 )
                             }
+                        }
+                    }
+                }
+            }
+            if (totalWeekPending > 0 || totalWeekWaitlist > 0) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, start = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (totalWeekPending > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(PendingAmber)
+                            )
+                            Text(
+                                text = "Por aceitar",
+                                fontSize = 10.sp,
+                                color = TextSecondaryDark
+                            )
+                        }
+                    }
+                    if (totalWeekWaitlist > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(InfoBlue)
+                            )
+                            Text(
+                                text = "Lista de espera",
+                                fontSize = 10.sp,
+                                color = TextSecondaryDark
+                            )
                         }
                     }
                 }
@@ -485,12 +572,26 @@ fun PtMarcacoesSection(
                         color = TextSecondaryDark
                     )
                 }
-                if (currentDayInfo.pendingCount > 0) {
-                    StatusPill(
-                        text = "${currentDayInfo.pendingCount} pendente(s)",
-                        textColor = PendingAmber,
-                        containerColor = PendingAmberContainer
-                    )
+                if (currentDayInfo.pendingCount > 0 || currentDayInfo.waitlistCount > 0) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (currentDayInfo.pendingCount > 0) {
+                            StatusPill(
+                                text = "${currentDayInfo.pendingCount} pendente(s)",
+                                textColor = PendingAmber,
+                                containerColor = PendingAmberContainer
+                            )
+                        }
+                        if (currentDayInfo.waitlistCount > 0) {
+                            StatusPill(
+                                text = "${currentDayInfo.waitlistCount} em espera",
+                                textColor = InfoBlue,
+                                containerColor = InfoBlueContainer
+                            )
+                        }
+                    }
                 }
             }
         }
