@@ -139,6 +139,7 @@ class SandboxFirebaseInstrumentedTest {
                 repository.removeBooking(first.id,first).getOrThrow()
                 assertBooking(0L,null)
                 checkTrainerBookings(repository, studio, ref.id, session, common)
+                checkManualBookingHistory(repository, FirestoreStudioRepository(db, auth), studio, ref.id, session, common)
                 val old = studio.collection("bookings").document("old-cancelled")
                 for (makeup in listOf(true, false)) {
                     val snapshot = pending.copy(id = old.id, status = "CANCELLED", makeup = makeup)
@@ -232,6 +233,8 @@ class SandboxFirebaseInstrumentedTest {
         suspend fun oneWinner(request: suspend () -> Result<Unit>) {
             val results = awaitAll(async { request() }, async { request() })
             assertEquals(1, results.count { it.isSuccess })
+            assertEquals("Marcação já em curso. Aguarda um momento.",
+                results.single { it.isFailure }.exceptionOrNull()?.message)
         }
         suspend fun onlyBooking(id: String): BookingRecord {
             val booking = studio.collection("bookings").get(Source.SERVER).await()
@@ -265,7 +268,103 @@ class SandboxFirebaseInstrumentedTest {
         oneWinner { repository.addManualBooking(session.id, week, clientId) }
         val manual = onlyBooking(session.id)
         assertEquals(1L, count(session))
-        repository.removeBooking(manual.id, manual).getOrThrow()
+        val alternate = studio.collection("clients").document("synthetic-alternate")
+        alternate.set(mapOf(
+            "userId" to studio.id, "name" to "Aluno Suplente", "phone" to "000000002",
+            "notes" to "", "active" to true, "newClient" to false,
+            "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()
+        )).await()
+        val waiting = entry.copy(clientId = alternate.id, createdAtMillis = 3L)
+        wait.set(common + mapOf("sessionId" to session.id, "clientId" to alternate.id,
+            "createdAtMillis" to waiting.createdAtMillis)).await()
+        awaitAll(
+            async { repository.removeBooking(manual.id, manual).getOrThrow() },
+            async { repository.promoteWaitlistEntry(waiting).getOrThrow() }
+        )
+        val replacement = onlyBooking(session.id)
+        assertEquals(alternate.id, replacement.clientId)
+        assertFalse(wait.get(Source.SERVER).await().exists())
+        assertEquals(1L, count(session))
+        repository.removeBooking(replacement.id, replacement).getOrThrow()
         assertEquals(0L, count(session))
+
+        // Two different legacy requests for one student compete for one slot.
+        val otherSlot = studio.collection("sessions").document("local-other")
+        otherSlot.set(base).await()
+        val bookings = studio.collection("bookings")
+        listOf(session, otherSlot).forEachIndexed { index, slot ->
+            val id = "legacy-request-$index"
+            bookings.document(id).set(common + mapOf(
+                "sessionId" to slot.id, "clientId" to clientId, "status" to "PENDING",
+                "requestedAtMillis" to 1L
+            )).await()
+        }
+        val requests = bookings.get(Source.SERVER).await().toObjects(BookingRecord::class.java)
+        assertEquals(2, requests.size)
+        val moves = requests.map { async { repository.moveBookingToSession(it, target.id) } }.awaitAll()
+        assertEquals(1, moves.count { it.isSuccess })
+        val afterMoves = bookings.get(Source.SERVER).await().toObjects(BookingRecord::class.java)
+        assertEquals(2, afterMoves.size)
+        val winner = afterMoves.single { it.sessionId == target.id }
+        val loser = requests.single { it.id != winner.id }
+        assertEquals("CONFIRMED", winner.status)
+        assertEquals(loser, afterMoves.single { it.id == loser.id })
+        assertEquals(1L, count(target))
+        repository.removeBooking(winner.id, winner).getOrThrow()
+
+        val competing = awaitAll(
+            async { repository.moveBookingToSession(loser, target.id) },
+            async { repository.addManualBooking(target.id, week, clientId) }
+        )
+        assertEquals(1, competing.count { it.isSuccess })
+        val remaining = bookings.get(Source.SERVER).await().toObjects(BookingRecord::class.java)
+        assertEquals("CONFIRMED", remaining.single { it.sessionId == target.id }.status)
+        assertEquals(1L, count(target))
+        for (row in remaining) repository.removeBooking(row.id, row).getOrThrow()
+        assertEquals(0L, count(target))
+    }
+
+    // Both repositories use the same test account and SDK, but their in-flight sets are independent.
+    private suspend fun checkManualBookingHistory(
+        first: FirestoreStudioRepository, second: FirestoreStudioRepository, studio: DocumentReference,
+        clientId: String, session: DocumentReference, common: Map<String, Any>
+    ) = kotlinx.coroutines.coroutineScope {
+        val bookings = studio.collection("bookings")
+        val week = common.getValue("weekKey") as String
+        val seed = studio.firestore.batch()
+        repeat(7) { index ->
+            seed.set(bookings.document("cancelled-$index"), common + mapOf(
+                "sessionId" to session.id, "clientId" to clientId, "status" to "CANCELLED",
+                "requestedAtMillis" to index + 1L
+            ))
+        }
+        seed.commit().await()
+        suspend fun read() = bookings.get(Source.SERVER).await().documents.associate { it.id to it.data }
+        val original = read()
+        assertEquals(7, original.size)
+        assertTrue(original.values.all { it?.get("status") == "CANCELLED" })
+        val results = listOf(first, second).map { repo ->
+            async { repo.addManualBooking(session.id, week, clientId) }
+        }.awaitAll()
+        assertEquals(1, results.count { it.isSuccess })
+        val rejection = requireNotNull(results.single { it.isFailure }.exceptionOrNull())
+        assertTrue(generateSequence(rejection) { it.cause }.any {
+            it.message == "A agenda foi alterada. Atualiza antes de continuar." ||
+                it.message == "O aluno já tem uma marcação neste horário."
+        })
+        val after = read()
+        val id = (after.keys - original.keys).single()
+        assertTrue(original == after - id)
+        assertEquals("CONFIRMED", after[id]?.get("status"))
+        assertEquals(session.id, after[id]?.get("sessionId"))
+        assertEquals(clientId, after[id]?.get("clientId"))
+        assertEquals(1L, session.get(Source.SERVER).await().getLong("bookedCount"))
+        first.removeBooking(id).getOrThrow()
+        assertTrue(original == read())
+        assertEquals(0L, session.get(Source.SERVER).await().getLong("bookedCount"))
+        val clear = studio.firestore.batch()
+        for (oldId in original.keys) clear.delete(bookings.document(oldId))
+        clear.commit().await()
+        Unit
     }
 }

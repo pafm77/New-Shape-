@@ -2,6 +2,35 @@ package com.example.data
 
 import com.example.data.model.BookingRecord
 import com.example.data.model.BookingStatus
+import com.example.data.model.WaitlistEntryRecord
+
+internal data class TrainerPlacement(
+    val sessionId: String, val weekKey: String, val clientId: String,
+    val booking: BookingRecord? = null, val swap: Boolean = false, val entry: WaitlistEntryRecord? = null
+)
+
+// Scope the pending commands to a single login. Only the set operations are
+// synchronized, so unrelated requests never wait for another Firestore call.
+internal class TrainerPlacementGuard {
+    private val pending = java.util.IdentityHashMap<Any, MutableSet<TrainerPlacement>>()
+
+    suspend fun run(owner: Any, request: TrainerPlacement, commit: suspend () -> Unit) {
+        synchronized(pending) {
+            check(pending.getOrPut(owner) { mutableSetOf() }.add(request)) {
+                "Marcação já em curso. Aguarda um momento."
+            }
+        }
+        try {
+            commit()
+        } finally {
+            synchronized(pending) {
+                val commands = pending.getValue(owner)
+                commands.remove(request)
+                if (commands.isEmpty()) pending.remove(owner)
+            }
+        }
+    }
+}
 
 internal enum class BookingAction { CONFIRM, RESTORE, REMOVE }
 internal enum class BookingChange(val delta: Int) {

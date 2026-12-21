@@ -332,13 +332,29 @@ try {
   assert.deepEqual(await weekAction(mobile.tab,'cancel'),{statuses:[],unavailable:false});
   stage = 'separate trainer session for concurrent decisions';
   // Separate storage, cookies and browser session from both student devices.
+  async function openTrainer(context) {
+    const tab = await context.newPage();
+    await tab.goto(origin+'/painel');
+    await tab.getByPlaceholder('pt@newshape.pt').fill(approvedEmail);
+    await tab.getByPlaceholder('Mínimo 6 caracteres').fill(password);
+    await tab.getByRole('button',{name:'Entrar com E-mail e Palavra-passe',exact:true}).click();
+    await tab.locator('aside').getByRole('button',{name:'Alunos',exact:true}).waitFor();
+    return tab;
+  }
   const trainerContext = await desktopContext();
-  const trainer = await trainerContext.newPage();
-  await trainer.goto(origin+'/painel');
-  await trainer.getByPlaceholder('pt@newshape.pt').fill(approvedEmail);
-  await trainer.getByPlaceholder('Mínimo 6 caracteres').fill(password);
-  await trainer.getByRole('button',{name:'Entrar com E-mail e Palavra-passe',exact:true}).click();
-  await trainer.locator('aside').getByRole('button',{name:'Alunos',exact:true}).waitFor();
+  const trainer = await openTrainer(trainerContext);
+  stage = 'manual booking across independent trainer sessions';
+  assert.equal(await weekAction(mobile.tab,'manual'),'auth-changed');
+  const secondContext = await desktopContext();
+  const secondTrainer = await openTrainer(secondContext);
+  const competing = await Promise.all([weekAction(trainer,'manual'),weekAction(secondTrainer,'manual')]);
+  assert.deepEqual(competing.sort(),['conflict','saved']);
+  assert.deepEqual(await weekAction(page,'read'),{statuses:['CONFIRMED'],unavailable:false});
+  assert.equal(await weekAction(secondTrainer,'count'),1);
+  await weekAction(trainer,'removeManual');
+  assert.equal(await weekAction(secondTrainer,'count'),0);
+  await secondContext.close();
+  console.log('PASS: independent trainer sessions confirm only once and a student cannot submit as trainer');
   stage = 'student submits after trainer sign-in';
   assert.equal(await weekAction(mobile.tab,'request'),'saved');
   stage = 'trainer sees pending request';

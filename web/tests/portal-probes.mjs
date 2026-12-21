@@ -35,6 +35,23 @@ export async function testBooking(studio,action) {
     return prior.map(b=>b.status);
   }
   if (action==='count') return (await getDocFromServer(doc(db,'users',studio,'sessions',id))).get('bookedCount');
+  if (action==='manual') {
+    try {
+      await repo.addManualBooking(studio,id,week,client);
+      return 'saved';
+    } catch (error) {
+      if (error.message==='Sessão inválida.') return 'auth-changed';
+      if (error.message==='A agenda foi alterada. Atualiza antes de continuar.' ||
+          error.message==='O aluno já tem uma marcação neste horário.') return 'conflict';
+      return 'unexpected';
+    }
+  }
+  if (action==='removeManual') {
+    const rows = await read();
+    if (rows.length!==1 || rows[0].sessionId!==id || rows[0].status!=='CONFIRMED') throw Error('Expected one booking');
+    await repo.removeBooking(studio,rows[0].id,{booking:rows[0]});
+    return;
+  }
   if (['request','rebook','confirm','cancelPrior'].includes(action)) {
     try {
       if (action==='confirm') await repo.confirmClientBookings(studio,prior);

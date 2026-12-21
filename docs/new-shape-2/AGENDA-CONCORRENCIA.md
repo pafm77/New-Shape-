@@ -86,3 +86,17 @@ A referência de `main` permaneceu em `b7cc400ce0f5ba49d014eb4accfdcb4fe218c9fe`
 - [3d98d51](https://github.com/pafm77/New-Shape-/commit/3d98d517d69303f8426eac9e81048fe288771557) alterou `app/src/androidTest/java/com/example/SandboxFirebaseInstrumentedTest.kt`, `app/src/main/java/com/example/data/BookingChanges.kt`, `app/src/main/java/com/example/data/FirestoreStudioRepository.kt`, `app/src/main/java/com/example/data/model/StudioModels.kt`, `app/src/test/java/com/example/BookingChangesTest.kt`, `scripts/synthetic-recovery.cjs`, `security/student-access-policy.test.cjs`, `security/student-access-sandbox-rules.cjs`, `web/src/services/bookingChanges.ts`, `web/src/services/firestoreRepository.ts`, `web/src/types/studio.ts`, `web/tests/booking-changes.test.mjs`, `web/tests/sdk-smoke.ts`.
 
 O registo documental seguinte atualiza `AGENDA-CONCORRENCIA.md`, `CHANGELOG.md`, `FIREBASE.md`, `RECUPERACAO-ISOLADA.md`, `SECURITY.md`, `TASKS.md` e `TESTS.md` em `docs/new-shape-2/`.
+
+## 16 de dezembro de 2026 — duas mudanças para o mesmo horário
+
+No ensaio inicial foi possível levar duas marcações antigas do mesmo aluno, com identificadores diferentes, para o mesmo horário. A consulta anterior à transação podia ver o destino livre nas duas sessões.
+
+Na web e em Android, o treinador consulta a semana do aluno no destino. A transação volta a ler a origem, as restantes referências encontradas e o primeiro identificador que seria usado para inserir uma marcação nova. Mantém esta última leitura mesmo se uma mudança conservar o identificador antigo. Verifica as relações, o horário, a capacidade e os contadores antes de gravar. Uma confirmação concorrente para o mesmo aluno e horário impede a segunda alteração. Verificar também que uma promoção recusada conserva a entrada na lista de espera, que se pode substituir uma marcação cancelada e que um cancelamento parcial preserva as outras marcações.
+
+A proteção abrange as formas de escrita suportadas nas duas aplicações. Uma operação externa que invente identificadores fora deste protocolo não fica coberta. O número de leituras cresce com a quantidade de registos do aluno naquela semana.
+
+## 21 de dezembro de 2026 — pedidos repetidos do treinador
+
+Durante uma gravação, cada instância distingue a sessão autenticada, o aluno, a semana, o destino, a operação e os dados da marcação ou da entrada de espera que identificam a versão de origem. Uma repetição idêntica em curso é recusada antes da consulta. O bloqueio termina em `finally`, incluindo quando há erro. Uma tentativa seguinte volta a consultar o servidor. Abrange marcação manual, promoção da lista de espera, mudança e troca.
+
+Os testes de `BookingChangesTest.kt` e `booking-changes.test.mjs` cobrem o controlo local. As verificações em `sdk-smoke.ts` e `SandboxFirebaseInstrumentedTest.kt` exercitam a agenda com o SDK. Em sessões distintas é a transação que resolve o conflito. A medição local está em [FIREBASE.md](FIREBASE.md).

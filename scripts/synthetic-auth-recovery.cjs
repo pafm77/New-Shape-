@@ -1,6 +1,7 @@
 'use strict';
 // Disposable local Auth emulator only; no real identities or tokens are persisted.
 const { requireSyntheticTestTarget } = require('./firestore-test-target.cjs');
+const { checkSnapshot } = require('./synthetic-recovery-checks.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { projectId, host, port } = requireSyntheticTestTarget();
@@ -45,13 +46,15 @@ async function checkStudentAccess(uid, token) {
         await db.doc(root + 'student_access/old-device').set({clientId, active:true, accessVersion:0});
         assert.equal(await establishStudentBinding(db, {studioId, clientId, memberUid:uid}, '0123', () => 1000), true);
       }
-      const read = async path => (await db.doc(root + path).get({source:'server'})).data();
-      assert.deepEqual(await read('student_access/' + uid), {clientId, active:true, accessVersion:1});
-      assert.deepEqual(await read('student_access/old-device'), {clientId, active:true, accessVersion:0});
-      assert.deepEqual(await read('student_access/locked-device'), {clientId, active:true, locked:true, accessVersion:1});
-      assert.deepEqual(await read('student_registrations/synthetic-reservation'), {clientId});
-      assert.deepEqual(await read('student_attempts/' + clientId), {startMs:1000, count:1});
-      const client = await read('clients/' + clientId);
+      // Check the full synthetic collections. Point reads alone miss an extra grant.
+      await checkSnapshot(db, new Map([
+        [root + 'student_access/' + uid, {clientId, active:true, accessVersion:1}],
+        [root + 'student_access/old-device', {clientId, active:true, accessVersion:0}],
+        [root + 'student_access/locked-device', {clientId, active:true, locked:true, accessVersion:1}],
+        [root + 'student_registrations/synthetic-reservation', {clientId}],
+        [root + 'student_attempts/' + clientId, {startMs:1000, count:1}],
+      ]));
+      const client = (await db.doc(root + 'clients/' + clientId).get({source:'server'})).data();
       assert.equal(await verifyCompatiblePin('0123', client.loginPinHash), true);
       assert.equal(await verifyCompatiblePin('9876', client.loginPinHash), false);
     });
@@ -108,4 +111,8 @@ async function main() {
   }
   console.log('PASS synthetic Auth ' + mode + ': UID, credentials, PIN, grant, attempt state and scoped access');
 }
-main().catch(e=>{ console.error('Synthetic Auth rehearsal failed:', e.message); process.exitCode=1; });
+main().catch(e => {
+  const reason = e.code === 'ERR_ASSERTION' && !e.generatedMessage ? e.message : 'operation failed';
+  console.error('Synthetic Auth rehearsal failed:', reason);
+  process.exitCode = 1;
+});

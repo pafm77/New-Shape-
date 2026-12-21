@@ -1,4 +1,30 @@
-import type {BookingRecord} from '../types/studio';
+import type {BookingRecord, WaitlistEntryRecord} from '../types/studio';
+
+export type TrainerSource =
+  | {kind:'manual'}
+  | {kind:'waitlist'; entry:WaitlistEntryRecord}
+  | {kind:'move'|'swap'; booking:BookingRecord};
+
+// Only suppress repeat submissions from this login while the original is
+// pending. Never cache Firestore data or reuse a previous write's result.
+export function createTrainerPlacementGuard() {
+  const pending = new WeakMap<object, Set<string>>();
+  return async (owner:{uid:string}, sessionId:string, weekKey:string, clientId:string,
+    source:TrainerSource, commit:()=>Promise<void>):Promise<void> => {
+    const b = 'booking' in source ? source.booking : null;
+    const w = 'entry' in source ? source.entry : null;
+    const key = JSON.stringify([owner.uid,sessionId,weekKey,clientId,source.kind,
+      b && [b.id,b.userId,b.sessionId,b.weekKey,b.clientId,b.status,b.attendanceStatus ?? '',
+        b.requestedAtMillis,b.makeup ?? null],
+      w && [w.id,w.userId,w.sessionId,w.weekKey,w.clientId,w.createdAtMillis]]);
+    const active = pending.get(owner) ?? new Set<string>();
+    if (active.has(key)) throw Error('Marcação já em curso. Aguarda um momento.');
+    pending.set(owner,active);
+    active.add(key);
+    try { await commit(); }
+    finally { active.delete(key); }
+  };
+}
 
 export type BookingAction = 'confirm' | 'restore' | 'remove';
 type Change = {

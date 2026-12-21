@@ -3,6 +3,7 @@ package com.example.data
 import com.example.data.model.*
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
@@ -34,6 +35,7 @@ class FirestoreStudioRepository(
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     private val inFlightStudentBookingKeys = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val trainerPlacements = TrainerPlacementGuard()
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
@@ -1853,7 +1855,21 @@ class FirestoreStudioRepository(
         sessionId: String, weekKey: String, clientId: String,
         booking: BookingRecord? = null, swap: Boolean = false, entry: WaitlistEntryRecord? = null
     ): Result<Unit> = try {
-        val uid = requireUserId()
+        val owner = checkNotNull(auth.currentUser) { "Sessão inválida." }
+        val request = TrainerPlacement(sessionId, weekKey, clientId, booking, swap, entry)
+        trainerPlacements.run(owner, request) { commitTrainerPlacement(owner, request) }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, null)
+        Result.failure(e)
+    }
+
+    private suspend fun commitTrainerPlacement(owner: FirebaseUser, request: TrainerPlacement) {
+        val (sessionId, weekKey, clientId, booking, swap, entry) = request
+        val uid = owner.uid
+        check(auth.currentUser === owner && uid.isNotBlank()) { "Sessão inválida." }
         val scope = kotlinx.coroutines.currentCoroutineContext()
         val studio = userDoc(uid)
         val stale = "A agenda foi alterada. Atualiza antes de continuar."
@@ -1865,15 +1881,16 @@ class FirestoreStudioRepository(
         check(week.none { it.id != booking?.id && it.getString("sessionId") == sessionId &&
             it.getString("status") != BookingStatus.CANCELLED.name }) { "O aluno já tem uma marcação neste horário." }
         val oldRef = booking?.let { bookings.document(it.id) }
-        val target = if (sameWeek) requireNotNull(oldRef)
-            else bookings.document(studentBookingIds(uid, weekKey, clientId, week.map { it.id }, 1).single())
+        val firstNew = bookings.document(studentBookingIds(uid, weekKey, clientId, week.map { it.id }, 1).single())
+        val target = if (sameWeek) requireNotNull(oldRef) else firstNew
+        val peers = week.filter { it.id != booking?.id }
         val slot = studio.collection("sessions").document(sessionId)
         val wait = entry?.let { studio.collection("waitlist_entries").document(it.id) }
         val answer = if (sameWeek) null else studio.collection("week_responses").document("${weekKey}_$clientId")
         val now = System.currentTimeMillis()
         db.runTransaction { tx ->
             scope.ensureActive()
-            check(requireUserId() == uid)
+            check(auth.currentUser === owner && owner.uid == uid)
             val previous = oldRef?.let { tx.get(it) }
             if (booking != null) {
                 val current = previous?.toObject(BookingRecord::class.java)
@@ -1886,7 +1903,16 @@ class FirestoreStudioRepository(
                     current.weekKey == weekKey && current.sessionId == sessionId &&
                     current.createdAtMillis == entry.createdAtMillis) { stale }
             }
-            if (!sameWeek) check(!tx.get(target).exists()) { stale }
+            // Track concurrent inserts and moves of other bookings in this
+            // student's week, including those with legacy document IDs.
+            check(!tx.get(firstNew).exists()) { stale }
+            for (peer in peers) {
+                val current = tx.get(peer.reference)
+                check(current.exists() && current.getString("clientId") == clientId &&
+                    current.getString("weekKey") == weekKey &&
+                    (current.getString("sessionId") != sessionId ||
+                        current.getString("status") == BookingStatus.CANCELLED.name)) { stale }
+            }
             val response = answer?.let { tx.get(it) }?.takeIf { it.exists() }
             check(response == null || (response.getString("userId") == uid &&
                 response.getString("weekKey") == weekKey && response.getString("clientId") == clientId)) { stale }
@@ -1901,7 +1927,7 @@ class FirestoreStudioRepository(
             val remaining = nextBookedCount(old?.get("bookedCount"), -1)
 
             scope.ensureActive()
-            check(requireUserId() == uid)
+            check(auth.currentUser === owner && owner.uid == uid)
             if (wait != null) tx.delete(wait)
             if (answer != null && response != null) tx.delete(answer)
             if (sameWeek) {
@@ -1924,12 +1950,6 @@ class FirestoreStudioRepository(
             if (count != null) tx.update(slot, mapOf("bookedCount" to count, "updatedAt" to FieldValue.serverTimestamp()))
             Unit
         }.await()
-        Result.success(Unit)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        handleFirestoreError(e, OperationType.WRITE, null)
-        Result.failure(e)
     }
 
     suspend fun addManualBooking(sessionId: String, weekKey: String, clientId: String): Result<Unit> =

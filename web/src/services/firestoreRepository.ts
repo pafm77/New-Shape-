@@ -23,7 +23,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { acceptsStudentRequest, nextBookedCount, planBookingChange, planStudentWeek, rethrowConfirmationError, studentBookingIds, studentWeekDigest, type BookingAction } from './bookingChanges';
+import { acceptsStudentRequest, createTrainerPlacementGuard, nextBookedCount, planBookingChange, planStudentWeek, rethrowConfirmationError, studentBookingIds, studentWeekDigest, type BookingAction, type TrainerSource } from './bookingChanges';
 import { createPortalAccess } from './portalAccess';
 import { canReplacePin } from './studentSession';
 import {
@@ -2181,15 +2181,22 @@ export async function createPrivatePersonalSessionAndBooking(
 }
 
 // --- Bookings & Confirmations ---
-type TrainerSource =
-  | {kind:'manual'}
-  | {kind:'waitlist'; entry:WaitlistEntryRecord}
-  | {kind:'move'|'swap'; booking:BookingRecord};
+const guardTrainerPlacement = createTrainerPlacementGuard();
 
 async function placeConfirmedBooking(
   uid:string, sessionId:string, weekKey:string, clientId:string, source:TrainerSource
 ):Promise<void> {
-  const active = () => auth.currentUser?.uid === uid;
+  const owner = auth.currentUser;
+  if (!owner || owner.uid!==uid) throw Error('Sessão inválida.');
+  return guardTrainerPlacement(owner,sessionId,weekKey,clientId,source,()=>
+    commitTrainerPlacement(owner,sessionId,weekKey,clientId,source));
+}
+
+async function commitTrainerPlacement(
+  owner:NonNullable<typeof auth.currentUser>, sessionId:string, weekKey:string, clientId:string, source:TrainerSource
+):Promise<void> {
+  const uid = owner.uid;
+  const active = () => auth.currentUser === owner && owner.uid === uid;
   const stale = () => Error('A agenda foi alterada. Atualiza antes de continuar.');
   if (!active()) throw Error('Sessão inválida.');
   const booking = 'booking' in source ? source.booking : null;
@@ -2202,8 +2209,9 @@ async function placeConfirmedBooking(
   if (week.docs.some(d=>d.id!==booking?.id && d.get('sessionId')===sessionId && d.get('status')!=='CANCELLED'))
     throw Error('O aluno já tem uma marcação neste horário.');
   const oldRef = booking && doc(bookings,booking.id);
-  const target = sameWeek && oldRef ? oldRef :
-    doc(bookings,(await studentBookingIds(uid,weekKey,clientId,week.docs.map(d=>d.id),1))[0]);
+  const firstNew = doc(bookings,(await studentBookingIds(uid,weekKey,clientId,week.docs.map(d=>d.id),1))[0]);
+  const target = sameWeek && oldRef ? oldRef : firstNew;
+  const peers = week.docs.filter(d=>d.id!==booking?.id);
   const slot = doc(subcol(uid,'sessions'),sessionId);
   const wait = entry && doc(subcol(uid,'waitlist_entries'),entry.id);
   const answer = !sameWeek && doc(subcol(uid,'week_responses'),weekKey+'_'+clientId);
@@ -2221,7 +2229,14 @@ async function placeConfirmedBooking(
       if (!current || current.userId!==uid || current.clientId!==clientId || current.sessionId!==sessionId ||
           current.weekKey!==weekKey || current.createdAtMillis!==entry.createdAtMillis) throw stale();
     }
-    if (!sameWeek && (await tx.get(target)).exists()) throw stale();
+    // The query predates the transaction. Watch both existing IDs (moves)
+    // and the first generated ID (inserts), even when retaining a legacy ID.
+    const [inserted,...others] = await Promise.all([
+      tx.get(firstNew), ...peers.map(d=>tx.get(d.ref))
+    ]);
+    if (inserted.exists() || others.some(d=>!d.exists() ||
+        d.get('clientId')!==clientId || d.get('weekKey')!==weekKey ||
+        (d.get('sessionId')===sessionId && d.get('status')!=='CANCELLED'))) throw stale();
     const response = answer && (await tx.get(answer)).data();
     if (response && (response.userId!==uid || response.weekKey!==weekKey || response.clientId!==clientId)) throw stale();
     const destination = (await tx.get(slot)).data();

@@ -6,12 +6,12 @@ IDs iniciais propostos; reconciliar com os IDs já usados pelo Control Center an
 |---|---|---|---|---|
 | NS-TASK-001 | P0 | DEVOPS | Impedir deploy automático da branch | Regra autorizada; validar após escrita |
 | NS-TASK-002 | P0 | CONTROL CENTER | Criar branch e documentação | Em execução |
-| NS-TASK-003 | P0 | CODE/DEVOPS | Configurar Firebase de teste com falha segura sem credenciais de produção | Pendente; bloqueia execução da app |
-| NS-TASK-004 | P0 | SECURITY | Auditar autenticação, autorização e isolamento | Pendente |
-| NS-TASK-005 | P1 | DATABASE | Medir consumo real e mapear consultas | Parcial (leitura de código) |
-| NS-TASK-006 | P1 | QA | Criar matriz de regressão Android/web | Pendente |
+| NS-TASK-003 | P0 | CODE/DEVOPS | Configurar Firebase de teste com falha segura sem credenciais de produção | Isolamento testado localmente. Falta validar o APK no dispositivo. |
+| NS-TASK-004 | P0 | SECURITY | Auditar autenticação, autorização e isolamento | Ensaios sintéticos de acesso e recuperação concluídos. Auditoria integral pendente. |
+| NS-TASK-005 | P1 | DATABASE | Medir consumo real e mapear consultas | Medições sintéticas web e Android. Consumo global por validar. |
+| NS-TASK-006 | P1 | QA | Criar matriz de regressão Android/web | Web e JVM verificadas localmente. Dispositivo Android pendente. |
 | NS-TASK-007 | P2 | DESIGN | Inventário de ecrãs e proposta de UX | Pendente |
-| NS-TASK-008 | P0 | DEVOPS/QA | Preparar backup e ensaiar recuperação | Pendente |
+| NS-TASK-008 | P0 | DEVOPS/QA | Preparar backup e ensaiar recuperação | Cópias intermédia e final validadas em emuladores. Recuperação integral por demonstrar. |
 
 ## Atualização de 2026-12-11
 
@@ -114,12 +114,12 @@ O [registo da intervenção](INTERVENCAO-2026-12-15.md) reúne alterações, com
 | Tarefa | Estado | Próxima verificação |
 |---|---|---|
 | NS-TASK-001 e 002 | Branch isolada e bloqueio no repositório confirmado | Reconfirmar o remoto antes de integrar qualquer alteração e manter a publicação bloqueada. |
-| NS-TASK-003 | Compilação e execução isoladas demonstradas no CI | Manter verificações de origem, manifesto, tráfego e credenciais. |
-| NS-TASK-004 | [Acesso autónomo aprovado](DECISIONS.md) e [implementado no emulador](ACESSO-AUTONOMO.md) | Confirmar uma solução de verificação a custo zero e completar os testes de autorização de todas as operações por perfil. |
-| NS-TASK-005 | Medições sintéticas parciais | Medir a utilização total por fluxo. O [ensaio do portal](ACESSO-AUTONOMO.md) validou grupos de cinco planos e mediu repetição de entradas. |
-| NS-TASK-006 | Testes de regressão ampliados | A saída com falhas de rede foi ensaiada. Alargar os testes de reconexão, dados antigos e concorrência na agenda. |
+| NS-TASK-003 | Compilação e execução isoladas demonstradas no CI | Isolamento testado localmente. Falta validar o APK no dispositivo. |
+| NS-TASK-004 | [Acesso autónomo aprovado](DECISIONS.md) e [implementado no emulador](ACESSO-AUTONOMO.md) | Ensaios sintéticos de acesso e recuperação concluídos. Auditoria integral pendente. |
+| NS-TASK-005 | Medições sintéticas parciais | Medições sintéticas web e Android. Consumo global por validar. |
+| NS-TASK-006 | Testes de regressão ampliados | Web e JVM verificadas localmente. Dispositivo Android pendente. |
 | NS-TASK-007 | Tema atual mantido | Sem alterações estéticas autorizadas. |
-| NS-TASK-008 | [Procedimento de recuperação isolada](RECUPERACAO-ISOLADA.md) | Confirmar viabilidade, cobertura e custo de uma cópia integral antes de propor qualquer operação real. |
+| NS-TASK-008 | [Procedimento de recuperação isolada](RECUPERACAO-ISOLADA.md) | Cópias intermédia e final validadas em emuladores. Recuperação integral por demonstrar. |
 | NS-TASK-009 | Agenda e oito medalhas verificadas nas duas plataformas com dados fictícios | Validar usabilidade em diferentes tamanhos de ecrã e a compreensão do aviso de histórico parcial. |
 
 Nenhum dos resultados anteriores autoriza uma publicação.
@@ -153,3 +153,35 @@ O [CI 49607551337](https://github.com/pafm77/New-Shape-/actions/runs/49607551337
 O [registo técnico](ESCRITAS-PORTAL.md) distingue os resultados por commit e a adaptação da pesquisa e da agenda de `c11acf1`. Não houve publicação, alteração de regras reais ou contratação de serviços. A versão candidata continua pendente.
 
 O [CI 49671931428](https://github.com/pafm77/New-Shape-/actions/runs/49671931428) de `f33a4590b0aad2584fa2407e9c6919a3bd19bb87` terminou com os cinco trabalhos aprovados, incluindo o dispositivo Android virtual. O GitHub continua a indicar a descontinuação de Node 20 numa ação de checkout já executada em Node 24.
+
+## 21 de dezembro de 2026 — trabalho local de continuidade
+
+Base de `development/new-shape-2` em `227318beec4794ec6ee186d892ef35575da57bf5`. Após reposições da máquina, o checkout limpo em `abbf948` avançou 37 commits por fast-forward até à base confirmada no remoto. O trabalho local foi reconstruído e depois recuperado a partir de um patch. Na reconstrução foi corrigida a definição do estúdio de teste e repetido o inventário de 44 documentos em 21 subcoleções nomeadas. Os resultados de execuções anteriores estão identificados separadamente. Não foi possível comparar todos os ficheiros com o primeiro pacote.
+
+- Integridade da agenda em Android e na web, prevenção de pedidos repetidos e limites das medições documentados em [AGENDA-CONCORRENCIA.md](AGENDA-CONCORRENCIA.md) e [FIREBASE.md](FIREBASE.md).
+- Validações e riscos em [TESTS.md](TESTS.md) e [RECUPERACAO-ISOLADA.md](RECUPERACAO-ISOLADA.md). O workflow mantém os cinco trabalhos e a permissão `contents: read`.
+- Custo adicional de 0 €. Dados fictícios em emuladores. Sem alteração de `main`, permissões, regras de produção, tema ou bloqueio de publicação automática. Sem envio para o remoto nem publicação do ambiente.
+- Falta a execução dos APK em Android virtual. A máquina local não disponibiliza KVM. O envio para a branch pública de desenvolvimento para iniciar o workflow depende da autorização do proprietário e avançaria o SHA dessa branch.
+
+### Ficheiros do pacote local
+
+- `.github/workflows/new-shape-isolated.yml`
+- `app/src/androidTest/java/com/example/SandboxFirebaseInstrumentedTest.kt`
+- `app/src/main/java/com/example/data/BookingChanges.kt`
+- `app/src/main/java/com/example/data/FirestoreStudioRepository.kt`
+- `app/src/test/java/com/example/BookingChangesTest.kt`
+- `docs/new-shape-2/AGENDA-CONCORRENCIA.md`
+- `docs/new-shape-2/FIREBASE.md`
+- `docs/new-shape-2/RECUPERACAO-ISOLADA.md`
+- `docs/new-shape-2/TASKS.md`
+- `docs/new-shape-2/TESTS.md`
+- `scripts/synthetic-auth-recovery.cjs`
+- `scripts/synthetic-recovery-checks.cjs`
+- `scripts/synthetic-recovery.cjs`
+- `scripts/synthetic-recovery.test.cjs`
+- `web/src/services/bookingChanges.ts`
+- `web/src/services/firestoreRepository.ts`
+- `web/tests/booking-changes.test.mjs`
+- `web/tests/browser-smoke.mjs`
+- `web/tests/portal-probes.mjs`
+- `web/tests/sdk-smoke.ts`

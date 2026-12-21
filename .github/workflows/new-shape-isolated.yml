@@ -16,7 +16,7 @@ on:
       - 'security/pin-attempt-store-prototype*'
       - 'security/student-binding-prototype*'
       - 'scripts/firestore-test-target*.cjs'
-      - 'scripts/synthetic-recovery.cjs'
+      - 'scripts/synthetic-recovery*.cjs'
       - 'scripts/synthetic-auth-recovery.cjs'
       - 'scripts/training-query-benchmark.test.cjs'
       - 'firestore.rules'
@@ -61,8 +61,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - name: Verify synthetic test target without SDK or network
-        run: node --test scripts/firestore-test-target.test.cjs
+      - name: Verify synthetic target and recovery checks without SDK or network
+        run: node --test scripts/firestore-test-target.test.cjs scripts/synthetic-recovery.test.cjs
       - name: Test trusted PIN verification primitives without network
         run: node --test security/pin-verification-prototype.test.cjs security/student-access-emulator.test.cjs
       - name: Install test dependencies
@@ -106,10 +106,16 @@ jobs:
           work="$(mktemp -d "$RUNNER_TEMP/ns-recovery.XXXXXX")"
           trap 'rm -rf -- "$work"' EXIT
           export NS_RECOVERY_IDENTITY="$work/identity.json"
-          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --export-on-exit="$work/backup" 'node scripts/synthetic-recovery.cjs seed && node scripts/synthetic-auth-recovery.cjs seed "$NS_RECOVERY_IDENTITY"'
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --export-on-exit="$work/backup" \
+            'node scripts/synthetic-recovery.cjs seed && node scripts/synthetic-auth-recovery.cjs seed "$NS_RECOVERY_IDENTITY" && node scripts/synthetic-recovery.cjs export-active'
+          test -s "$work/active/firebase-export-metadata.json"
           test -s "$work/backup/firebase-export-metadata.json"
           test -s "$NS_RECOVERY_IDENTITY"
-          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --import="$work/backup" 'node scripts/synthetic-recovery.cjs verify && node scripts/synthetic-auth-recovery.cjs verify "$NS_RECOVERY_IDENTITY"'
+          test -s "$work/final-revision.json"
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --import="$work/active" \
+            'node scripts/synthetic-recovery.cjs verify-active && node scripts/synthetic-auth-recovery.cjs verify "$NS_RECOVERY_IDENTITY"'
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --import="$work/backup" \
+            'node scripts/synthetic-recovery.cjs verify-final && node scripts/synthetic-auth-recovery.cjs verify "$NS_RECOVERY_IDENTITY"'
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 20

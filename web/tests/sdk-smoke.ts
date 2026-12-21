@@ -68,7 +68,7 @@ async function main() {
   await removeBooking(user.uid,first.id,{booking:first});
   await checkBooking(0,undefined);
   const history = collection(db,'users',user.uid,'bookings');
-  // Race two trainers against the same waitlist entry, then transfer one booking.
+  // Repeat actions in one login. The browser test also races independent sessions.
   const owner = user.uid;
   const entry = {id:'local-wait',userId:owner,sessionId,weekKey:pending.weekKey,clientId:ref.id,createdAtMillis:1};
   const wait = doc(db,'users',owner,'waitlist_entries',entry.id);
@@ -76,9 +76,17 @@ async function main() {
   await setDoc(wait,{...waitFields,...timestamps});
   const stale = await Promise.allSettled([promoteWaitlistEntry(owner,{...entry,createdAtMillis:2})]);
   if (stale[0].status!=='rejected' || !(await getDocFromServer(wait)).exists()) throw Error('Stale waitlist promotion');
-  async function oneWinner(requests:Promise<void>[]) {
+  async function oneWinner(requests:Promise<void>[], action:'repeat'|'legacy moves'|'move and manual' = 'repeat') {
     const results = await Promise.allSettled(requests);
-    if (results.filter(r=>r.status==='fulfilled').length!==1) throw Error('Expected one successful booking');
+    const successes = results.filter(r=>r.status==='fulfilled').length;
+    if (successes!==1) throw Error(action+' successes '+successes);
+    const failure = results.find(r=>r.status==='rejected');
+    const expected = action==='repeat' ? ['Marcação já em curso. Aguarda um momento.'] : [
+      'A agenda foi alterada. Atualiza antes de continuar.',
+      'O aluno já tem uma marcação neste horário.',
+      'A marcação foi alterada. Atualiza a agenda antes de continuar.'
+    ];
+    if (results.length!==2 || !expected.includes(failure?.reason?.message)) throw Error('Unexpected rejection for '+action);
   }
   await oneWinner([promoteWaitlistEntry(owner,entry),promoteWaitlistEntry(owner,entry)]);
   if ((await getDocFromServer(wait)).exists()) throw Error('Waitlist entry still present');
@@ -111,8 +119,46 @@ async function main() {
   await oneWinner([manual(),manual()]);
   const added = await getOnlyBooking(sessionId);
   await checkBooking(1,undefined);
-  await removeBooking(owner,added.id,{booking:added});
+  // A different student takes the released place. Both operations must
+  // preserve a single occupied place regardless of the commit order.
+  const alternate = doc(db,'users',owner,'clients','synthetic-alternate');
+  await setDoc(alternate,{userId:owner,name:'Aluno Suplente',phone:'000000002',notes:'',active:true,newClient:false,...timestamps});
+  const waiting = {...entry, clientId:alternate.id, createdAtMillis:3};
+  await setDoc(wait,{...waitFields,clientId:alternate.id,createdAtMillis:waiting.createdAtMillis,...timestamps});
+  await Promise.all([removeBooking(owner,added.id,{booking:added}),promoteWaitlistEntry(owner,waiting)]);
+  const replacementBooking = await getOnlyBooking(sessionId);
+  if (replacementBooking.clientId!==alternate.id || (await getDocFromServer(wait)).exists())
+    throw Error('Waitlist substitution did not preserve the replacement');
+  await checkBooking(1,undefined);
+  await removeBooking(owner,replacementBooking.id,{booking:replacementBooking});
   await checkBooking(0,undefined);
+  // Distinct legacy IDs can both be moved to the same slot. One transfer
+  // must lose without changing its original request or counting a second seat.
+  const otherSlot = doc(db,'users',owner,'sessions','local-other');
+  await setDoc(otherSlot,{...baseSlot,bookedCount:0,...timestamps});
+  const requests = [session,otherSlot].map((slot,i)=>({
+    ...pending,id:'legacy-request-'+i,sessionId:slot.id
+  }));
+  for (const {id,...fields} of requests) await setDoc(doc(history,id),{...fields,...timestamps});
+  await oneWinner(requests.map(booking=>moveBooking(owner,booking,target.id)), 'legacy moves');
+  const afterMoves = (await getDocsFromServer(history)).docs;
+  const winner = afterMoves.find(d=>d.get('sessionId')===target.id);
+  const loser = requests.find(b=>b.id!==winner?.id)!;
+  const original = afterMoves.find(d=>d.id===loser.id);
+  if (afterMoves.length!==2 || winner?.get('status')!=='CONFIRMED' ||
+      original?.get('sessionId')!==loser.sessionId || original.get('status')!=='PENDING' ||
+      (await getDocFromServer(target)).get('bookedCount')!==1)
+    throw Error('Concurrent transfers changed the losing request or duplicated a place');
+  await removeBooking(owner,winner.id);
+  await oneWinner([moveBooking(owner,loser,target.id),
+    addManualBooking(owner,target.id,entry.weekKey,entry.clientId)], 'move and manual');
+  const afterManual = (await getDocsFromServer(history)).docs;
+  const placed = afterManual.filter(d=>d.get('sessionId')===target.id);
+  if (placed.length!==1 || placed[0].get('status')!=='CONFIRMED' ||
+      (await getDocFromServer(target)).get('bookedCount')!==1)
+    throw Error('Move and manual booking duplicated a place');
+  for (const booking of afterManual) await removeBooking(owner,booking.id);
+  if ((await getDocFromServer(target)).get('bookedCount')!==0) throw Error('Place not released');
   // A stale or disconnected student screen must not silently overwrite a newer booking.
   // This uses the real repository with synthetic owner auth and isolated SDK traffic.
   const reconnectWeek = '2026-W52';

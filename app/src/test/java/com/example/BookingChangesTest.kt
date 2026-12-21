@@ -2,7 +2,14 @@ package com.example
 
 import com.example.data.BookingAction
 import com.example.data.BookingChange
+import com.example.data.TrainerPlacement
+import com.example.data.TrainerPlacementGuard
 import com.example.data.model.BookingRecord
+import com.example.data.model.WaitlistEntryRecord
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
 import com.example.data.nextBookedCount
 import com.example.data.planBookingChange
 import com.example.data.planStudentWeek
@@ -15,6 +22,54 @@ class BookingChangesTest {
         clientId = "student", weekKey = "2026-W50", status = "PENDING", requestedAtMillis = 123L)
     private val confirmed = pending.copy(status = "CONFIRMED")
     private val cancelled = pending.copy(status = "CANCELLED")
+
+    @Test fun onlyConcurrentIdenticalTrainerActionsAreBlocked() = runBlocking {
+        val guard = TrainerPlacementGuard()
+        val owner = Any()
+        val manual = TrainerPlacement("target", "2026-W50", "student")
+        val wait = WaitlistEntryRecord(id = "wait", createdAtMillis = 123L)
+        for (request in listOf(manual, manual.copy(booking = pending),
+            manual.copy(booking = confirmed, swap = true), manual.copy(entry = wait))) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            var queries = 0
+            val first = async {
+                guard.run(owner, request) { queries++; entered.complete(Unit); release.await() }
+            }
+            entered.await()
+            repeat(2) {
+                val duplicate = runCatching { guard.run(owner, request.copy()) { queries++ } }
+                assertTrue(duplicate.exceptionOrNull() is IllegalStateException)
+            }
+            assertEquals(1, queries)
+            guard.run(Any(), request) { queries++ }
+            guard.run(owner, request.copy(clientId = "other")) { queries++ }
+            guard.run(owner, request.copy(weekKey = "2026-W51")) { queries++ }
+            guard.run(owner, request.copy(sessionId = "other")) { queries++ }
+            release.complete(Unit)
+            first.await()
+            guard.run(owner, request) { queries++ }
+            assertEquals(6, queries)
+        }
+    }
+
+    @Test fun changedRequestFailureAndCancellationAllowAnotherAttempt() = runBlocking {
+        val guard = TrainerPlacementGuard()
+        val owner = Any()
+        val move = TrainerPlacement("target", "2026-W50", "student", booking = pending)
+        val entered = CompletableDeferred<Unit>()
+        val first = async {
+            guard.run(owner, move) { entered.complete(Unit); CompletableDeferred<Unit>().await() }
+        }
+        entered.await()
+        guard.run(owner, move.copy(booking = confirmed)) { }
+        guard.run(owner, move.copy(booking = pending.copy(id = "another"))) { }
+        guard.run(owner, move.copy(swap = true)) { }
+        first.cancelAndJoin()
+        val failed = runCatching { guard.run(owner, move) { error("offline") } }
+        assertEquals("offline", failed.exceptionOrNull()?.message)
+        guard.run(owner, move) { }
+    }
 
     @Test fun repeatedConfirmationAndUndoCountOnce() {
         for (request in listOf(pending, pending.copy(status = "ALTERED"))) {

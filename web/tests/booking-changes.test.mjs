@@ -1,12 +1,58 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {planBookingChange, nextBookedCount} from '../src/services/bookingChanges.ts';
+import {planBookingChange, nextBookedCount, createTrainerPlacementGuard} from '../src/services/bookingChanges.ts';
 
 const pending = {id:'item',userId:'studio',clientId:'student',weekKey:'2026-W50',sessionId:'class',
   status:'PENDING',requestedAtMillis:123,attendanceStatus:''};
 const confirmed = {...pending,status:'CONFIRMED'};
 const cancelled = {...pending,status:'CANCELLED'};
 const plan = (mode,expected,live)=>planBookingChange('studio',mode,expected,live);
+
+test('only identical trainer commands in the same login are stopped before the query',async()=>{
+  const place = createTrainerPlacementGuard();
+  const owner = {uid:'studio'};
+  const args = [owner,'target','2026-W50','student'];
+  let queries = 0;
+  for (const source of [
+    {kind:'manual'}, {kind:'move',booking:pending}, {kind:'swap',booking:confirmed},
+    {kind:'waitlist',entry:{...pending,createdAtMillis:123}}
+  ]) {
+    let release;
+    const block = new Promise(resolve=>{ release=resolve; });
+    const before = queries;
+    const query = async()=>{ queries++; };
+    const first = place(...args,source,async()=>{ queries++; await block; });
+    await assert.rejects(place(...args,structuredClone(source),query),/em curso/);
+    await assert.rejects(place(...args,source,query),/em curso/);
+    assert.equal(queries,before+1);
+    await place({uid:'studio'},...args.slice(1),source,query);
+    await place({uid:'other'},...args.slice(1),source,query);
+    await place(owner,'other','2026-W50','student',source,query);
+    await place(owner,'target','2026-W51','student',source,query);
+    await place(owner,'target','2026-W50','other',source,query);
+    release();
+    await first;
+    await place(...args,source,query);
+    assert.equal(queries,before+7);
+  }
+});
+
+test('different booking revisions and origins are checked independently, including after failure',async()=>{
+  const place = createTrainerPlacementGuard();
+  const args = [{uid:'studio'},'target','2026-W50','student'];
+  const origin = {kind:'move',booking:pending};
+  const ok = async()=>{};
+  await place(...args,origin,async()=>{
+    for (const change of [{id:'another'},{status:'CONFIRMED'},{makeup:false},
+      {attendanceStatus:'PRESENT'},{requestedAtMillis:124}]) {
+      await place(...args,{kind:'move',booking:{...pending,...change}},ok);
+    }
+    await place(...args,{kind:'swap',booking:pending},ok);
+    await place(...args,{kind:'manual'},ok);
+  });
+  await assert.rejects(place(...args,origin,async()=>{throw Error('offline');}),/offline/);
+  await place(...args,origin,ok);
+});
 
 test('a concurrent second confirmation does not count the booking twice',()=>{
   for (const status of ['PENDING','ALTERED']) {

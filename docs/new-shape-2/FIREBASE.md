@@ -1,6 +1,6 @@
 # Firebase — otimização
 
-Objetivo: reduzir operações faturáveis sem perder funcionalidades, frescura dos dados ou segurança; 0 € adicionais. Nenhuma redução medida até ao momento.
+Objetivo: reduzir operações faturáveis sem perder funcionalidades, frescura dos dados ou segurança; 0 € adicionais. Há medições em emuladores para operações específicas. O impacto na faturação continua por determinar.
 
 Ficheiros iniciais: web/src/services/firestoreRepository.ts, app/src/main/java/com/example/data/FirestoreStudioRepository.kt, app/src/main/java/com/example/ui/NewShapeViewModel.kt, web/src/firebase.ts, firebase.json.
 
@@ -123,3 +123,23 @@ O portal usa a mesma leitura da resposta para rejeitar uma seleção que apagari
 A [matriz de 10 830 combinações](TESTS.md) verifica também as operações sem efeito. Os 489 casos aceites sem escritas e as 4 776 recusas sem escritas correspondem à seleção de cenários no teste. A sua proporção não estima a frequência real de utilização.
 
 Na web, a criação de um aviso pelo treinador passa a depender de uma transação com ligação ao servidor. Acrescenta uma leitura por tentativa para impedir a substituição de um aviso existente. A data da primeira leitura de cada aluno é preservada. A atualização do calendário ao domingo e o filtro de pesquisa trabalham com os dados já carregados.
+
+## NS-TASK-005 — marcação manual repetida, 21 de dezembro de 2026
+
+Medição local com o SDK ligado a emuladores e dados fictícios, recolhida antes da reposição da máquina. A amostra web incluiu 24 registos de outra semana fora da consulta e `n` registos anteriores do aluno na semana de destino. Repetiu-se `addManualBooking` uma vez ou com dois pedidos simultâneos na mesma instância. A comparação parte da correção de concorrência de 16 de dezembro.
+
+| Web | n | Pedidos | Consultas | Documentos devolvidos | Tentativas de transação | Leituras na transação |
+|---|---|---|---|---|---|---|
+| Antes e depois | 0, 2 ou 7 | 1 | 1 | n | 1 | n + 3 |
+| Antes do bloqueio local | 0, 2 ou 7 | 2 | 2 | 2 × n | 3 | 7 + 3 × n |
+| Com bloqueio local | 0, 2 ou 7 | 2 | 1 | n | 1 | n + 3 |
+
+Com sete registos e dois pedidos, as leituras dentro da transação passaram de 28 para 10. As consultas passaram de duas para uma, devolvendo sete documentos no total em vez de catorze.
+
+| Android em Robolectric, sete registos | Consultas | Documentos devolvidos | Tentativas | Leituras na transação |
+|---|---|---|---|---|
+| Um pedido | 1 | 7 | 1 | 10 |
+| Dois pedidos na mesma instância | 1 | 7 | 1 | 10 |
+| Dois repositórios com o mesmo SDK e sessão | 2 | 14 | 3 | 21 |
+
+No ensaio Android observou-se uma confirmação e preservaram-se os sete registos anteriores. Depois da remoção, a ocupação do destino voltou a zero. Os totais de `tx.get` incluem documentos inexistentes e repetições. As consultas estão contabilizadas à parte. Excluem-se a preparação, a autenticação, as leituras das regras e as subscrições. A ordem de execução pode alterar as repetições. A amostra não permite estimar poupança global nem leituras faturadas.
