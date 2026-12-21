@@ -15,22 +15,41 @@ adb shell 'iptables -S NS_TEST_EGRESS && ip6tables -S NS_TEST_EGRESS'
 # Both APK manifests have already passed verify-sandbox-apk.py. Never uninstall
 # between phases. Only emit the test outcome, not the UI tree or account details.
 if [[ "${NS_ANDROID_API:?}" == 37 ]]; then
-    run_update_phase() {
-        local result
-        result=$(adb shell am instrument -w -e class com.example.SandboxUpdateTest \
-            -e nsPhase "$1" com.aistudio.newshape.kxmpzq.sandbox.test/androidx.test.runner.AndroidJUnitRunner)
-        if ! tr -d '\r' <<<"$result" | grep -Fxq 'OK (1 test)'; then
-            echo "::error::Sandbox session check failed ($1 update)"
+    # Restart only adbd as the standard shell user. The guest firewall stays
+    # in place. Abort if the emulator rebooted or the package service is down.
+    boot_count=$(adb shell settings get global boot_count | tr -d '\r')
+    [[ "$boot_count" =~ ^[0-9]+$ ]]
+    adb unroot
+    timeout 60 adb wait-for-device
+    test "$(adb shell id -u | tr -d '\r')" = 2000
+    test "$(adb shell settings get global boot_count | tr -d '\r')" = "$boot_count"
+    adb shell pm path android | grep -q '^package:'
+
+    run_instrumentation() {
+        local label=$1 expected=$2 result
+        shift 2
+        result=$(timeout 240 adb shell am instrument -w "$@" \
+            com.aistudio.newshape.kxmpzq.sandbox.test/androidx.test.runner.AndroidJUnitRunner)
+        if ! grep -Fxq "OK ($expected)" <<<"${result//$'\r'/}"; then
+            echo "::error::Android instrumented test failed ($label)"
+            grep -Eo '(SandboxUpdateTest|SandboxFirebaseInstrumentedTest|StudentHomeAchievementsTest)\.kt:[0-9]+|[A-Za-z]+(Exception|Error)' <<<"$result" | sort -u | head -15 || true
             exit 1
         fi
-        echo "PASS: pending trainer session $1 update"
+        echo "PASS: $label ($expected)"
     }
 
-    adb install -t previous-sandbox/app/build/outputs/apk/debug/app-debug.apk
-    adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-    run_update_phase before
-    adb install -r -t app/build/outputs/apk/debug/app-debug.apk
-    run_update_phase after
+    # Copy each APK completely before invoking the Android 17 package manager.
+    adb install --no-streaming -t previous-sandbox/app/build/outputs/apk/debug/app-debug.apk
+    adb install --no-streaming -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+    run_instrumentation 'pending trainer session before update' '1 test' \
+        -e class com.example.SandboxUpdateTest -e nsPhase before
+    adb install --no-streaming -r -t app/build/outputs/apk/debug/app-debug.apk
+    run_instrumentation 'pending trainer session after update' '1 test' \
+        -e class com.example.SandboxUpdateTest -e nsPhase after
+    # Keep the upgraded installation for these tests instead of reinstalling via Gradle.
+    run_instrumentation 'Firebase, bookings and student achievements' '4 tests' \
+        -e class com.example.SandboxFirebaseInstrumentedTest,com.example.StudentHomeAchievementsTest
+    exit 0
 fi
 
 # Restrict to the known test package and synthetic instrumentation tests.
