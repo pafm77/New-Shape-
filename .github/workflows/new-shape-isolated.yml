@@ -164,9 +164,22 @@ jobs:
   android-runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - release: '14'
+            api: '34'
+            platform: android-34
+          - release: '17'
+            api: '37'
+            platform: android-37.0
     env:
       CI: 'true'
       GCP_PROJECT: demo-new-shape
+      NS_ANDROID_RELEASE: ${{ matrix.release }}
+      NS_ANDROID_API: ${{ matrix.api }}
+      NS_SYSTEM_IMAGE: system-images;${{ matrix.platform }};google_apis;x86_64
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -180,11 +193,11 @@ jobs:
           export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           test -e /dev/kvm
           sudo chmod a+rw /dev/kvm
-          sdkmanager "platforms;android-36.1" "emulator" "system-images;android-34;google_apis;x86_64"
+          sdkmanager "platforms;android-36.1" "emulator" "$NS_SYSTEM_IMAGE"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/ns-avds"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          echo no | avdmanager create avd --force --name ns_sandbox --package "system-images;android-34;google_apis;x86_64" --path "$ANDROID_AVD_HOME/ns_sandbox.avd"
+          echo no | avdmanager create avd --force --name ns_sandbox --package "$NS_SYSTEM_IMAGE" --path "$ANDROID_AVD_HOME/ns_sandbox.avd"
           test -f "$ANDROID_AVD_HOME/ns_sandbox.ini"
           test -f "$ANDROID_AVD_HOME/ns_sandbox.avd/config.ini"
           emulator -list-avds | grep -Fx ns_sandbox
@@ -192,6 +205,22 @@ jobs:
           bash scripts/check-android-build.sh device
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/ns-android-manifest.xml"
           python3 scripts/verify-sandbox-apk.py "$RUNNER_TEMP/ns-android-manifest.xml"
+      - name: Fetch the pinned earlier sandbox for the Android 17 update test
+        if: matrix.api == '37'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 227318beec4794ec6ee186d892ef35575da57bf5
+          path: previous-sandbox
+          persist-credentials: false
+      - name: Build and verify the earlier sandbox with the same debug key
+        if: matrix.api == '37'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          (cd previous-sandbox && bash scripts/check-android-build.sh device)
+          apk=previous-sandbox/app/build/outputs/apk/debug/app-debug.apk
+          apkanalyzer manifest print "$apk" > "$RUNNER_TEMP/ns-previous-manifest.xml"
+          python3 scripts/verify-sandbox-apk.py "$RUNNER_TEMP/ns-previous-manifest.xml"
       - name: Test Android SDK on local emulators only
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
@@ -211,4 +240,9 @@ jobs:
             sleep 2
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          release=$(adb shell getprop ro.build.version.release | tr -d '\r')
+          api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+          test "$release" = "$NS_ANDROID_RELEASE"
+          test "$api" = "$NS_ANDROID_API"
+          echo "Verified Android $release (API $api) on the running emulator"
           "$RUNNER_TEMP/ns-android/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "bash scripts/android-emulator-smoke.sh"

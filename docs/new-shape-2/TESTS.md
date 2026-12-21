@@ -230,3 +230,11 @@ Foram executados em JVM, com JDK 21, JUnit, `RobolectricTestRunner` e `@Config(s
 Dois cenários temporários de Compose avançaram o relógio de Lisboa um minuto a partir de sábado, 28 de março de 2026, às 23h59m40s. Num cenário, a semana seguinte estava publicada. No outro, só ficou disponível após a passagem para domingo. Os dois passaram. Estes seis ensaios adicionais não entram no total de 42 testes.
 
 Falta executar os APK num dispositivo Android virtual com KVM. A execução em JVM não comprova instalação, arranque e interação num dispositivo. A referência publicada anteriormente no GitHub não inclui estas alterações locais.
+
+## NS-TASK-006 — Android 14 e 17, 21 de dezembro de 2026
+
+Na branch `development/new-shape-2`, o [CI 50780482364](https://github.com/pafm77/New-Shape-/actions/runs/50780482364) da base `8399a95971c316945f59fd2e51687e8a040e9968` passou os cinco trabalhos, incluindo quatro testes num dispositivo virtual Android 14. A nova matriz de `.github/workflows/new-shape-isolated.yml` mantém esse dispositivo e acrescenta Android 17. Cada executor confirma no sistema arrancado a versão e a API esperadas (14/34 ou 17/37). Os testes continuam restritos à aplicação de teste e aos emuladores locais com dados fictícios.
+
+No Android 17, `scripts/android-emulator-smoke.sh` instala a versão de teste de `227318beec4794ec6ee186d892ef35575da57bf5`. O teste `app/src/androidTest/java/com/example/SandboxUpdateTest.kt` abre a atividade principal, entra com um treinador fictício e verifica o ecrã de aprovação pendente. Após instalar o novo APK com `adb install -r`, o teste abre a aplicação noutro processo e exige a mesma conta e o mesmo estado sem voltar a iniciar sessão. As duas fases têm de passar. Seguem-se os ensaios de autenticação, agenda e conquistas do aluno.
+
+Os dois APK usam o mesmo identificador de teste, a chave de depuração desse executor e o mesmo código de versão. O ensaio cobre a substituição direta de APK no dispositivo virtual. Não comprova uma atualização distribuída pela loja, a assinatura dos APK em circulação ou o comportamento de todos os aparelhos físicos. Sem alteração do código da aplicação, das permissões do projeto ou da publicação. Custo adicional previsto de 0 € com executores públicos padrão.
