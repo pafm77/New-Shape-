@@ -197,9 +197,17 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/ns-avds"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          echo no | avdmanager create avd --force --name ns_sandbox --package "$NS_SYSTEM_IMAGE" --path "$ANDROID_AVD_HOME/ns_sandbox.avd"
+          device_args=()
+          if [[ "$NS_ANDROID_API" == 37 ]]; then device_args=(--device pixel_6); fi
+          echo no | avdmanager create avd --force --name ns_sandbox --package "$NS_SYSTEM_IMAGE" --path "$ANDROID_AVD_HOME/ns_sandbox.avd" "${device_args[@]}"
           test -f "$ANDROID_AVD_HOME/ns_sandbox.ini"
-          test -f "$ANDROID_AVD_HOME/ns_sandbox.avd/config.ini"
+          config="$ANDROID_AVD_HOME/ns_sandbox.avd/config.ini"
+          test -f "$config"
+          if [[ "$NS_ANDROID_API" == 37 ]]; then
+            # The generic API 37 profile booted with a 64 MB Dalvik heap.
+            sed -i -E '/^(vm\.heapSize|hw\.ramSize|hw\.cpu\.ncore)\s*=/d' "$config"
+            printf '\nvm.heapSize=512\nhw.ramSize=4096\nhw.cpu.ncore=2\n' >> "$config"
+          fi
           emulator -list-avds | grep -Fx ns_sandbox
           npm install --prefix "$RUNNER_TEMP/ns-android" --no-audit --no-fund --save-exact firebase-tools@14.27.0
           bash scripts/check-android-build.sh device
@@ -230,16 +238,23 @@ jobs:
           emulator -list-avds | grep -Fx ns_sandbox
           emulator -accel-check
           adb start-server
-          emulator -avd ns_sandbox -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -gpu software > "$RUNNER_TEMP/ns-emulator.log" 2>&1 &
+          emulator -avd ns_sandbox -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -gpu software -show-kernel > "$RUNNER_TEMP/ns-emulator.log" 2>&1 &
           EMULATOR_PID=$!
-          trap 'tail -n 100 "$RUNNER_TEMP/ns-emulator.log" || true; adb -s emulator-5554 emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
+          trap 'timeout 10 adb -s emulator-5554 emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
           export ANDROID_SERIAL=emulator-5554
           for i in $(seq 1 150); do
-            kill -0 "$EMULATOR_PID" || { echo "Emulator exited before boot"; exit 1; }
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
+            kill -0 "$EMULATOR_PID" || break
+            if [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
+            if (( i % 30 == 0 )) && adb devices | grep -Eq '^emulator-5554[[:space:]]+offline'; then
+              timeout 10 adb reconnect offline || true
+            fi
             sleep 2
           done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          if [ "$(timeout 5 adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]; then
+            echo "::error::Android $NS_ANDROID_RELEASE did not finish booting before APK install"
+            grep -Ei 'panic|out of memory|fatal|failed to mount|heapsize|boot failed|^ERROR|killed process|invalid opcode|rebooting|not supported' "$RUNNER_TEMP/ns-emulator.log" | tail -25 || true
+            exit 1
+          fi
           release=$(adb shell getprop ro.build.version.release | tr -d '\r')
           api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
           test "$release" = "$NS_ANDROID_RELEASE"
