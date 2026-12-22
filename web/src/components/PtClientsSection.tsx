@@ -256,9 +256,6 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
             workoutPlans={workoutPlans}
             workoutPlanItems={workoutPlanItems}
             workoutLoadLogs={workoutLoadLogs}
-            trainingReady={trainingReady}
-            assessmentsReady={assessmentsReady}
-            onLoadProfileData={onLoadProfileData}
             currentMonthYear={currentMonthYear}
             currentMonthLabel={currentMonthLabel}
             onBack={() => setSelectedClientId(null)}
