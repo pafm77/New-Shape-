@@ -31,6 +31,8 @@ import com.example.data.model.PtNotificationRecord
 import com.example.notifications.WorkoutNotificationHelper
 import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
+import com.example.ui.components.FloatingPillBottomBar
+import com.example.ui.components.FloatingPillNavItem
 import com.example.ui.components.GoldPrimaryButton
 import com.example.ui.components.NewShapeLogo
 import com.example.ui.components.StatusPill
@@ -337,73 +339,30 @@ fun PtMainScaffold(
             },
             bottomBar = {
                 if (!isWide) {
-                    Surface(
-                        color = CharcoalSurface,
-                        tonalElevation = 4.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.navigationBars),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            NavigationBar(
-                                modifier = Modifier.widthIn(max = 520.dp),
-                                containerColor = Color.Transparent,
-                                tonalElevation = 0.dp,
-                                windowInsets = WindowInsets(0, 0, 0, 0)
-                            ) {
-                                navItems.forEachIndexed { idx, (label, icon, tag) ->
-                                    val badgeCount = when (idx) {
-                                        0 -> state.pendingQueue.size
-                                        4 -> if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0
-                                        else -> 0
-                                    }
-                                    NavigationBarItem(
-                                        selected = selectedTab == idx,
-                                        onClick = {
-                                            selectedTab = idx
-                                            if (idx != 4) {
-                                                mgmtInitialSubTab = 0
-                                            }
-                                        },
-                                        modifier = Modifier.testTag(tag),
-                                        icon = {
-                                            BadgedBox(
-                                                badge = {
-                                                    if (badgeCount > 0) {
-                                                        Badge(containerColor = NewShapeGold, contentColor = TextOnGold) {
-                                                            Text(badgeCount.toString())
-                                                        }
-                                                    }
-                                                }
-                                            ) {
-                                                Icon(icon, contentDescription = label)
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = label,
-                                                fontSize = 10.sp,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = NewShapeGold,
-                                            selectedTextColor = NewShapeGold,
-                                            indicatorColor = NewShapeGoldMuted,
-                                            unselectedIconColor = TextSecondaryDark,
-                                            unselectedTextColor = TextSecondaryDark
-                                        )
-                                    )
-                                }
+                    FloatingPillBottomBar(
+                        items = navItems.mapIndexed { idx, (label, icon, tag) ->
+                            val badgeCount = when (idx) {
+                                0 -> state.pendingQueue.size
+                                4 -> if (state.isSuperAdmin) state.pendingPtApprovalsCount else 0
+                                else -> 0
                             }
-                        }
-                    }
+                            FloatingPillNavItem(
+                                label = label,
+                                icon = icon,
+                                testTag = tag,
+                                badgeCount = badgeCount
+                            )
+                        },
+                        selectedIndex = selectedTab,
+                        onSelect = { idx ->
+                            selectedTab = idx
+                            if (idx != 4) {
+                                mgmtInitialSubTab = 0
+                            }
+                        },
+                        maxWidth = 520.dp,
+                        labelFontSize = 10.sp
+                    )
                 }
             }
         ) { innerPadding ->

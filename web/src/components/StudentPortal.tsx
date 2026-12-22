@@ -697,7 +697,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   );
 
   return (
-    <div className="min-h-screen bg-[#121214] text-[#F4F4F5] pb-24 lg:pb-0 lg:flex">
+    <div className="min-h-screen bg-[#121214] text-[#F4F4F5] pb-28 lg:pb-0 lg:flex">
       {/* Desktop Sidebar — Idêntica ao Painel PT */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-[#323238] bg-[#18181B] p-4">
         <div className="mb-6">
@@ -1454,12 +1454,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
         </main>
       </div>
 
-      {/* Mobile Bottom Nav — 3 abas centradas */}
+      {/* Mobile Bottom Nav — Floating Pill Capsule (3 abas centradas) */}
       <nav
         aria-label="Navegação do aluno"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#323238] bg-[#18181B]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2 lg:hidden"
       >
-        <div className="mx-auto grid w-full max-w-sm grid-cols-3 items-center px-3 py-1.5">
+        <div className="pointer-events-auto mx-auto grid w-full max-w-sm grid-cols-3 items-center gap-1 rounded-full border border-[#323238] bg-[#18181B]/95 p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-xl">
           {navItems.map((item) => {
             const isActive = tab === item.id;
             return (
@@ -1468,18 +1468,16 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 type="button"
                 onClick={() => setTab(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-1 text-center text-[11px] font-bold transition-colors ${
-                  isActive ? 'text-[#FACC15]' : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
+                className={`flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-full px-2 py-2 text-center text-[11px] font-bold transition-all duration-200 ${
+                  isActive
+                    ? 'bg-[#3D3314] text-[#FACC15]'
+                    : 'bg-transparent text-[#A1A1AA] hover:text-[#F4F4F5]'
                 }`}
               >
-                <span
-                  className={`relative inline-flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
-                    isActive ? 'bg-[#3D3314]' : 'bg-transparent'
-                  }`}
-                >
+                <span className="relative inline-flex items-center justify-center">
                   {item.icon}
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="absolute -right-1 -top-1 flex min-w-[16px] items-center justify-center rounded-full bg-[#EAB308] px-1 text-[9px] font-extrabold leading-4 text-[#121214] shadow-sm">
+                    <span className="absolute -right-2.5 -top-1.5 flex min-w-[16px] items-center justify-center rounded-full bg-[#EAB308] px-1 text-[9px] font-extrabold leading-4 text-[#121214] shadow-sm">
                       {item.badge > 99 ? '99+' : item.badge}
                     </span>
                   )}
