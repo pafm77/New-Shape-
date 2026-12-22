@@ -9,6 +9,7 @@ import { formatShortDate } from '../data/seedCatalog';
 
 export interface ExerciseLastLoadInfo {
   load: string;
+  repsDone: string;
   loggedAtMillis: number;
   sourceLabel: string;
   isFromHistory: boolean;
@@ -56,9 +57,11 @@ export function resolveLastExerciseLoad(params: {
 
   // 1. Direct lastLoadKg or execution baseline on this plan item
   const directLast = (baselineLoadOverride ?? item.lastLoadKg ?? '').trim();
+  const directReps = (item.lastRepsDone ?? '').trim();
   if (directLast) {
     return {
       load: directLast,
+      repsDone: directReps,
       loggedAtMillis: item.lastLoggedAtMillis || 0,
       sourceLabel: 'Último treino neste plano',
       isFromHistory: true,
@@ -69,6 +72,7 @@ export function resolveLastExerciseLoad(params: {
   // 2. Search historical workout plan items for this same student & exercise across other plans
   interface Candidate {
     load: string;
+    repsDone: string;
     timestamp: number;
     loggedAtMillis: number;
     planTitle: string;
@@ -87,12 +91,14 @@ export function resolveLastExerciseLoad(params: {
     if (!sameExercise) return;
 
     const loadCandidate = (other.lastLoadKg || other.loadKg || '').trim();
-    if (!loadCandidate) return;
+    const repsCandidate = (other.lastRepsDone || '').trim();
+    if (!loadCandidate && !repsCandidate) return;
 
     const loggedTs = other.lastLoggedAtMillis || 0;
     const sortTs = loggedTs > 0 ? loggedTs : plan.createdAtMillis || 0;
     candidates.push({
       load: loadCandidate,
+      repsDone: repsCandidate,
       timestamp: sortTs,
       loggedAtMillis: loggedTs,
       planTitle: plan.title,
@@ -104,6 +110,7 @@ export function resolveLastExerciseLoad(params: {
     const best = candidates[0];
     return {
       load: best.load,
+      repsDone: directReps || best.repsDone,
       loggedAtMillis: best.loggedAtMillis,
       sourceLabel: `Histórico · ${best.planTitle}`,
       isFromHistory: true,
@@ -111,20 +118,22 @@ export function resolveLastExerciseLoad(params: {
     };
   }
 
-  // 3. Fallback to current loadKg on this item if the student/PT has already entered a load
+  // 3. Fallback to current loadKg or lastRepsDone on this item
   const fallbackLoad = (item.loadKg || '').trim();
-  if (fallbackLoad) {
+  if (fallbackLoad || directReps) {
     return {
       load: fallbackLoad,
+      repsDone: directReps,
       loggedAtMillis: item.lastLoggedAtMillis || 0,
       sourceLabel: item.lastLoggedAtMillis ? 'Último registo do aluno' : 'Carga atual definida no plano',
       isFromHistory: Boolean(item.lastLoggedAtMillis),
-      deltaKg: 0,
+      deltaKg: fallbackLoad ? 0 : null,
     };
   }
 
   return {
     load: '',
+    repsDone: '',
     loggedAtMillis: 0,
     sourceLabel: 'Ainda sem histórico registado',
     isFromHistory: false,
@@ -208,6 +217,15 @@ export const ExerciseLastLoadBadge: React.FC<ExerciseLastLoadBadgeProps> = ({
   }, [open]);
 
   const hasLoad = Boolean(info.load);
+  const hasReps = Boolean(info.repsDone);
+  const hasRecord = hasLoad || hasReps;
+  const compactRecordLabel = hasLoad && hasReps
+    ? `${info.load} × ${info.repsDone}`
+    : hasLoad
+    ? info.load
+    : hasReps
+    ? `${info.repsDone} reps`
+    : '—';
 
   return (
     <div className="inline-flex flex-wrap items-center gap-1.5">
@@ -225,12 +243,12 @@ export const ExerciseLastLoadBadge: React.FC<ExerciseLastLoadBadgeProps> = ({
           }}
           aria-expanded={open}
           aria-label={
-            hasLoad
-              ? `Carga do último treino em ${item.exerciseName}: ${info.load}`
+            hasRecord
+              ? `Registo do último treino em ${item.exerciseName}: ${compactRecordLabel}`
               : `Sem histórico de carga para ${item.exerciseName}`
           }
           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
-            hasLoad
+            hasRecord
               ? emphasize
                 ? 'border-[#EAB308] bg-[#3D3314] text-[#FACC15] shadow-sm'
                 : 'border-[#EAB308]/45 bg-[#3D3314]/55 text-[#FACC15] hover:border-[#EAB308]'
@@ -239,7 +257,7 @@ export const ExerciseLastLoadBadge: React.FC<ExerciseLastLoadBadgeProps> = ({
         >
           <History className="h-3 w-3 shrink-0" />
           <span>
-            {hasLoad ? `Últ. treino: ${info.load}` : 'Últ. treino: —'}
+            {hasRecord ? `Últ. treino: ${compactRecordLabel}` : 'Últ. treino: —'}
           </span>
           {info.deltaKg !== null && info.deltaKg !== 0 && (
             <span
@@ -284,6 +302,12 @@ export const ExerciseLastLoadBadge: React.FC<ExerciseLastLoadBadgeProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#A1A1AA]">Carga atual:</span>
                   <span className="font-bold text-[#F4F4F5]">{item.loadKg}</span>
+                </div>
+              )}
+              {hasReps && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#A1A1AA]">Reps feitas:</span>
+                  <span className="font-bold text-[#FACC15]">{info.repsDone}</span>
                 </div>
               )}
               {prStats.bestKg > 0 && (
