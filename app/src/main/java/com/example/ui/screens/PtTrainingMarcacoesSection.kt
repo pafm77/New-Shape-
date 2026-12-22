@@ -137,6 +137,13 @@ internal fun PtTrainingMarcacoesSection(
             matchesStatus && matches(c)
         }
     }
+    val queryMatchesInAllCount = remember(activeClients, searchQuery, bookingStatusFilter) {
+        if (searchQuery.isBlank() || bookingStatusFilter == "ALL") 0
+        else {
+            val matches = bookingClientFilter(searchQuery)
+            activeClients.count { matches(it) }
+        }
+    }
     val selectedClient = selectedBookingClient(filteredClients, selectedClientId)
 
     var clientMenuExpanded by remember { mutableStateOf(false) }
@@ -399,6 +406,70 @@ internal fun PtTrainingMarcacoesSection(
                     modifier = Modifier.fillMaxWidth().testTag("pt_training_marcacoes_search"),
                     colors = darkFieldColors()
                 )
+
+                if (searchQuery.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    if (filteredClients.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            filteredClients.take(8).forEach { client ->
+                                val isSel = selectedClient?.id == client.id
+                                FilterChip(
+                                    selected = isSel,
+                                    onClick = { onSelectClient(client.id) },
+                                    label = { Text(client.name, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = NewShapeGold,
+                                        selectedLabelColor = TextOnGold
+                                    )
+                                )
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = ObsidianBg,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, HairlineBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (bookingStatusFilter != "ALL" && queryMatchesInAllCount > 0) {
+                                        "Nenhum neste filtro ($queryMatchesInAllCount em Todos)"
+                                    } else {
+                                        "Nenhum aluno encontrado para \"${searchQuery.trim()}\""
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondaryDark,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (bookingStatusFilter != "ALL" && queryMatchesInAllCount > 0) {
+                                    TextButton(
+                                        onClick = { bookingStatusFilter = "ALL" },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            "Ver em Todos",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = NewShapeGoldBright
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Spacer(Modifier.height(8.dp))
 
