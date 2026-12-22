@@ -34,6 +34,7 @@ import kotlin.math.round
 
 data class ExerciseLastLoadInfo(
     val load: String,
+    val repsDone: String,
     val loggedAtMillis: Long,
     val sourceLabel: String,
     val deltaKg: Double?
@@ -66,9 +67,11 @@ fun resolveLastExerciseLoad(
 
     // 1. Direct lastLoadKg stored on this item
     val directLast = item.lastLoadKg.trim()
+    val directReps = item.lastRepsDone.trim()
     if (directLast.isNotBlank()) {
         return ExerciseLastLoadInfo(
             load = directLast,
+            repsDone = directReps,
             loggedAtMillis = item.lastLoggedAtMillis,
             sourceLabel = "Último treino neste plano",
             deltaKg = computeDelta(directLast)
@@ -81,6 +84,7 @@ fun resolveLastExerciseLoad(
 
     data class HistoricalCandidate(
         val load: String,
+        val repsDone: String,
         val sortTs: Long,
         val loggedAtMillis: Long,
         val planTitle: String
@@ -95,10 +99,12 @@ fun resolveLastExerciseLoad(
                 normalizeExerciseKey(other.exerciseName) == targetName
             if (!sameEx) return@mapNotNull null
             val candidateLoad = other.lastLoadKg.ifBlank { other.loadKg }.trim()
-            if (candidateLoad.isBlank()) return@mapNotNull null
+            val candidateReps = other.lastRepsDone.trim()
+            if (candidateLoad.isBlank() && candidateReps.isBlank()) return@mapNotNull null
             val ts = if (other.lastLoggedAtMillis > 0L) other.lastLoggedAtMillis else plan.createdAtMillis
             HistoricalCandidate(
                 load = candidateLoad,
+                repsDone = candidateReps,
                 sortTs = ts,
                 loggedAtMillis = other.lastLoggedAtMillis,
                 planTitle = plan.title
@@ -109,25 +115,28 @@ fun resolveLastExerciseLoad(
     if (bestHistory != null) {
         return ExerciseLastLoadInfo(
             load = bestHistory.load,
+            repsDone = directReps.ifBlank { bestHistory.repsDone },
             loggedAtMillis = bestHistory.loggedAtMillis,
             sourceLabel = "Histórico · ${bestHistory.planTitle}",
             deltaKg = computeDelta(bestHistory.load)
         )
     }
 
-    // 3. Fallback to current loadKg defined on this plan item
+    // 3. Fallback to current loadKg or lastRepsDone defined on this plan item
     val fallback = item.loadKg.trim()
-    if (fallback.isNotBlank()) {
+    if (fallback.isNotBlank() || directReps.isNotBlank()) {
         return ExerciseLastLoadInfo(
             load = fallback,
+            repsDone = directReps,
             loggedAtMillis = item.lastLoggedAtMillis,
             sourceLabel = if (item.lastLoggedAtMillis > 0L) "Último registo do aluno" else "Carga atual definida no plano",
-            deltaKg = 0.0
+            deltaKg = if (fallback.isNotBlank()) 0.0 else null
         )
     }
 
     return ExerciseLastLoadInfo(
         load = "",
+        repsDone = "",
         loggedAtMillis = 0L,
         sourceLabel = "Ainda sem histórico registado",
         deltaKg = null
@@ -167,6 +176,14 @@ fun ExerciseLastLoadBadge(
     }
     var expanded by remember(item.id) { mutableStateOf(false) }
     val hasLoad = info.load.isNotBlank()
+    val hasReps = info.repsDone.isNotBlank()
+    val hasRecord = hasLoad || hasReps
+    val compactLabel = when {
+        hasLoad && hasReps -> "${info.load} × ${info.repsDone}"
+        hasLoad -> info.load
+        hasReps -> "${info.repsDone} reps"
+        else -> "—"
+    }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -176,14 +193,14 @@ fun ExerciseLastLoadBadge(
         ) {
             Surface(
                 color = when {
-                    hasLoad && emphasize -> NewShapeGoldMuted
-                    hasLoad -> NewShapeGoldMuted.copy(alpha = 0.65f)
+                    hasRecord && emphasize -> NewShapeGoldMuted
+                    hasRecord -> NewShapeGoldMuted.copy(alpha = 0.65f)
                     else -> ElevatedCharcoal
                 },
                 shape = RoundedCornerShape(999.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (hasLoad) NewShapeGold.copy(alpha = if (emphasize) 0.9f else 0.5f) else HairlineBorder
+                    if (hasRecord) NewShapeGold.copy(alpha = if (emphasize) 0.9f else 0.5f) else HairlineBorder
                 ),
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
@@ -197,15 +214,15 @@ fun ExerciseLastLoadBadge(
                 ) {
                     Icon(
                         imageVector = Icons.Default.History,
-                        contentDescription = "Carga do último treino",
-                        tint = if (hasLoad) NewShapeGoldBright else TextSecondaryDark,
+                        contentDescription = "Registo do último treino",
+                        tint = if (hasRecord) NewShapeGoldBright else TextSecondaryDark,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
-                        text = if (hasLoad) "Últ. treino: ${info.load}" else "Últ. treino: —",
+                        text = if (hasRecord) "Últ. treino: $compactLabel" else "Últ. treino: —",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (hasLoad) NewShapeGoldBright else TextSecondaryDark
+                        color = if (hasRecord) NewShapeGoldBright else TextSecondaryDark
                     )
                     val delta = info.deltaKg
                     if (delta != null && delta != 0.0) {
@@ -221,7 +238,7 @@ fun ExerciseLastLoadBadge(
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = "Ver detalhes do histórico de carga",
-                        tint = if (hasLoad) NewShapeGoldBright.copy(alpha = 0.8f) else TextSecondaryDark,
+                        tint = if (hasRecord) NewShapeGoldBright.copy(alpha = 0.8f) else TextSecondaryDark,
                         modifier = Modifier.size(13.dp)
                     )
                 }
@@ -315,6 +332,20 @@ fun ExerciseLastLoadBadge(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = TextPrimaryDark
+                            )
+                        }
+                    }
+                    if (hasReps) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Reps feitas:", style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+                            Text(
+                                text = info.repsDone,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = NewShapeGoldBright
                             )
                         }
                     }
