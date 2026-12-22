@@ -160,41 +160,56 @@ try {
     }
   }
   async function checkAchievements(email, ownClient, phone) {
+    stage = 'achievements: sign in';
     await signIn(email);
+    stage = 'achievements: open clients';
     await page.locator('aside').getByRole('button',{name:'Alunos',exact:true}).click({timeout:30000});
+    stage = 'achievements: client heading';
     await page.getByRole('heading',{name:ownClient,exact:true}).waitFor({timeout:30000});
+    stage = 'achievements: student preview';
     await page.locator('aside').getByRole('button',{name:'Vista Aluno',exact:true}).click();
     await page.getByRole('button',{name:'Área do Aluno',exact:true}).click();
     await page.getByPlaceholder('912 345 678').fill(phone);
     await page.getByRole('button',{name:'Continuar',exact:true}).click();
+    stage = 'achievements: skip PIN';
     await page.getByRole('button',{name:'Agora não · Entrar sem PIN',exact:true}).click({timeout:30000});
-    await page.getByRole('heading',{name:'Olá, '+ownClient.split(' ')[0]+'!',exact:true}).waitFor({timeout:30000});
     const toggle=page.getByTestId('student_home_achievements');
     const details=page.locator('#student-home-achievements');
-    await toggle.waitFor({timeout:30000});
+    stage = 'achievements: wait toggle attached';
+    await toggle.waitFor({state:'attached',timeout:30000});
+    stage = 'achievements: dismiss seasonal popup';
     await dismissChristmasPopupIfVisible(page);
+    stage = 'achievements: student greeting';
+    await page.getByRole('heading',{name:'Olá, '+ownClient.split(' ')[0]+'!',exact:true}).waitFor({timeout:30000});
+    await toggle.waitFor({timeout:30000});
     assert.equal(await toggle.getAttribute('aria-expanded'),'false');
     assert.equal(await details.isVisible(),false);
+    stage = 'achievements: expand';
     await toggle.click();
     assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+    stage = 'achievements: medal heading';
     await details.getByRole('heading',{name:'Conquistas & Medalhas',exact:true}).waitFor({timeout:30000});
     await details.getByText('Medalhas calculadas com o histórico disponível. Os resultados podem estar incompletos quando faltam dados.',{exact:true}).waitFor();
     for (const medal of ['Primeiro Passo','Em Ritmo','Dedicação Total','Lenda New Shape','Ritmo Certo','Mês Perfeito','Quebra-Recordes','Foco & Evolução']) {
       await details.getByText(medal,{exact:true}).waitFor();
     }
+    stage = 'achievements: zero count';
     await details.getByText('0/8',{exact:true}).waitFor();
     const load=details.getByRole('button',{name:'Carregar dados de treino e avaliação',exact:true});
     if (await load.isVisible()) {
+      stage = 'achievements: load more';
       await load.click();
       await load.waitFor({state:'hidden',timeout:30000});
       await details.getByText('0/8',{exact:true}).waitFor();
     }
+    stage = 'achievements: collapse and reopen';
     await toggle.click();
     assert.equal(await toggle.getAttribute('aria-expanded'),'false');
     assert.equal(await details.isVisible(),false);
     await toggle.click();
     await details.getByText('0/8',{exact:true}).waitFor();
     // Leave expanded before sign-out; the next synthetic account must start closed.
+    stage = 'achievements: sign out';
     await signOut();
   }
   await checkAchievements(approvedEmail,clientName,clientPhone);
@@ -240,7 +255,7 @@ try {
   const originalTime = await linkTime();
   assert.ok(Number.isFinite(originalTime));
   stage = 'first home after verification';
-  await home.waitFor();
+  await home.waitFor({state:'attached',timeout:30000});
   await dismissChristmasPopupIfVisible(page);
   await home.click();
   stage = 'authorized agenda filter';
