@@ -2661,7 +2661,7 @@ const MensagensView: React.FC<{
         </p>
       </div>
 
-      <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
         {templates.map((tpl) => (
           <TemplateEditorCard
             key={tpl.templateKey}

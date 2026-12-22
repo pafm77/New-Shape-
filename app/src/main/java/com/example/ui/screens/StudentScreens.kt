@@ -1851,7 +1851,7 @@ private fun StudentExerciseLoadRow(
                 OutlinedTextField(
                     value = loadInput,
                     onValueChange = { loadInput = it.take(40) },
-                    label = { Text("Carga (kg)") },
+                    label = { Text("Peso (kg)") },
                     placeholder = { Text("ex: 50 kg") },
                     singleLine = true,
                     modifier = Modifier
@@ -1862,7 +1862,7 @@ private fun StudentExerciseLoadRow(
                 OutlinedTextField(
                     value = repsInput,
                     onValueChange = { repsInput = it.take(40) },
-                    label = { Text("Reps feitas") },
+                    label = { Text("Repetições") },
                     placeholder = { Text(if (item.reps.isNotBlank()) "ex: ${item.reps}" else "ex: 12") },
                     singleLine = true,
                     modifier = Modifier

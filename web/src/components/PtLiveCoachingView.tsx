@@ -350,23 +350,29 @@ export const PtLiveCoachingView: React.FC<PtLiveCoachingViewProps> = ({
         </div>
 
         {/* Quick live load & reps recording (0 extra Firestore reads via NS-AG-006 patch!) */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
-          <input
-            type="text"
-            value={loadInputs[item.id] ?? ''}
-            onChange={(e) => setLoadInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
-            placeholder="Carga (ex.: 42,5 kg)"
-            aria-label={`Carga para ${item.exerciseName}`}
-            className="min-h-[40px] rounded-xl border border-[#323238] bg-[#242429] px-3 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
-          />
-          <input
-            type="text"
-            value={repsInputs[item.id] ?? ''}
-            onChange={(e) => setRepsInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
-            placeholder="Reps (ex.: 12, 11, 10)"
-            aria-label={`Repetições para ${item.exerciseName}`}
-            className="min-h-[40px] rounded-xl border border-[#323238] bg-[#242429] px-3 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
-          />
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[#A1A1AA]">Peso (kg)</label>
+            <input
+              type="text"
+              value={loadInputs[item.id] ?? ''}
+              onChange={(e) => setLoadInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
+              placeholder="Ex.: 42,5 kg"
+              aria-label={`Peso (kg) para ${item.exerciseName}`}
+              className="min-h-[40px] w-full rounded-xl border border-[#323238] bg-[#242429] px-3 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="block text-[11px] font-semibold text-[#A1A1AA]">Repetições</label>
+            <input
+              type="text"
+              value={repsInputs[item.id] ?? ''}
+              onChange={(e) => setRepsInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
+              placeholder={item.reps ? `Ex.: ${item.reps}` : 'Ex.: 12, 11, 10'}
+              aria-label={`Repetições para ${item.exerciseName}`}
+              className="min-h-[40px] w-full rounded-xl border border-[#323238] bg-[#242429] px-3 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+            />
+          </div>
           <button
             type="button"
             disabled={isSaving}
