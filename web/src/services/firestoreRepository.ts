@@ -3055,6 +3055,74 @@ export async function assignWorkoutPlanToClients(
   return uniqueTargets.length;
 }
 
+export async function duplicateWorkoutPlan(
+  uid: string,
+  sourcePlan: WorkoutPlanRecord,
+  sourceItems: WorkoutPlanItemRecord[],
+  targetClientId: string,
+  title: string,
+  splitLabel: string,
+  availableFromDate = '',
+  activeUntilDate = '',
+  includeLoads = true
+): Promise<string> {
+  const cleanTitle = title.trim().slice(0, 120);
+  if (!cleanTitle) {
+    throw new Error('Indica um nome para a cópia do plano.');
+  }
+  const cleanClientId = targetClientId.trim();
+  const cleanFromDate = cleanClientId ? normalizeIsoDateOrEmpty(availableFromDate) : '';
+  const cleanUntilDate = cleanClientId ? normalizeIsoDateOrEmpty(activeUntilDate) : '';
+  const now = Date.now();
+  const sortedItems = sourceItems
+    .filter((i) => i.planId === sourcePlan.id)
+    .sort((a, b) => a.orderIndex - b.orderIndex);
+  const writes: Array<[DocumentReference, Record<string, unknown>]> = [];
+  const newPlanRef = doc(subcol(uid, 'workout_plans'));
+
+  writes.push([
+    newPlanRef,
+    {
+      userId: uid,
+      clientId: cleanClientId,
+      title: cleanTitle,
+      splitLabel: splitLabel.trim().slice(0, 120),
+      availableFromDate: cleanFromDate,
+      activeUntilDate: cleanUntilDate,
+      sourcePlanId: '',
+      createdAtMillis: now,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    },
+  ]);
+
+  sortedItems.forEach((item, idx) => {
+    writes.push([
+      doc(subcol(uid, 'workout_plan_items')),
+      {
+        userId: uid,
+        planId: newPlanRef.id,
+        exerciseId: item.exerciseId,
+        exerciseName: item.exerciseName.slice(0, 120),
+        muscleGroup: item.muscleGroup.slice(0, 40),
+        sets: Math.max(1, Math.min(30, Math.round(item.sets))),
+        reps: item.reps.trim().slice(0, 40) || '10-12',
+        loadKg: includeLoads ? item.loadKg.trim().slice(0, 40) : '',
+        restSeconds: Math.max(0, Math.min(600, Math.round(item.restSeconds))),
+        notes: item.notes.trim().slice(0, 300),
+        orderIndex: idx,
+        supersetGroup: (item.supersetGroup || '').trim().slice(0, 40),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    ]);
+  });
+
+  await commitWrites(writes);
+  notifyBundleDirty('training');
+  return newPlanRef.id;
+}
+
 export async function assignWorkoutPlansToClient(
   uid: string,
   sourcePlans: WorkoutPlanRecord[],
