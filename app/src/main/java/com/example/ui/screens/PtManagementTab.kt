@@ -946,16 +946,19 @@ private fun FidelizacoesSection(
 
     fun renewalMessage(fid: FidelizacaoRecord, client: ClientRecord?): String {
         val rawName = client?.name ?: "aluno"
-        val firstName = rawName.trim().split(" ").firstOrNull().orEmpty().ifBlank { rawName }
         val endLabel = formatShortDate(fid.endDateMillis)
         val isExpired = fid.endDateMillis < now
         val daysLeft = ((fid.endDateMillis - now) / 86_400_000L).toInt()
         val durLabel = formatFidelizacaoDurationLower(fid.durationMonths)
-        return if (isExpired) {
-            "Olá $firstName! A tua fidelização de $durLabel na New Shape terminou em $endLabel. Vamos combinar a renovação para continuares a evoluir connosco? 💪"
-        } else {
-            "Olá $firstName! A tua fidelização de $durLabel na New Shape termina em $endLabel (faltam $daysLeft dias). Vamos combinar a renovação para manteres o teu ritmo? 💪"
-        }
+        return viewModel.buildMessage(
+            templateKey = if (isExpired) "FIDELIZACAO_EXPIRADA" else "FIDELIZACAO_RENOVACAO",
+            clientName = rawName,
+            extraVars = mapOf(
+                "duracao" to durLabel,
+                "data" to endLabel,
+                "dias" to daysLeft.toString()
+            )
+        )
     }
 
     val payingFidelizacoes = remember(state.fidelizacoes, clientMap) {

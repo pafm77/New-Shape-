@@ -7,8 +7,8 @@ import {
   Send,
   Smartphone,
 } from 'lucide-react';
-import { StudioSettingsRecord } from '../types/studio';
-import { buildStudentPortalLink } from '../data/seedCatalog';
+import { MessageTemplateRecord, StudioSettingsRecord } from '../types/studio';
+import { buildMessageFromTemplate, buildStudentPortalLink } from '../data/seedCatalog';
 import {
   downloadHomeScreenGuidePdf,
   openHomeScreenGuidePdf,
@@ -23,6 +23,7 @@ import {
 interface AppInstallGuideSubTabProps {
   uid: string;
   settings: StudioSettingsRecord;
+  templates?: MessageTemplateRecord[];
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
 }
@@ -68,6 +69,7 @@ const ANDROID_STEPS = [
 export const AppInstallGuideSubTab: React.FC<AppInstallGuideSubTabProps> = ({
   uid,
   settings,
+  templates = [],
   onOpenWhatsApp,
   onBanner,
 }) => {
@@ -82,23 +84,15 @@ export const AppInstallGuideSubTab: React.FC<AppInstallGuideSubTabProps> = ({
   );
 
   const whatsappGuideMsg = useMemo(() => {
-    return [
-      'Olá! 📲 Aqui tens o link para colocares a App *New Shape* no ecrã principal do teu telemóvel:',
-      studentPortalUrl,
-      '',
-      '🍏 *iPhone (Safari):*',
-      '1. Abre o link no *Safari*',
-      '2. Toca no botão *Partilhar* (quadrado com seta para cima)',
-      '3. Escolhe *"Adicionar ao ecrã principal"* e toca em *Adicionar*',
-      '',
-      '🤖 *Android (Chrome):*',
-      '1. Abre o link no *Google Chrome*',
-      '2. Toca nos *3 pontinhos* no canto superior direito',
-      '3. Escolhe *"Instalar aplicação"* (ou *"Adicionar ao ecrã principal"*)' ,
-      '',
-      'Depois entra só com o teu número de telemóvel! 💪 New Shape',
-    ].join('\n');
-  }, [studentPortalUrl]);
+    const built = buildMessageFromTemplate(templates, 'GUIA_APP_ALUNO', settings.siteBaseUrl, {
+      ptUid: uid,
+      studentPortalCode: settings.studentPortalCode,
+    });
+    return built.replace(
+      /\/aluno\?[^\s]+/,
+      studentPortalUrl.replace(/^https?:\/\/[^/]+/, '')
+    );
+  }, [templates, settings.siteBaseUrl, uid, settings.studentPortalCode, studentPortalUrl]);
 
   return (
     <div className="space-y-4">

@@ -55,12 +55,12 @@ import {
 } from './types/studio';
 import {
   buildWhatsAppUrl,
-  DEFAULT_TEMPLATES,
   DEFAULT_WEB_BASE_URL,
   formatTimeAgo,
   getMondayOfWeek,
   formatWeekKey,
   isWeekContainingDate,
+  mergeMessageTemplates,
   pickDefaultWeekForDate,
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
@@ -908,10 +908,10 @@ export function App() {
     [settingsState, studioUid, pathInfo.portalCode]
   );
 
-  const effectiveTemplates: MessageTemplateRecord[] = useMemo(() => {
-    if (templates.length > 0) return templates;
-    return DEFAULT_TEMPLATES.map((t) => ({ ...t, userId: studioUid }));
-  }, [templates, studioUid]);
+  const effectiveTemplates: MessageTemplateRecord[] = useMemo(
+    () => mergeMessageTemplates(templates, studioUid),
+    [templates, studioUid]
+  );
 
   const activeWeekKey = useMemo(
     () => formatWeekKey(new Date(activeMondayMs)),
@@ -2022,6 +2022,7 @@ export function App() {
               studioAnnouncements={studioAnnouncements}
               announcementReads={announcementReads}
               settings={effectiveSettings}
+              templates={effectiveTemplates}
               whatsappWebMode={effectiveSettings.whatsappWebMode}
               initialSubTab={mgmtSubTab}
               onOpenWhatsApp={(phone, msg) => {

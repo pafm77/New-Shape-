@@ -361,7 +361,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.fetchTemplatesOnce(currentUserId)
                 .onSuccess { list ->
-                    if (list.isNotEmpty()) _messageTemplates.value = list
+                    _messageTemplates.value = SeedCatalog.mergeMessageTemplates(list)
                 }
                 .onFailure {
                     templatesFetched = false
@@ -2151,11 +2151,13 @@ class NewShapeViewModel(
         templateKey: String,
         clientName: String = "",
         sessions: List<TrainingSessionRecord> = emptyList(),
-        week: TrainingWeekRecord? = currentData?.activeWeek
+        week: TrainingWeekRecord? = currentData?.activeWeek,
+        extraVars: Map<String, String> = emptyMap()
     ): String {
         val data = currentData ?: return ""
         val template = data.messageTemplates.find { it.templateKey == templateKey }
-        return repository.formatMessage(template?.body.orEmpty(), clientName, sessions, week, data.settings)
+            ?: SeedCatalog.defaultTemplates.find { it.templateKey == templateKey }
+        return repository.formatMessage(template?.body.orEmpty(), clientName, sessions, week, data.settings, extraVars)
     }
 
     fun buildWeekCsv(week: TrainingWeekRecord): String {

@@ -20,6 +20,7 @@ import {
   BookingRecord,
   ClientRecord,
   FidelizacaoRecord,
+  MessageTemplateRecord,
   PaymentRecord,
   PtAccountRecord,
   StudioAnnouncementRecord,
@@ -35,6 +36,7 @@ import {
   PAYMENT_METHODS,
   PaymentMethod,
   buildConsecutiveMonths,
+  buildMessageFromTemplate,
   buildRecentMonthOptions,
   formatPhoneDisplay,
   formatShortDate,
@@ -97,6 +99,7 @@ interface PtManagementSectionProps {
   studioAnnouncements?: StudioAnnouncementRecord[];
   announcementReads?: AnnouncementReadRecord[];
   settings: StudioSettingsRecord;
+  templates?: MessageTemplateRecord[];
   whatsappWebMode?: boolean;
   initialSubTab?: ManagementSubTab;
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
@@ -115,6 +118,7 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
   studioAnnouncements = [],
   announcementReads = [],
   settings,
+  templates = [],
   whatsappWebMode = false,
   initialSubTab = 'finance',
   onOpenWhatsApp,
@@ -247,6 +251,7 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
           clients={clients}
           payments={payments}
           fidelizacoes={fidelizacoes}
+          templates={templates}
           whatsappWebMode={whatsappWebMode}
           onBanner={onBanner}
         />
@@ -257,6 +262,7 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
           clients={clients}
           sessions={sessions}
           bookings={bookings}
+          templates={templates}
           onOpenWhatsApp={onOpenWhatsApp}
         />
       )}
@@ -281,6 +287,7 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
           isSuperAdmin={isSuperAdmin}
           clients={clients}
           fidelizacoes={fidelizacoes}
+          templates={templates}
           onOpenWhatsApp={onOpenWhatsApp}
           onBanner={onBanner}
         />
@@ -290,6 +297,7 @@ export const PtManagementSection: React.FC<PtManagementSectionProps> = ({
         <AppInstallGuideSubTab
           uid={uid}
           settings={settings}
+          templates={templates}
           onOpenWhatsApp={onOpenWhatsApp}
           onBanner={onBanner}
         />
@@ -459,9 +467,10 @@ const FinanceSubTab: React.FC<{
   clients: ClientRecord[];
   payments: PaymentRecord[];
   fidelizacoes: FidelizacaoRecord[];
+  templates?: MessageTemplateRecord[];
   whatsappWebMode: boolean;
   onBanner: (msg: string) => void;
-}> = ({ uid, isSuperAdmin, clients, payments, fidelizacoes, whatsappWebMode, onBanner }) => {
+}> = ({ uid, isSuperAdmin, clients, payments, fidelizacoes, templates = [], whatsappWebMode, onBanner }) => {
   const activeClients = useMemo(
     () => clients.filter((c) => c.active && !isOtherNonPayingClient(c)),
     [clients]
@@ -902,6 +911,7 @@ const FinanceSubTab: React.FC<{
         clients={clients}
         payments={payments}
         fidelizacoes={fidelizacoes}
+        templates={templates}
         whatsappWebMode={whatsappWebMode}
         onQuickPay={(c) => setPayClient(c)}
         onBanner={onBanner}
@@ -1247,9 +1257,10 @@ const FidelizacaoSubTab: React.FC<{
   isSuperAdmin: boolean;
   clients: ClientRecord[];
   fidelizacoes: FidelizacaoRecord[];
+  templates?: MessageTemplateRecord[];
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
-}> = ({ uid, isSuperAdmin, clients, fidelizacoes, onOpenWhatsApp, onBanner }) => {
+}> = ({ uid, isSuperAdmin, clients, fidelizacoes, templates = [], onOpenWhatsApp, onBanner }) => {
   const activeClients = useMemo(
     () => clients.filter((c) => c.active && !isOtherNonPayingClient(c)),
     [clients]
@@ -1267,15 +1278,20 @@ const FidelizacaoSubTab: React.FC<{
 
   const now = Date.now();
   const buildRenewalMessage = (f: FidelizacaoRecord, client?: ClientRecord) => {
-    const rawName = client?.name || 'aluno';
-    const firstName = rawName.trim().split(' ')[0] || rawName;
     const endLabel = formatShortDate(f.endDateMillis);
     const daysLeft = Math.floor((f.endDateMillis - now) / 86_400_000);
     const durLabel = formatDurationLowerPt(f.durationMonths);
-    if (daysLeft < 0) {
-      return `Olá ${firstName}! A tua fidelização de ${durLabel} na New Shape terminou em ${endLabel}. Vamos combinar a renovação para continuares a evoluir connosco? 💪`;
-    }
-    return `Olá ${firstName}! A tua fidelização de ${durLabel} na New Shape termina em ${endLabel} (faltam ${daysLeft} dias). Vamos combinar a renovação para manteres o teu ritmo? 💪`;
+    return buildMessageFromTemplate(
+      templates,
+      daysLeft < 0 ? 'FIDELIZACAO_EXPIRADA' : 'FIDELIZACAO_RENOVACAO',
+      '',
+      {
+        clientName: client?.name || 'aluno',
+        durationLabel: durLabel,
+        dateLabel: endLabel,
+        daysCount: daysLeft,
+      }
+    );
   };
 
   const { expiringSoon, expiredList } = useMemo(() => {

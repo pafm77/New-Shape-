@@ -1266,6 +1266,7 @@ fun PostWorkoutFeedbackDialog(
 fun UpcomingBirthdaysCard(
     clients: List<ClientRecord>,
     whatsappWebMode: Boolean,
+    templates: List<MessageTemplateRecord> = emptyList(),
     reminderUntilMillis: Long = 0L,
     onRenewReminder: () -> Unit = {}
 ) {
@@ -1353,11 +1354,14 @@ fun UpcomingBirthdaysCard(
                                 FilledTonalButton(
                                     onClick = {
                                         val firstName = item.client.name.trim().split(" ").firstOrNull().orEmpty()
-                                        val msg = if (item.isToday) {
-                                            "Parabéns $firstName! 🎉🎂 Toda a equipa New Shape deseja-te um excelente ${item.turningAge}º aniversário, cheio de saúde, energia e grandes treinos! 💪"
-                                        } else {
-                                            "Olá $firstName! 🎂 Vimos que o teu ${item.turningAge}º aniversário está quase a chegar (${item.formattedDayMonth}). Muitos parabéns antecipados da equipa New Shape! 💪"
-                                        }
+                                        val key = if (item.isToday) "ANIVERSARIO_HOJE" else "ANIVERSARIO_ANTECIPADO"
+                                        val body = (templates.find { it.templateKey == key }
+                                            ?: com.example.data.SeedCatalog.defaultTemplates.find { it.templateKey == key })
+                                            ?.body.orEmpty()
+                                        val msg = body
+                                            .replace("{nome}", firstName)
+                                            .replace("{idade}", item.turningAge.toString())
+                                            .replace("{data}", item.formattedDayMonth)
                                         openWhatsApp(context, item.client.phone, msg, whatsappWebMode)
                                     },
                                     colors = ButtonDefaults.filledTonalButtonColors(

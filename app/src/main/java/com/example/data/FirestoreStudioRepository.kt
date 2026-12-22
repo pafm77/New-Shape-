@@ -3488,12 +3488,32 @@ class FirestoreStudioRepository(
     // --- Templates & Settings ---
     suspend fun saveTemplate(template: MessageTemplateRecord): Result<Unit> = try {
         val uid = requireUserId()
-        userDoc(uid).collection("templates").document(template.templateKey).update(
-            mapOf(
-                "body" to template.body.take(1500),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+        val cleanBody = template.body.trim().take(1500)
+        require(cleanBody.isNotEmpty()) { "A mensagem não pode ficar vazia." }
+        val ref = userDoc(uid).collection("templates").document(template.templateKey)
+        val snap = ref.get().await()
+        if (snap.exists()) {
+            ref.update(
+                mapOf(
+                    "body" to cleanBody,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } else {
+            val def = SeedCatalog.defaultTemplates.find { it.templateKey == template.templateKey }
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "templateKey" to template.templateKey,
+                    "title" to (def?.title ?: template.title).ifBlank { template.templateKey }.take(80),
+                    "description" to (def?.description ?: template.description).take(200),
+                    "body" to cleanBody,
+                    "defaultBody" to (def?.defaultBody ?: template.defaultBody).ifBlank { cleanBody }.take(1500),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -3592,7 +3612,8 @@ class FirestoreStudioRepository(
         clientName: String = "",
         sessions: List<TrainingSessionRecord> = emptyList(),
         week: TrainingWeekRecord? = null,
-        settings: StudioSettingsRecord = StudioSettingsRecord()
+        settings: StudioSettingsRecord = StudioSettingsRecord(),
+        extraVars: Map<String, String> = emptyMap()
     ): String {
         val firstName = clientName.trim().split(" ").firstOrNull().orEmpty()
         val sessionsList = sessions.joinToString("\n") { "• ${it.dateLabel} – ${it.timeLabel.replace(":", "h")}" }
@@ -3601,11 +3622,15 @@ class FirestoreStudioRepository(
         } else {
             buildStudentPortalLink(settings)
         }
-        return templateBody
+        var out = templateBody
             .replace("{nome}", firstName)
             .replace("{treinos}", sessionsList)
             .replace("{link}", weekLink)
             .replace("{semana}", week?.label.orEmpty())
+        extraVars.forEach { (key, value) ->
+            out = out.replace("{$key}", value)
+        }
+        return out
     }
 
     suspend fun setBirthDateReminderWindow(durationDays: Int = 30): Result<Long> = try {

@@ -25,6 +25,7 @@ import {
   BookingRecord,
   ClientRecord,
   FidelizacaoRecord,
+  MessageTemplateRecord,
   PaymentRecord,
   PhysicalAssessmentRecord,
   StudioAnnouncementRecord,
@@ -34,6 +35,7 @@ import {
   WorkoutLoadLogRecord,
 } from '../types/studio';
 import {
+  buildMessageFromTemplate,
   buildWhatsAppUrl,
   findActiveCurrentMonthPayment,
   formatShortDate,
@@ -1031,9 +1033,10 @@ export const PostWorkoutFeedbackModal: React.FC<{
 export const UpcomingBirthdaysCard: React.FC<{
   clients: ClientRecord[];
   whatsappWebMode: boolean;
+  templates?: MessageTemplateRecord[];
   reminderUntilMillis?: number;
   onRenewReminder?: () => Promise<void>;
-}> = ({ clients, whatsappWebMode }) => {
+}> = ({ clients, whatsappWebMode, templates = [] }) => {
   const upcoming = useMemo(() => getUpcomingBirthdays(clients, 30), [clients]);
   const activeClients = useMemo(() => clients.filter((c) => c.active), [clients]);
   const missingBirthDateCount = useMemo(
@@ -1044,10 +1047,12 @@ export const UpcomingBirthdaysCard: React.FC<{
   if (upcoming.length === 0 && missingBirthDateCount === 0) return null;
 
   const sendBirthdayWhatsApp = (item: UpcomingBirthdayItem) => {
-    const firstName = item.client.name.trim().split(/\s+/)[0] || item.client.name;
-    const msg = item.isToday
-      ? `Parabéns ${firstName}! 🎉🎂 Toda a equipa New Shape deseja-te um excelente ${item.turningAge}º aniversário, cheio de saúde, energia e grandes treinos! 💪`
-      : `Olá ${firstName}! 🎂 Vimos que o teu ${item.turningAge}º aniversário está quase a chegar (${item.formattedDayMonth}). Muitos parabéns antecipados da equipa New Shape! 💪`;
+    const key = item.isToday ? 'ANIVERSARIO_HOJE' : 'ANIVERSARIO_ANTECIPADO';
+    const msg = buildMessageFromTemplate(templates, key, '', {
+      clientName: item.client.name,
+      ageYears: item.turningAge,
+      dateLabel: item.formattedDayMonth,
+    });
     const url = buildWhatsAppUrl(item.client.phone, msg, whatsappWebMode);
     window.open(url, '_blank', 'noopener,noreferrer');
   };

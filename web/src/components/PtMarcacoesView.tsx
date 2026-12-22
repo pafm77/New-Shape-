@@ -906,7 +906,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={async () => {
-                                    const msg = buildWaitlistPromotedMessage(client.name, session);
+                                    const msg = buildWaitlistPromotedMessage(client.name, session, templates);
                                     const waUrl = buildWhatsAppUrl(
                                       client.phone || null,
                                       msg,
