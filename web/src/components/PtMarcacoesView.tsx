@@ -133,6 +133,7 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
         return !isPast && (b.status === 'PENDING' || b.status === 'ALTERED');
       }).length;
       const confirmedCount = dayBookings.filter((b) => b.status === 'CONFIRMED').length;
+      const waitlistCount = waitlistEntries.filter((w) => daySessionMap.has(w.sessionId)).length;
 
       return {
         day,
@@ -145,9 +146,10 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
         sessions: daySessions,
         pendingCount,
         confirmedCount,
+        waitlistCount,
       };
     });
-  }, [activeWeek?.startDateMillis, weekSessions, weekBookings]);
+  }, [activeWeek?.startDateMillis, weekSessions, weekBookings, waitlistEntries]);
 
   const defaultDay = useMemo(() => {
     const withPending = dayStats.find((d) => d.pendingCount > 0);
@@ -215,6 +217,11 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
       return !isPast && (b.status === 'PENDING' || b.status === 'ALTERED');
     }).length;
   }, [weekBookings, weekSessions]);
+
+  const totalWeekWaitlist = useMemo(
+    () => dayStats.reduce((sum, d) => sum + d.waitlistCount, 0),
+    [dayStats]
+  );
 
   // Build ready-to-notify list grouped by student (all CONFIRMED sessions of that student in activeWeek)
   const confirmedClientGroups = useMemo(() => {
@@ -432,6 +439,9 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                 ? `${totalWeekPending} pedido(s) por aceitar`
                 : 'Tudo aceite esta semana'}
             </StatusPill>
+            {totalWeekWaitlist > 0 && (
+              <StatusPill tone="blue">{totalWeekWaitlist} em espera</StatusPill>
+            )}
             <StatusPill tone="gold">
               Personalizados dados ({monthlyPersonalGiven.monthLabel}): {monthlyPersonalGiven.given}
             </StatusPill>
@@ -489,8 +499,23 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
                   : 'border-[#323238] bg-[#1B1B1E] text-[#A1A1AA] hover:border-[#52525B] hover:text-white'
               }`}
             >
+              {d.waitlistCount > 0 && (
+                <span
+                  title={`${d.waitlistCount} em lista de espera`}
+                  aria-label={`${d.waitlistCount} em lista de espera`}
+                  className={`absolute -left-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[10px] font-extrabold ${
+                    isSelected
+                      ? 'bg-[#121214] text-[#38BDF8]'
+                      : 'bg-[#38BDF8] text-[#121214]'
+                  }`}
+                >
+                  {d.waitlistCount}
+                </span>
+              )}
               {d.pendingCount > 0 && (
                 <span
+                  title={`${d.pendingCount} por aceitar`}
+                  aria-label={`${d.pendingCount} por aceitar`}
                   className={`absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full px-1 text-[10px] font-extrabold ${
                     isSelected
                       ? 'bg-[#121214] text-[#FACC15]'
@@ -519,6 +544,22 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
           );
         })}
       </div>
+      {(totalWeekPending > 0 || totalWeekWaitlist > 0) && (
+        <div className="flex flex-wrap items-center gap-3 px-0.5 text-[11px] text-[#A1A1AA]">
+          {totalWeekPending > 0 && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
+              Por aceitar
+            </span>
+          )}
+          {totalWeekWaitlist > 0 && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#38BDF8]" />
+              Lista de espera
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Selected Day Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -533,8 +574,15 @@ export const PtMarcacoesView: React.FC<PtMarcacoesViewProps> = ({
             Toca num horário para ver todas as pessoas que pediram esse treino e aceitar uma a uma.
           </p>
         </div>
-        {currentDayInfo && currentDayInfo.pendingCount > 0 && (
-          <StatusPill tone="amber">{currentDayInfo.pendingCount} por aceitar</StatusPill>
+        {currentDayInfo && (currentDayInfo.pendingCount > 0 || currentDayInfo.waitlistCount > 0) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {currentDayInfo.pendingCount > 0 && (
+              <StatusPill tone="amber">{currentDayInfo.pendingCount} por aceitar</StatusPill>
+            )}
+            {currentDayInfo.waitlistCount > 0 && (
+              <StatusPill tone="blue">{currentDayInfo.waitlistCount} em espera</StatusPill>
+            )}
+          </div>
         )}
       </div>
 
