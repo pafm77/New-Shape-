@@ -10,11 +10,13 @@ import {
 import {
   ClientRecord,
   FidelizacaoRecord,
+  MessageTemplateRecord,
   PaymentRecord,
   isOtherNonPayingClient,
 } from '../types/studio';
 import {
   PAYMENT_METHODS,
+  buildMessageFromTemplate,
   buildRecentMonthOptions,
   buildWhatsAppUrl,
   findActiveCurrentMonthPayment,
@@ -30,6 +32,7 @@ interface FinanceAdminToolsProps {
   clients: ClientRecord[];
   payments: PaymentRecord[];
   fidelizacoes: FidelizacaoRecord[];
+  templates?: MessageTemplateRecord[];
   whatsappWebMode: boolean;
   onQuickPay: (client: ClientRecord) => void;
   onBanner: (msg: string) => void;
@@ -60,6 +63,7 @@ export const FinanceAdminTools: React.FC<FinanceAdminToolsProps> = ({
   clients,
   payments,
   fidelizacoes,
+  templates = [],
   whatsappWebMode,
   onQuickPay,
   onBanner,
@@ -260,8 +264,11 @@ export const FinanceAdminTools: React.FC<FinanceAdminToolsProps> = ({
               <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
                 {overdueClients.map((c) => {
                   const feeText = c.monthlyFeeEur > 0 ? ` (€${c.monthlyFeeEur.toFixed(0)})` : '';
-                  const firstName = c.name.trim().split(/\s+/)[0] || c.name;
-                  const waMsg = `Olá ${firstName}! 👋 Lembrete simpático da New Shape relativo à mensalidade de ${currentMonthLabel}${feeText}. Quando puderes regularizar, avisa-me. Obrigado e bons treinos! 💪`;
+                  const waMsg = buildMessageFromTemplate(templates, 'MENSALIDADE_PENDENTE', '', {
+                    clientName: c.name,
+                    monthLabel: currentMonthLabel,
+                    amountText: feeText,
+                  });
                   return (
                     <div
                       key={c.id}
@@ -320,12 +327,22 @@ export const FinanceAdminTools: React.FC<FinanceAdminToolsProps> = ({
             ) : (
               <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
                 {expiringFidelizacoes.map(({ client, fidelizacao, daysLeft }) => {
-                  const firstName = client.name.trim().split(/\s+/)[0] || client.name;
                   const endStr = formatShortDate(fidelizacao.endDateMillis);
-                  const waMsg =
-                    daysLeft < 0
-                      ? `Olá ${firstName}! A tua fidelização de ${fidelizacao.durationMonths} meses na New Shape terminou em ${endStr}. Queres conversar sobre a renovação do teu plano? 💪`
-                      : `Olá ${firstName}! A tua fidelização de ${fidelizacao.durationMonths} meses na New Shape termina em ${endStr} (faltam ${daysLeft} dias). Vamos preparar a renovação? 💪`;
+                  const durLabel =
+                    fidelizacao.durationMonths === 1
+                      ? '1 mês'
+                      : `${fidelizacao.durationMonths} meses`;
+                  const waMsg = buildMessageFromTemplate(
+                    templates,
+                    daysLeft < 0 ? 'FIDELIZACAO_EXPIRADA' : 'FIDELIZACAO_RENOVACAO',
+                    '',
+                    {
+                      clientName: client.name,
+                      durationLabel: durLabel,
+                      dateLabel: endStr,
+                      daysCount: daysLeft,
+                    }
+                  );
                   return (
                     <div
                       key={fidelizacao.id}

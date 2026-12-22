@@ -392,6 +392,7 @@ private fun PorConfirmarSection(
             UpcomingBirthdaysCard(
                 clients = state.clients,
                 whatsappWebMode = state.settings.whatsappWebMode,
+                templates = state.messageTemplates,
                 reminderUntilMillis = state.settings.birthDateReminderUntilMillis,
                 onRenewReminder = { viewModel.renewBirthDateReminder30Days() }
             )
@@ -409,7 +410,12 @@ private fun PorConfirmarSection(
                     else -> "$cleanBaseUrl/aluno"
                 }
             }
-            val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
+            val studentInviteText = remember(studentLink, state.messageTemplates) {
+                val raw = (state.messageTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" }
+                    ?: com.example.data.SeedCatalog.defaultTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" })
+                    ?.body.orEmpty()
+                raw.replace("{link}", studentLink)
+            }
             PortalLinksCardAndroid(
                 ptLink = ptLink,
                 studentLink = studentLink,

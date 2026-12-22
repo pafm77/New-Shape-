@@ -167,11 +167,17 @@ fun PtAttendanceSection(state: StudioUiState) {
     }
 
     fun checkInMessage(row: StudentAttendanceRow): String {
-        val firstName = row.client.name.trim().split(" ").firstOrNull().orEmpty().ifBlank { row.client.name }
         return if (row.daysSinceLastWorkout != null) {
-            "Olá $firstName! Já faz ${row.daysSinceLastWorkout} dias desde o teu último treino na New Shape 💪 Está tudo bem contigo? Quando voltamos a treinar?"
+            viewModel.buildMessage(
+                templateKey = "INATIVIDADE_DIAS",
+                clientName = row.client.name,
+                extraVars = mapOf("dias" to row.daysSinceLastWorkout.toString())
+            )
         } else {
-            "Olá $firstName! Sentimos a tua falta na New Shape 💪 Vamos agendar o teu próximo treino esta semana?"
+            viewModel.buildMessage(
+                templateKey = "INATIVIDADE_GERAL",
+                clientName = row.client.name
+            )
         }
     }
 

@@ -498,6 +498,7 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
         <PtSettingsView
           uid={uid}
           settings={settings}
+          templates={templates}
           onBanner={onBanner}
         />
       )}
@@ -766,6 +767,7 @@ const PorConfirmarView: React.FC<{
       <UpcomingBirthdaysCard
         clients={clients}
         whatsappWebMode={settings.whatsappWebMode}
+        templates={templates}
         reminderUntilMillis={settings.birthDateReminderUntilMillis ?? 0}
         onRenewReminder={async () => {
           await repo.setBirthDateReminderWindow(uid, 30);
@@ -776,6 +778,7 @@ const PorConfirmarView: React.FC<{
       <PortalLinksCard
         uid={uid}
         settings={settings}
+        templates={templates}
         showRegenerate
         onOpenWhatsApp={onOpenWhatsApp}
         onBanner={onBanner}
@@ -1868,7 +1871,7 @@ const SemanasView: React.FC<{
           }}
           onPromoteWaitlist={async (entry) => {
             const client = clients.find((c) => c.id === entry.clientId);
-            const msg = buildWaitlistPromotedMessage(client?.name || '', detailSession);
+            const msg = buildWaitlistPromotedMessage(client?.name || '', detailSession, templates);
             const waUrl = buildWhatsAppUrl(client?.phone || null, msg, settings.whatsappWebMode);
             const popup = window.open('', '_blank');
             try {
@@ -2645,6 +2648,7 @@ const MensagensView: React.FC<{
       <PortalLinksCard
         uid={uid}
         settings={settings}
+        templates={templates}
         showRegenerate
         onOpenWhatsApp={(phone, msg) => {
           const url = buildWhatsAppUrl(phone, msg, settings.whatsappWebMode);
@@ -2654,10 +2658,13 @@ const MensagensView: React.FC<{
       />
 
       <div>
-        <h2 className="text-xl font-bold text-[#F4F4F5]">Mensagens WhatsApp</h2>
+        <h2 className="text-xl font-bold text-[#F4F4F5]">
+          Mensagens WhatsApp ({templates.length})
+        </h2>
         <p className="text-xs text-[#A1A1AA]">
-          Edita os textos enviados aos clientes. Usa {'{nome}'}, {'{treinos}'}, {'{link}'} e{' '}
-          {'{semana}'}.
+          Edita todas as mensagens enviadas pelo PT no WhatsApp. Variáveis disponíveis:{' '}
+          {'{nome}'}, {'{treinos}'}, {'{link}'}, {'{semana}'}, {'{mes}'}, {'{valor}'},{' '}
+          {'{duracao}'}, {'{data}'}, {'{dias}'} e {'{idade}'}.
         </p>
       </div>
 
@@ -2688,8 +2695,9 @@ const MensagensView: React.FC<{
 const PtSettingsView: React.FC<{
   uid: string;
   settings: StudioSettingsRecord;
+  templates?: MessageTemplateRecord[];
   onBanner: (msg: string) => void;
-}> = ({ uid, settings, onBanner }) => {
+}> = ({ uid, settings, templates = [], onBanner }) => {
   const [clientsCanEdit, setClientsCanEdit] = useState(settings.clientsCanEdit);
   const [cutoffMinutes, setCutoffMinutes] = useState(
     String(getEffectiveCutoffMinutes(settings))
@@ -2992,6 +3000,7 @@ const PtSettingsView: React.FC<{
       <PortalLinksCard
         uid={uid}
         settings={settings}
+        templates={templates}
         showRegenerate
         onOpenWhatsApp={(phone, msg) => {
           const url = buildWhatsAppUrl(phone, msg, settings.whatsappWebMode);
@@ -3006,10 +3015,11 @@ const PtSettingsView: React.FC<{
 const PortalLinksCard: React.FC<{
   uid: string;
   settings: StudioSettingsRecord;
+  templates?: MessageTemplateRecord[];
   showRegenerate?: boolean;
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
-}> = ({ uid, settings, showRegenerate = false, onOpenWhatsApp, onBanner }) => {
+}> = ({ uid, settings, templates = [], showRegenerate = false, onOpenWhatsApp, onBanner }) => {
   const [regenerating, setRegenerating] = useState(false);
   const [confirmRegenOpen, setConfirmRegenOpen] = useState(false);
   const [syncingDomain, setSyncingDomain] = useState(false);
@@ -3019,7 +3029,18 @@ const PortalLinksCard: React.FC<{
     uid,
     settings.studentPortalCode
   );
-  const studentInviteText = `Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n${studentLink}\n\nEntras apenas com o teu número de telemóvel!`;
+  const studentInviteText = buildMessageFromTemplate(
+    templates,
+    'CONVITE_PORTAL_ALUNO',
+    settings.siteBaseUrl,
+    {
+      ptUid: uid,
+      studentPortalCode: settings.studentPortalCode,
+    }
+  ).replace(
+    /\/aluno\?[^\s]+/,
+    studentLink.replace(/^https?:\/\/[^/]+/, '')
+  );
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const currentHost = typeof window !== 'undefined' ? window.location.host : '';
   const normalizedSavedBase = settings.siteBaseUrl.trim().replace(/\/+$/, '');
@@ -3195,6 +3216,27 @@ const TemplateEditorCard: React.FC<{
 }> = ({ template, uid, settings, activeWeekLabel, onSave, onReset }) => {
   const [body, setBody] = useState(template.body);
 
+  useEffect(() => {
+    setBody(template.body);
+  }, [template.body]);
+
+  const allTags = [
+    '{nome}',
+    '{treinos}',
+    '{link}',
+    '{semana}',
+    '{mes}',
+    '{valor}',
+    '{duracao}',
+    '{data}',
+    '{dias}',
+    '{idade}',
+  ];
+  const relevantTags = allTags.filter(
+    (tag) => template.defaultBody.includes(tag) || template.description.includes(tag)
+  );
+  const visibleTags = relevantTags.length > 0 ? relevantTags : ['{nome}', '{treinos}', '{link}', '{semana}'];
+
   const preview = body
     .replaceAll('{nome}', 'Ana')
     .replaceAll('{treinos}', '• Segunda, 16 Nov – 18h00\n• Quarta, 18 Nov – 19h00')
@@ -3202,17 +3244,23 @@ const TemplateEditorCard: React.FC<{
       '{link}',
       buildStudentPortalLink(settings.siteBaseUrl, uid, settings.studentPortalCode, '2026-w47')
     )
-    .replaceAll('{semana}', activeWeekLabel);
+    .replaceAll('{semana}', activeWeekLabel)
+    .replaceAll('{mes}', 'Dez 2026')
+    .replaceAll('{valor}', ' (€65)')
+    .replaceAll('{duracao}', '6 meses')
+    .replaceAll('{data}', '15/01/2027')
+    .replaceAll('{dias}', '10')
+    .replaceAll('{idade}', '32');
 
   return (
     <BrandCard>
       <h3 className="text-sm font-bold text-[#FACC15]">{template.title}</h3>
       <p className="text-xs text-[#A1A1AA]">{template.description}</p>
       <div className="mt-3">
-        <Textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+        <Textarea rows={template.defaultBody.length > 260 ? 6 : 3} value={body} onChange={(e) => setBody(e.target.value)} />
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {['{nome}', '{treinos}', '{link}', '{semana}'].map((tag) => (
+        {visibleTags.map((tag) => (
           <button
             key={tag}
             type="button"

@@ -57,23 +57,11 @@ internal fun PtAppInstallGuideSection(
         }
     }
 
-    val whatsappGuideMessage = remember(studentLink) {
-        buildString {
-            appendLine("Olá! 📲 Aqui tens o link para colocares a App *New Shape* no ecrã principal do teu telemóvel:")
-            appendLine(studentLink)
-            appendLine()
-            appendLine("🍏 *iPhone (Safari):*")
-            appendLine("1. Abre o link no *Safari*")
-            appendLine("2. Toca no botão *Partilhar* (quadrado com seta para cima)")
-            appendLine("3. Escolhe *\"Adicionar ao ecrã principal\"* e toca em *Adicionar*")
-            appendLine()
-            appendLine("🤖 *Android (Chrome):*")
-            appendLine("1. Abre o link no *Google Chrome*")
-            appendLine("2. Toca nos *3 pontinhos* no canto superior direito")
-            appendLine("3. Escolhe *\"Instalar aplicação\"* (ou *\"Adicionar ao ecrã principal\"*)")
-            appendLine()
-            append("Depois entra só com o teu número de telemóvel! 💪 New Shape")
-        }
+    val whatsappGuideMessage = remember(studentLink, state.messageTemplates) {
+        val raw = (state.messageTemplates.find { it.templateKey == "GUIA_APP_ALUNO" }
+            ?: com.example.data.SeedCatalog.defaultTemplates.find { it.templateKey == "GUIA_APP_ALUNO" })
+            ?.body.orEmpty()
+        raw.replace("{link}", studentLink)
     }
 
     ScrollToTopLazyColumn(

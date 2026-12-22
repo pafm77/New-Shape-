@@ -3616,11 +3616,30 @@ export async function saveMessageTemplate(
   templateKey: string,
   body: string
 ): Promise<void> {
-  const cleanBody = body.slice(0, 1500);
-  await updateDoc(doc(subcol(uid, 'templates'), templateKey), {
-    body: cleanBody,
-    updatedAt: serverTimestamp(),
-  });
+  const cleanBody = body.trim().slice(0, 1500);
+  if (!cleanBody) {
+    throw new Error('A mensagem não pode ficar vazia.');
+  }
+  const ref = doc(subcol(uid, 'templates'), templateKey);
+  const existing = await getDoc(ref);
+  if (existing.exists()) {
+    await updateDoc(ref, {
+      body: cleanBody,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    const def = DEFAULT_TEMPLATES.find((t) => t.templateKey === templateKey);
+    await setDoc(ref, {
+      userId: uid,
+      templateKey,
+      title: (def?.title || templateKey).slice(0, 80),
+      description: (def?.description || '').slice(0, 200),
+      body: cleanBody,
+      defaultBody: (def?.defaultBody || cleanBody).slice(0, 1500),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
   notifyBundlePatch('templates', { kind: 'templateUpdateBody', templateKey, body: cleanBody });
 }
 
