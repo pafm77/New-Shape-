@@ -531,9 +531,9 @@ private fun WorkoutPlansBuilderSection(
                                 val msg = formatWorkoutPlanWhatsAppText(plan, items, planClient?.name)
                                 openWhatsApp(
                                     context = context,
-                                    phone = planClient?.phone?.ifBlank { null },
+                                    phone9Digits = planClient?.phone?.ifBlank { null },
                                     message = msg,
-                                    whatsappWebMode = state.settings.whatsappWebMode
+                                    useWeb = state.settings.whatsappWebMode
                                 )
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
