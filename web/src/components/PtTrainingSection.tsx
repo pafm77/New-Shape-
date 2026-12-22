@@ -94,6 +94,7 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
     activeClients.find((c) => c.id === selectedClientId) || activeClients[0] || null;
 
   const [plansViewMode, setPlansViewMode] = useState<'client' | 'drafts'>('client');
+  const [clientSearch, setClientSearch] = useState('');
   useEffect(() => {
     scrollPageToTop(false);
   }, [subTab, plansViewMode]);
@@ -119,6 +120,24 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
   };
 
   const todayIso = useMemo(() => getTodayIsoDate(), []);
+
+  const planCountByClientId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of workoutPlans) {
+      const cid = (p.clientId || '').trim();
+      if (!cid) continue;
+      map.set(cid, (map.get(cid) ?? 0) + 1);
+    }
+    return map;
+  }, [workoutPlans]);
+
+  const filteredActiveClients = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    if (!q) return activeClients;
+    return activeClients.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+    );
+  }, [activeClients, clientSearch]);
 
   const unassignedPlans = useMemo(
     () => workoutPlans.filter((p) => !p.clientId || !p.clientId.trim()),
@@ -193,7 +212,109 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
       </div>
 
       {subTab === 'plans' ? (
-        <div className="space-y-4">
+        <div className="space-y-4 lg:flex lg:items-start lg:gap-5 lg:space-y-0">
+          {/* Tablet/Desktop sticky left panel */}
+          <div
+            role="region"
+            aria-label="Seletor de alunos e modelos"
+            className="hidden lg:sticky lg:top-[78px] lg:flex lg:max-h-[calc(100vh-100px)] lg:w-72 xl:w-80 lg:shrink-0 lg:flex-col gap-3 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-3.5"
+          >
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#323238] bg-[#121214] p-1">
+              <button
+                type="button"
+                onClick={() => setPlansViewMode('client')}
+                className={`min-h-[34px] rounded-lg text-[11px] font-bold transition ${
+                  plansViewMode === 'client'
+                    ? 'bg-[#EAB308] text-[#121214]'
+                    : 'text-[#A1A1AA] hover:text-white'
+                }`}
+              >
+                Por Aluno
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlansViewMode('drafts')}
+                className={`min-h-[34px] rounded-lg text-[11px] font-bold transition ${
+                  plansViewMode === 'drafts'
+                    ? 'bg-[#EAB308] text-[#121214]'
+                    : 'text-[#A1A1AA] hover:text-white'
+                }`}
+              >
+                Modelos ({unassignedPlans.length})
+              </button>
+            </div>
+
+            <GoldButton fullWidth onClick={() => setShowNewPlan(true)}>
+              <Plus className="h-4 w-4" />
+              Novo Plano de Treino
+            </GoldButton>
+
+            {plansViewMode === 'client' ? (
+              <>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A1A1AA]" />
+                  <input
+                    type="search"
+                    value={clientSearch}
+                    onChange={(e) => setClientSearch(e.target.value)}
+                    placeholder="Filtrar aluno..."
+                    aria-label="Filtrar alunos no editor de planos"
+                    className="w-full rounded-xl border border-[#323238] bg-[#242429] py-2 pl-8 pr-2.5 text-xs text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+                  />
+                </div>
+                <div className="flex-1 space-y-1 overflow-y-auto pr-0.5">
+                  {filteredActiveClients.length === 0 ? (
+                    <p className="px-2 py-4 text-center text-xs text-[#71717A]">
+                      Sem alunos correspondentes.
+                    </p>
+                  ) : (
+                    filteredActiveClients.map((c) => {
+                      const isSelected = c.id === effectiveClient?.id;
+                      const count = planCountByClientId.get(c.id) ?? 0;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setSelectedClientId(c.id)}
+                          aria-current={isSelected ? 'true' : undefined}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                            isSelected
+                              ? 'border-[#EAB308]/70 bg-[#3D3314]/55 text-[#F4F4F5]'
+                              : 'border-transparent text-[#D4D4D8] hover:border-[#323238] hover:bg-[#242429]'
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-xs font-bold">{c.name}</span>
+                            <span className="block truncate text-[10px] text-[#A1A1AA]">
+                              {trainingTypeShortLabel(normalizeTrainingType(c.trainingType))}
+                            </span>
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                              count > 0
+                                ? 'bg-[#EAB308]/15 text-[#FACC15]'
+                                : 'bg-[#242429] text-[#71717A]'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="rounded-xl border border-[#323238] bg-[#242429] p-3 text-xs leading-relaxed text-[#A1A1AA]">
+                Cria modelos reutilizáveis sem aluno associado. Monta os exercícios uma vez e atribui
+                a vários alunos quando quiseres, com data agendada se preferires.
+              </p>
+            )}
+          </div>
+
+          {/* Right main plan editor pane (full width on mobile) */}
+          <div className="min-w-0 flex-1 space-y-4">
+          <div className="lg:hidden">
           <BrandCard>
             <div className="mb-3 grid grid-cols-2 gap-1.5 rounded-xl border border-[#323238] bg-[#121214] p-1">
               <button
@@ -252,6 +373,27 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               </GoldButton>
             </div>
           </BrandCard>
+          </div>
+
+          <div className="hidden items-center justify-between gap-3 rounded-2xl border border-[#323238] bg-[#1B1B1E] px-4 py-3 lg:flex">
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-[#F4F4F5]">
+                {plansViewMode === 'drafts'
+                  ? `Modelos reutilizáveis (${unassignedPlans.length})`
+                  : effectiveClient
+                  ? `Planos de ${effectiveClient.name}`
+                  : 'Sem aluno selecionado'}
+              </p>
+              <p className="text-xs text-[#A1A1AA]">
+                {plansViewMode === 'drafts'
+                  ? 'Edita uma vez e atribui a qualquer aluno em segundos.'
+                  : `${clientPlans.length} plano(s) · ${clientFeedback.length} feedback(s) recentes`}
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full border border-[#323238] bg-[#242429] px-3 py-1 text-[11px] font-bold text-[#FACC15]">
+              {exercises.length} exercícios na biblioteca
+            </span>
+          </div>
 
           {displayedPlans.length === 0 ? (
             <EmptyState
@@ -655,6 +797,7 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               }}
             />
           )}
+          </div>
 
           {showNewPlan && (
             <NewPlanModal

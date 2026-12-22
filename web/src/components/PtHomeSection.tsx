@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Award,
   Bell,
+  Cake,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -13,6 +14,7 @@ import {
   Dumbbell,
   Edit3,
   EyeOff,
+  Hourglass,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -25,6 +27,7 @@ import {
   CheckCheck,
   Clock,
   Link2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -50,6 +53,7 @@ import {
 } from '../types/studio';
 import { DayWorkoutTypesModal } from './DayWorkoutTypesModal';
 import { markConfirmationSent } from '../services/sentConfirmationsStore';
+import { computePtDashboardSnapshot } from '../services/ptDashboardStats';
 import {
   buildMessageFromTemplate,
   buildPtPortalLink,
@@ -177,11 +181,23 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
     scrollPageToTop(false);
   }, [subTab]);
 
-  // Display only already-loaded sessions; no additional Firestore query.
+  // Display only already-loaded studio records; zero additional Firestore queries.
   const day = new Date();
-  const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
-  const dayEnd = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
-  const todayCount = sessions.filter((s) => s.startMillis >= dayStart && s.startMillis < dayEnd).length;
+  const dashboard = useMemo(
+    () =>
+      computePtDashboardSnapshot({
+        clients,
+        sessions,
+        bookings,
+        waitlistEntries,
+        ptNotifications,
+        fidelizacoes,
+        now: day,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clients, sessions, bookings, waitlistEntries, ptNotifications, fidelizacoes, day.toDateString()]
+  );
+  const todayCount = dashboard.todaySessions.length;
 
   const openWa = (phone: string | null, message: string, lock: boolean) => {
     const url = buildWhatsAppUrl(phone, message, settings.whatsappWebMode);
@@ -192,24 +208,163 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
   return (
     <div className="space-y-4">
       <section aria-label="Resumo do painel PT" className="space-y-3">
-        <div>
+        <div className="md:hidden">
           <h2 className="text-2xl font-extrabold tracking-tight text-[#F4F4F5]">Início</h2>
           <p className="text-sm text-[#A1A1AA]">{day.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <button type="button" onClick={() => setSubTab('marcacoes')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left hover:border-[#EAB308]">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <button type="button" onClick={() => setSubTab('marcacoes')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308]">
             <Calendar aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
-            <span className="block text-3xl font-extrabold tabular-nums">{todayCount}</span>
-            <span className="block text-sm font-semibold">Sessões de hoje</span>
-            <span className="block text-xs text-[#A1A1AA]">Na agenda carregada</span>
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{todayCount}</span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Sessões de hoje</span>
+            <span className="block text-xs text-[#A1A1AA]">
+              {dashboard.todayCapacityTotal > 0
+                ? `${dashboard.todayBookedTotal}/${dashboard.todayCapacityTotal} vagas ocupadas`
+                : 'Na agenda carregada'}
+            </span>
           </button>
-          <button type="button" onClick={() => setSubTab('confirm')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left hover:border-[#EAB308]">
+          <button
+            type="button"
+            onClick={() => setSubTab('confirm')}
+            className={`min-w-0 rounded-2xl border p-4 text-left transition hover:border-[#EAB308] ${
+              pendingQueue.length > 0
+                ? 'border-[#EAB308]/60 bg-[#252013]'
+                : 'border-[#323238] bg-[#1B1B1E]'
+            }`}
+          >
             <Clock aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
-            <span className="block text-3xl font-extrabold tabular-nums">{pendingQueue.length}</span>
-            <span className="block text-sm font-semibold">Por confirmar</span>
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{pendingQueue.length}</span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Por confirmar</span>
             <span className="block text-xs text-[#A1A1AA]">Ver pedidos</span>
           </button>
+          <button type="button" onClick={() => setSubTab('marcacoes')} className="hidden min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308] md:block">
+            <Hourglass aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{dashboard.waitlistCount}</span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Lista de espera</span>
+            <span className="block text-xs text-[#A1A1AA]">Na janela ativa</span>
+          </button>
+          <div className="hidden min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 md:block">
+            <Users aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{dashboard.activeClientsCount}</span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Alunos ativos</span>
+            <span className="block text-xs text-[#A1A1AA]">
+              {dashboard.activeClientsWithoutUpcomingCount > 0
+                ? `${dashboard.activeClientsWithoutUpcomingCount} sem marcação futura`
+                : 'Todos com treino marcado'}
+            </span>
+          </div>
+          <button type="button" onClick={() => setSubTab('confirm')} className="hidden min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308] md:block">
+            <Bell aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">
+              {dashboard.unreadNotificationsCount + dashboard.upcomingBirthdays.length}
+            </span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Alertas & novidades</span>
+            <span className="block text-xs text-[#A1A1AA]">
+              {dashboard.unreadNotificationsCount} aviso(s) · {dashboard.upcomingBirthdays.length} aniv.
+            </span>
+          </button>
         </div>
+
+        {/* Tablet & Desktop 2-column executive overview strip (zero extra reads) */}
+        {subTab === 'confirm' && (
+          <div className="hidden gap-3 md:grid md:grid-cols-2">
+            <div className="rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#F4F4F5]">Agenda de hoje</h3>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('marcacoes')}
+                  className="text-xs font-bold text-[#FACC15] hover:underline"
+                >
+                  Abrir marcações →
+                </button>
+              </div>
+              {dashboard.todaySessions.length === 0 ? (
+                <p className="text-xs text-[#A1A1AA]">Sem sessões marcadas para hoje na agenda carregada.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {dashboard.todaySessions.slice(0, 4).map((ses) => {
+                    const occupied = ses.bookedCount ?? bookings.filter((b) => b.sessionId === ses.id && b.status === 'CONFIRMED').length;
+                    const cap = Math.max(1, ses.capacity || 1);
+                    const pct = Math.min(100, Math.round((occupied / cap) * 100));
+                    return (
+                      <div key={ses.id} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-semibold text-[#F4F4F5]">
+                            <span className="mr-1.5 font-extrabold text-[#FACC15]">{ses.timeLabel.replace(':', 'h')}</span>
+                            {ses.note?.trim() || (isPtOnlyPersonalSession(ses) ? 'Personalizado' : 'Sessão')}
+                          </span>
+                          <span className="shrink-0 tabular-nums font-bold text-[#A1A1AA]">
+                            {occupied}/{ses.capacity}
+                          </span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-[#242429]">
+                          <div
+                            className="h-full rounded-full bg-[#EAB308] transition-all"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#F4F4F5]">Atenção imediata</h3>
+                {dashboard.expiringFidelizacoes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onJumpToFidelizacoes}
+                    className="text-xs font-bold text-[#FACC15] hover:underline"
+                  >
+                    Ver fidelizações →
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2 text-xs">
+                {dashboard.recentNotifications.slice(0, 2).map((n) => (
+                  <div key={n.id} className="flex items-start gap-2 rounded-xl border border-[#323238] bg-[#242429] px-3 py-2">
+                    <Bell className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[#F4F4F5]">{n.clientName || 'Estúdio'}</p>
+                      <p className="line-clamp-1 text-[#A1A1AA]">{n.summary}</p>
+                    </div>
+                  </div>
+                ))}
+                {dashboard.upcomingBirthdays.slice(0, 2).map((b) => (
+                  <div key={b.clientId} className="flex items-center justify-between gap-2 rounded-xl border border-[#323238] bg-[#242429] px-3 py-2">
+                    <span className="flex min-w-0 items-center gap-2 truncate font-semibold text-[#F4F4F5]">
+                      <Cake className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
+                      <span className="truncate">{b.name}</span>
+                    </span>
+                    <span className="shrink-0 font-bold text-[#FACC15]">
+                      {b.daysUntil === 0 ? 'Hoje' : `em ${b.daysUntil}d`} ({b.dayMonth})
+                    </span>
+                  </div>
+                ))}
+                {dashboard.expiringFidelizacoes.slice(0, 1).map((f) => (
+                  <div key={f.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#EAB308]/40 bg-[#3D3314]/40 px-3 py-2">
+                    <span className="flex min-w-0 items-center gap-2 truncate font-semibold text-[#FDE68A]">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
+                      <span className="truncate">{f.clientName} · {f.durationMonths}m</span>
+                    </span>
+                    <span className="shrink-0 font-bold text-[#FACC15]">
+                      {f.daysUntil === 0 ? 'Termina hoje' : `termina em ${f.daysUntil}d`}
+                    </span>
+                  </div>
+                ))}
+                {dashboard.recentNotifications.length === 0 &&
+                  dashboard.upcomingBirthdays.length === 0 &&
+                  dashboard.expiringFidelizacoes.length === 0 && (
+                    <p className="text-xs text-[#A1A1AA]">Sem alertas urgentes, aniversários próximos ou fidelizações a expirar.</p>
+                  )}
+              </div>
+            </div>
+          </div>
+        )}
       </section>
       {/* Sub-navigation: Por confirmar / Marcações / Semanas / Respostas / Mensagens / Definições */}
       <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-[#323238] bg-[#1B1B1E] p-1.5">
