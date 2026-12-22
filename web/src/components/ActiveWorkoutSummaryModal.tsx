@@ -151,10 +151,11 @@ export const ActiveWorkoutHudCard: React.FC<{
 export const ActiveWorkoutSummaryModal: React.FC<{
   summary: ActiveWorkoutSummaryData | null;
   studentName: string;
+  feedbackButtonLabel?: string;
   onSendFeedback: () => void;
   onClose: () => void;
   onBanner: (msg: string) => void;
-}> = ({ summary, studentName, onSendFeedback, onClose, onBanner }) => {
+}> = ({ summary, studentName, feedbackButtonLabel = 'Enviar Feedback ao PT', onSendFeedback, onClose, onBanner }) => {
   const [copied, setCopied] = useState(false);
 
   if (!summary) return null;
@@ -254,7 +255,7 @@ export const ActiveWorkoutSummaryModal: React.FC<{
           </SecondaryButton>
           <GoldButton type="button" onClick={onSendFeedback} className="flex-1">
             <Star className="h-4 w-4" />
-            Enviar Feedback ao PT
+            {feedbackButtonLabel}
           </GoldButton>
         </div>
       </div>

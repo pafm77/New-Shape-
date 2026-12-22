@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { scrollPageToTop } from './ScrollToTopButton';
-import { Calendar, ChevronDown, ChevronUp, Clock, Dumbbell, ExternalLink, Eye, Link2, Maximize2, Minimize2, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Clock, Dumbbell, ExternalLink, Eye, Link2, Maximize2, Minimize2, Play, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
 import {
   addDaysToIsoDate,
   addMonthsToIsoDate,
@@ -43,6 +43,9 @@ import { PtRecentFeedbackCard } from './StudentEngagementWidgets';
 
 const ExerciseProgressModal = lazy(() =>
   import('./ExerciseProgressModal').then((m) => ({ default: m.ExerciseProgressModal }))
+);
+const PtLiveCoachingView = lazy(() =>
+  import('./PtLiveCoachingView').then((m) => ({ default: m.PtLiveCoachingView }))
 );
 
 interface PtTrainingSectionProps {
@@ -95,9 +98,10 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
 
   const [plansViewMode, setPlansViewMode] = useState<'client' | 'drafts'>('client');
   const [clientSearch, setClientSearch] = useState('');
+  const [liveCoachingPlanId, setLiveCoachingPlanId] = useState<string | null>(null);
   useEffect(() => {
     scrollPageToTop(false);
-  }, [subTab, plansViewMode]);
+  }, [subTab, plansViewMode, liveCoachingPlanId]);
   const [showNewPlan, setShowNewPlan] = useState(false);
   const [targetPlan, setTargetPlan] = useState<WorkoutPlanRecord | null>(null);
   const [assignPlan, setAssignPlan] = useState<WorkoutPlanRecord | null>(null);
@@ -161,6 +165,38 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
         : [],
     [workoutFeedback, effectiveClient]
   );
+
+  const liveCoachingPlan = liveCoachingPlanId
+    ? workoutPlans.find((p) => p.id === liveCoachingPlanId) || null
+    : null;
+  const liveCoachingClient = liveCoachingPlan
+    ? clients.find((c) => c.id === liveCoachingPlan.clientId) || null
+    : null;
+
+  if (liveCoachingPlan && liveCoachingClient) {
+    const liveItems = workoutPlanItems.filter((i) => i.planId === liveCoachingPlan.id);
+    return (
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center rounded-2xl border border-[#323238] bg-[#1B1B1E] p-8 text-xs text-[#A1A1AA]">
+            A iniciar acompanhamento presencial…
+          </div>
+        }
+      >
+        <PtLiveCoachingView
+          uid={uid}
+          client={liveCoachingClient}
+          plan={liveCoachingPlan}
+          planItems={liveItems}
+          workoutPlans={workoutPlans}
+          allWorkoutPlanItems={workoutPlanItems}
+          workoutLoadLogs={workoutLoadLogs}
+          onClose={() => setLiveCoachingPlanId(null)}
+          onBanner={onBanner}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -754,7 +790,20 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                       </div>
                     )}
 
-                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {!isDraft && items.length > 0 && (
+                      <div className="mt-3">
+                        <GoldButton
+                          fullWidth
+                          type="button"
+                          onClick={() => setLiveCoachingPlanId(plan.id)}
+                        >
+                          <Play className="h-4 w-4 fill-current" />
+                          Acompanhar Treino (Presencial)
+                        </GoldButton>
+                      </div>
+                    )}
+
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <SecondaryButton fullWidth onClick={() => setTargetPlan(plan)}>
                         <Plus className="h-4 w-4" />
                         Adicionar Exercício
