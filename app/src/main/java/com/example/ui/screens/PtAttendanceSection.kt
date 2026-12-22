@@ -167,18 +167,14 @@ fun PtAttendanceSection(state: StudioUiState) {
     }
 
     fun checkInMessage(row: StudentAttendanceRow): String {
-        return if (row.daysSinceLastWorkout != null) {
-            viewModel.buildMessage(
-                templateKey = "INATIVIDADE_DIAS",
-                clientName = row.client.name,
-                extraVars = mapOf("dias" to row.daysSinceLastWorkout.toString())
-            )
-        } else {
-            viewModel.buildMessage(
-                templateKey = "INATIVIDADE_GERAL",
-                clientName = row.client.name
-            )
-        }
+        val firstName = row.client.name.trim().split(" ").firstOrNull().orEmpty().ifBlank { row.client.name }
+        val key = if (row.daysSinceLastWorkout != null) "INATIVIDADE_DIAS" else "INATIVIDADE_GERAL"
+        val body = (state.messageTemplates.find { it.templateKey == key }
+            ?: com.example.data.SeedCatalog.defaultTemplates.find { it.templateKey == key })
+            ?.body.orEmpty()
+        return body
+            .replace("{nome}", firstName)
+            .replace("{dias}", row.daysSinceLastWorkout?.toString().orEmpty())
     }
 
     ScrollToTopLazyColumn(
