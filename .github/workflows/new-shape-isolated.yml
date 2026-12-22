@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - development/new-shape-2
+      - development/antigravity
     paths:
       - 'web/**'
       - 'app/**'
