@@ -31,14 +31,7 @@ export function formatWorkoutDuration(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export function parseRepAverage(reps: string): number {
-  const matches = reps.match(/\d+/g);
-  if (!matches || matches.length === 0) return 10;
-  const nums = matches.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0);
-  if (nums.length === 0) return 10;
-  if (nums.length >= 2) return (nums[0] + nums[1]) / 2;
-  return nums[0];
-}
+export { parseRepAverage } from '../utils/repUtils';
 
 export function formatKgCompact(kg: number): string {
   return Math.abs(kg - Math.round(kg)) < 0.05 ? `${Math.round(kg)} kg` : `${kg.toFixed(1)} kg`;

@@ -52,9 +52,19 @@ fun formatWorkoutDuration(seconds: Int): String {
 }
 
 fun parseRepAverage(reps: String): Double {
-    val matches = Regex("\\d+").findAll(reps).mapNotNull { it.value.toDoubleOrNull() }.toList()
+    val setsByReps = Regex("^\\s*\\d+\\s*[x×]\\s*(\\d+(?:[.,]\\d+)?)\\s*$", RegexOption.IGNORE_CASE)
+        .find(reps)
+    if (setsByReps != null) {
+        val value = setsByReps.groupValues[1].replace(',', '.').toDoubleOrNull()
+        if (value != null && value > 0.0) return value
+    }
+    val matches = Regex("\\d+")
+        .findAll(reps)
+        .mapNotNull { it.value.toDoubleOrNull() }
+        .filter { it > 0.0 }
+        .toList()
     if (matches.isEmpty()) return 10.0
-    return if (matches.size >= 2) (matches[0] + matches[1]) / 2.0 else matches[0]
+    return matches.average()
 }
 
 fun formatKgCompact(kg: Double): String {
