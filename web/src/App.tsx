@@ -16,6 +16,8 @@ import {
   Dumbbell,
   Home,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   RotateCcw,
   Scale,
   Settings,
@@ -322,6 +324,7 @@ export function App() {
 
   // UI state
   const [ptTab, setPtTab] = useState<PtMainTab>('home');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [studentTab, setStudentTab] = useState<StudentTab>('agenda');
   useEffect(() => {
     scrollPageToTop(false);
@@ -1510,74 +1513,135 @@ export function App() {
     },
   ];
 
+  const ptTabMeta: Record<PtMainTab, { title: string; subtitle: string }> = {
+    home: { title: 'Painel do Treinador', subtitle: 'Resumo operacional, confirmações e alertas do dia' },
+    clients: { title: 'Alunos', subtitle: 'Diretório centralizado e ficha individual lado a lado' },
+    training: { title: 'Treino', subtitle: 'Editor de planos, modelos, marcações e biblioteca' },
+    assessment: { title: 'Avaliação Física', subtitle: 'Composição corporal, evolução de cargas e relatórios' },
+    management: { title: 'Gestão do Estúdio', subtitle: 'Finanças, fidelizações, assiduidade, equipa e avisos' },
+  };
+  const activePtMeta = ptTabMeta[ptTab];
+  const todayHeaderLabel = new Date().toLocaleDateString('pt-PT', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+
   return (
-    <div className="min-h-screen bg-[#121214] text-[#F4F4F5] pb-28 lg:pb-0 lg:flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-[#323238] bg-[#18181B] p-4">
-        <div className="mb-6">
-          <NewShapeLogo compact />
-          <p className="mt-2 truncate text-xs text-[#A1A1AA]">{authUser?.email}</p>
-          {isSuperAdmin && (
-            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[#EAB308]/50 bg-[#3D3314] px-2 py-0.5 text-[10px] font-bold text-[#FACC15]">
-              <ShieldCheck className="h-3 w-3" />
-              Administrador
-            </span>
-          )}
+    <div className="min-h-screen bg-[#121214] text-[#F4F4F5] pb-28 md:pb-0 md:flex">
+      {/* Tablet & Desktop Sidebar */}
+      <aside
+        className={`hidden md:flex md:flex-col md:fixed md:inset-y-0 z-30 border-r border-[#323238] bg-[#18181B] transition-[width] duration-200 ${
+          sidebarCollapsed ? 'md:w-[76px] p-3' : 'md:w-56 lg:w-64 p-4'
+        }`}
+      >
+        <div className={`mb-5 flex ${sidebarCollapsed ? 'flex-col items-center gap-2' : 'items-start justify-between gap-2'}`}>
+          <div className="min-w-0">
+            {sidebarCollapsed ? (
+              <div
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#EAB308]/50 bg-[#3D3314] text-sm font-black tracking-tight text-[#FACC15]"
+                title="New Shape"
+              >
+                NS
+              </div>
+            ) : (
+              <>
+                <NewShapeLogo compact />
+                <p className="mt-2 truncate text-xs text-[#A1A1AA]">{authUser?.email}</p>
+                {isSuperAdmin && (
+                  <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[#EAB308]/50 bg-[#3D3314] px-2 py-0.5 text-[10px] font-bold text-[#FACC15]">
+                    <ShieldCheck className="h-3 w-3" />
+                    Administrador
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((v) => !v)}
+            aria-label={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+            title={sidebarCollapsed ? 'Expandir menu lateral' : 'Recolher menu lateral'}
+            className="shrink-0 rounded-lg border border-[#323238] bg-[#242429] p-1.5 text-[#A1A1AA] transition hover:border-[#EAB308] hover:text-[#FACC15]"
+          >
+            {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
         </div>
 
-        <nav className="flex-1 space-y-1">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setPtTab(item.id)}
-              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-bold transition ${
-                ptTab === item.id
-                  ? 'bg-[#EAB308] text-[#121214]'
-                  : 'text-[#A1A1AA] hover:bg-[#242429] hover:text-white'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                {item.icon}
-                {item.label}
-              </span>
-              {item.badge !== undefined && item.badge > 0 && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
-                    ptTab === item.id
-                      ? 'bg-[#121214] text-[#FACC15]'
-                      : 'bg-[#EAB308] text-[#121214]'
-                  }`}
-                >
-                  {item.badge}
+        <nav aria-label="Menu lateral do estúdio" className="flex-1 space-y-1">
+          {navItems.map((item) => {
+            const isActive = ptTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setPtTab(item.id)}
+                title={sidebarCollapsed ? item.label : undefined}
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative flex w-full items-center rounded-xl py-2.5 text-sm font-bold transition ${
+                  sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3.5'
+                } ${
+                  isActive
+                    ? 'bg-[#EAB308] text-[#121214] shadow-[0_6px_18px_rgba(234,179,8,0.22)]'
+                    : 'text-[#A1A1AA] hover:bg-[#242429] hover:text-white'
+                }`}
+              >
+                <span className={`flex items-center ${sidebarCollapsed ? '' : 'gap-2.5'}`}>
+                  {item.icon}
+                  <span className={sidebarCollapsed ? 'sr-only' : ''}>{item.label}</span>
                 </span>
-              )}
-            </button>
-          ))}
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span
+                    className={`rounded-full font-extrabold ${
+                      sidebarCollapsed
+                        ? 'absolute -right-0.5 -top-0.5 px-1 text-[9px] leading-4'
+                        : 'px-2 py-0.5 text-[11px]'
+                    } ${
+                      isActive
+                        ? 'bg-[#121214] text-[#FACC15]'
+                        : 'bg-[#EAB308] text-[#121214]'
+                    }`}
+                  >
+                    {item.badge > 99 ? '99+' : item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
         <div className="mt-4 space-y-2 border-t border-[#323238] pt-4">
           <button
             type="button"
+            title={sidebarCollapsed ? 'Notificações' : undefined}
             onClick={() => {
               setPtNotifPerm(getNotificationPermission());
               setPtPushAlertsEnabled(getPtAlertsPreference());
               setShowNotifModal(true);
             }}
-            className="flex w-full items-center justify-between rounded-xl border border-[#323238] bg-[#242429] px-3 py-2 text-xs font-bold text-[#F4F4F5] hover:border-[#EAB308]"
+            className={`relative flex w-full items-center rounded-xl border border-[#323238] bg-[#242429] py-2 text-xs font-bold text-[#F4F4F5] hover:border-[#EAB308] ${
+              sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'
+            }`}
           >
-            <span className="flex items-center gap-2">
+            <span className={`flex items-center ${sidebarCollapsed ? '' : 'gap-2'}`}>
               <Bell className="h-4 w-4 text-[#EAB308]" />
-              Notificações
+              <span className={sidebarCollapsed ? 'sr-only' : ''}>Notificações</span>
             </span>
             {unreadNotifCount > 0 && (
-              <span className="rounded-full bg-[#EF4444] px-2 py-0.5 text-[10px] font-extrabold text-white">
+              <span
+                className={`rounded-full bg-[#EF4444] font-extrabold text-white ${
+                  sidebarCollapsed
+                    ? 'absolute -right-0.5 -top-0.5 px-1 text-[9px] leading-4'
+                    : 'px-2 py-0.5 text-[10px]'
+                }`}
+              >
                 {unreadNotifCount}
               </span>
             )}
           </button>
           <button
             type="button"
+            title={sidebarCollapsed ? (includeFullHistory ? 'Histórico completo' : 'Modo 4 semanas') : undefined}
             onClick={() => {
               setIncludeFullHistory((v) => !v);
               showBanner(
@@ -1586,51 +1650,107 @@ export function App() {
                   : 'A carregar histórico completo de semanas e marcações...'
               );
             }}
-            className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold transition ${
+            className={`flex w-full items-center rounded-xl border py-2 text-xs font-bold transition ${
+              sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'
+            } ${
               includeFullHistory
                 ? 'border-[#EAB308] bg-[#3D3314] text-[#FACC15]'
                 : 'border-[#323238] bg-[#242429] text-[#A1A1AA] hover:border-[#EAB308] hover:text-[#F4F4F5]'
             }`}
           >
-            <span className="flex items-center gap-2">
+            <span className={`flex items-center ${sidebarCollapsed ? '' : 'gap-2'}`}>
               <Clock className="h-4 w-4 text-[#EAB308]" />
-              {includeFullHistory ? 'Histórico completo' : 'Modo 4 semanas'}
+              <span className={sidebarCollapsed ? 'sr-only' : ''}>
+                {includeFullHistory ? 'Histórico completo' : 'Modo 4 semanas'}
+              </span>
             </span>
           </button>
           <button
             type="button"
+            title={sidebarCollapsed ? 'Definições' : undefined}
             onClick={() => {
               setPtTab('home');
               setRequestedHomeSubTab({ tab: 'settings', nonce: Date.now() });
             }}
-            className="flex w-full items-center gap-2 rounded-xl border border-[#323238] bg-[#242429] px-3 py-2 text-xs font-bold text-[#F4F4F5] hover:border-[#EAB308]"
+            className={`flex w-full items-center rounded-xl border border-[#323238] bg-[#242429] py-2 text-xs font-bold text-[#F4F4F5] hover:border-[#EAB308] ${
+              sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-3'
+            }`}
           >
             <Settings className="h-4 w-4 text-[#EAB308]" />
-            Definições
+            <span className={sidebarCollapsed ? 'sr-only' : ''}>Definições</span>
           </button>
           <button
             type="button"
+            title={sidebarCollapsed ? 'Vista Aluno' : undefined}
             onClick={() => setRole('NONE')}
-            className="flex w-full items-center gap-2 rounded-xl border border-[#323238] bg-[#242429] px-3 py-2 text-xs font-bold text-[#F4F4F5] hover:border-[#EAB308]"
+            className={`flex w-full items-center rounded-xl border border-[#323238] bg-[#242429] py-2 text-xs font-bold text-[#F4F4F5] hover:border-[#EAB308] ${
+              sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-3'
+            }`}
           >
             <UserCheck className="h-4 w-4 text-[#EAB308]" />
-            Vista Aluno
+            <span className={sidebarCollapsed ? 'sr-only' : ''}>Vista Aluno</span>
           </button>
           <button
             type="button"
+            title={sidebarCollapsed ? 'Terminar sessão' : undefined}
             onClick={handleSignOut}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[#A1A1AA] hover:bg-[#242429] hover:text-white"
+            className={`flex w-full items-center rounded-xl py-2 text-xs font-medium text-[#A1A1AA] hover:bg-[#242429] hover:text-white ${
+              sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-3'
+            }`}
           >
             <LogOut className="h-4 w-4" />
-            Terminar sessão
+            <span className={sidebarCollapsed ? 'sr-only' : ''}>Terminar sessão</span>
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 lg:pl-64">
+      <div
+        className={`flex-1 min-w-0 transition-[padding] duration-200 ${
+          sidebarCollapsed ? 'md:pl-[76px]' : 'md:pl-56 lg:pl-64'
+        }`}
+      >
+        {/* Tablet & Desktop Workspace Top Bar */}
+        <header className="sticky top-0 z-20 hidden items-center justify-between gap-4 border-b border-[#323238] bg-[#121214]/92 px-6 py-3 backdrop-blur-md md:flex xl:px-8">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5">
+              <span className="h-5 w-1 rounded-full bg-[#EAB308]" aria-hidden="true" />
+              <p className="truncate text-base font-extrabold tracking-tight text-[#F4F4F5]">
+                {activePtMeta.title}
+              </p>
+              <span className="hidden rounded-full border border-[#323238] bg-[#1B1B1E] px-2.5 py-0.5 text-[11px] font-medium capitalize text-[#A1A1AA] xl:inline-flex">
+                {todayHeaderLabel}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate pl-3.5 text-xs text-[#A1A1AA]">{activePtMeta.subtitle}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span
+              className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                includeFullHistory
+                  ? 'border-[#EAB308]/60 bg-[#3D3314] text-[#FACC15]'
+                  : 'border-[#323238] bg-[#1B1B1E] text-[#A1A1AA]'
+              }`}
+            >
+              {includeFullHistory ? 'Histórico completo' : 'Modo económico · 4 sem.'}
+            </span>
+            {pendingQueue.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPtTab('home');
+                  setRequestedHomeSubTab({ tab: 'confirm', nonce: Date.now() });
+                }}
+                className="rounded-full border border-[#EAB308]/60 bg-[#3D3314] px-3 py-1 text-[11px] font-bold text-[#FACC15] transition hover:bg-[#EAB308] hover:text-[#121214]"
+              >
+                {pendingQueue.length} por confirmar
+              </button>
+            )}
+          </div>
+        </header>
+
         {/* Mobile Top Bar */}
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#323238] bg-[#121214]/95 px-4 py-3 backdrop-blur-md lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#323238] bg-[#121214]/95 px-4 py-3 backdrop-blur-md md:hidden">
           <NewShapeLogo compact />
           <div className="flex items-center gap-2">
             <button
@@ -1701,7 +1821,7 @@ export function App() {
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl px-4 py-5 space-y-4">
+        <main className="mx-auto max-w-[1440px] px-4 py-5 space-y-4 md:px-6 xl:px-8">
           {quotaExceeded && (
             <div className="flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-[#F59E0B] bg-[#3D2E10] px-4 py-3 text-xs text-[#FDE68A]">
               <div className="space-y-1">
@@ -1917,7 +2037,7 @@ export function App() {
       {/* Mobile Bottom Nav — Floating Pill Capsule */}
       <nav
         aria-label="Navegação principal"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2 lg:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2 md:hidden"
       >
         <div className="pointer-events-auto mx-auto grid w-full max-w-md grid-cols-5 items-center gap-1 rounded-full border border-[#323238] bg-[#18181B]/95 p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-xl">
           {navItems.map((item) => {

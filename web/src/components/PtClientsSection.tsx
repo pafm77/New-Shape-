@@ -166,29 +166,107 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
   }, [bookings, sessions]);
 
   if (selectedClient) {
+    const sidebarClients = (showInactive ? clients : clients.filter((c) => c.active)).filter((c) => {
+      if (!search.trim()) return true;
+      const q = search.toLowerCase();
+      return c.name.toLowerCase().includes(q) || c.phone.includes(q);
+    });
+
     return (
-      <ClientProfileView
-        uid={uid}
-        isSuperAdmin={isSuperAdmin}
-        client={selectedClient}
-        allClients={clients}
-        activeWeek={activeWeek}
-        sessions={sessions}
-        bookings={bookings.filter((b) => b.clientId === selectedClient.id)}
-        allBookings={bookings}
-        weekResponses={weekResponses}
-        payments={payments.filter((p) => p.clientId === selectedClient.id)}
-        fidelizacoes={fidelizacoes.filter((f) => f.clientId === selectedClient.id)}
-        assessments={assessments.filter((a) => a.clientId === selectedClient.id)}
-        workoutPlans={workoutPlans}
-        workoutPlanItems={workoutPlanItems}
-        workoutLoadLogs={workoutLoadLogs}
-        currentMonthYear={currentMonthYear}
-        currentMonthLabel={currentMonthLabel}
-        onBack={() => setSelectedClientId(null)}
-        onJumpToWorkout={() => onJumpToWorkout(selectedClient.id)}
-        onBanner={onBanner}
-      />
+      <div className="lg:flex lg:items-start lg:gap-5">
+        <div
+          role="region"
+          aria-label="Lista rápida de alunos"
+          className="hidden lg:sticky lg:top-[78px] lg:flex lg:max-h-[calc(100vh-100px)] lg:w-72 xl:w-80 lg:shrink-0 lg:flex-col rounded-2xl border border-[#323238] bg-[#1B1B1E] p-3"
+        >
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold uppercase tracking-wide text-[#FACC15]">
+              Alunos ({sidebarClients.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedClientId(null)}
+              className="text-[11px] font-bold text-[#A1A1AA] hover:text-[#F4F4F5]"
+            >
+              Ver todos
+            </button>
+          </div>
+          <div className="relative mb-2.5">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A1A1AA]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Procurar aluno..."
+              aria-label="Procurar aluno na lista lateral"
+              className="w-full rounded-xl border border-[#323238] bg-[#242429] py-2 pl-8 pr-2.5 text-xs text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+            />
+          </div>
+          <div className="flex-1 space-y-1 overflow-y-auto pr-0.5">
+            {sidebarClients.length === 0 ? (
+              <p className="px-2 py-4 text-center text-xs text-[#71717A]">Sem resultados.</p>
+            ) : (
+              sidebarClients.map((c) => {
+                const isSelected = c.id === selectedClient.id;
+                const normType = normalizeTrainingType(c.trainingType);
+                const upcoming = clientUpcomingBookingsMap.get(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedClientId(c.id)}
+                    aria-current={isSelected ? 'true' : undefined}
+                    className={`w-full rounded-xl border px-3 py-2 text-left transition ${
+                      isSelected
+                        ? 'border-[#EAB308]/70 bg-[#3D3314]/55 text-[#F4F4F5]'
+                        : 'border-transparent bg-transparent text-[#D4D4D8] hover:border-[#323238] hover:bg-[#242429]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-bold">{c.name}</span>
+                      {!c.active && (
+                        <span className="shrink-0 text-[10px] font-semibold text-[#71717A]">Inativo</span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-[#A1A1AA]">
+                      {trainingTypeShortLabel(normType)}
+                      {upcoming?.nextLabel ? ` · ${upcoming.nextLabel}` : ''}
+                    </p>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <ClientProfileView
+            uid={uid}
+            isSuperAdmin={isSuperAdmin}
+            client={selectedClient}
+            allClients={clients}
+            activeWeek={activeWeek}
+            sessions={sessions}
+            bookings={bookings.filter((b) => b.clientId === selectedClient.id)}
+            allBookings={bookings}
+            weekResponses={weekResponses}
+            payments={payments.filter((p) => p.clientId === selectedClient.id)}
+            fidelizacoes={fidelizacoes.filter((f) => f.clientId === selectedClient.id)}
+            assessments={assessments.filter((a) => a.clientId === selectedClient.id)}
+            workoutPlans={workoutPlans}
+            workoutPlanItems={workoutPlanItems}
+            workoutLoadLogs={workoutLoadLogs}
+            trainingReady={trainingReady}
+            assessmentsReady={assessmentsReady}
+            onLoadProfileData={onLoadProfileData}
+            currentMonthYear={currentMonthYear}
+            currentMonthLabel={currentMonthLabel}
+            onBack={() => setSelectedClientId(null)}
+            onJumpToWorkout={() => onJumpToWorkout(selectedClient.id)}
+            onBanner={onBanner}
+          />
+        </div>
+      </div>
     );
   }
 
