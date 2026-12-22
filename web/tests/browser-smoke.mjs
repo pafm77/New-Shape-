@@ -152,6 +152,13 @@ try {
   console.log('PASS: rejected synthetic PT cannot enter panel after approved sessions');
   // Exercise the real student portal through the existing trainer's student view.
   // Synthetic accounts and records only; the local-only route guard remains active.
+  async function dismissChristmasPopupIfVisible(tab) {
+    const closeBtn = tab.getByTestId('christmas_popup_close_btn');
+    if (await closeBtn.isVisible().catch(() => false)) {
+      await closeBtn.click();
+      await closeBtn.waitFor({ state: 'hidden', timeout: 10000 });
+    }
+  }
   async function checkAchievements(email, ownClient, phone) {
     await signIn(email);
     await page.locator('aside').getByRole('button',{name:'Alunos',exact:true}).click({timeout:30000});
@@ -165,6 +172,7 @@ try {
     const toggle=page.getByTestId('student_home_achievements');
     const details=page.locator('#student-home-achievements');
     await toggle.waitFor({timeout:30000});
+    await dismissChristmasPopupIfVisible(page);
     assert.equal(await toggle.getAttribute('aria-expanded'),'false');
     assert.equal(await details.isVisible(),false);
     await toggle.click();
@@ -232,6 +240,8 @@ try {
   const originalTime = await linkTime();
   assert.ok(Number.isFinite(originalTime));
   stage = 'first home after verification';
+  await home.waitFor();
+  await dismissChristmasPopupIfVisible(page);
   await home.click();
   stage = 'authorized agenda filter';
   const filtered = await page.evaluate(async studioId=>{
@@ -458,6 +468,7 @@ try {
     return ()=>assert.ok(interrupted);
   }
   const firstFailure = await interruptLock(legacy.tab);
+  await dismissChristmasPopupIfVisible(legacy.tab);
   await legacy.tab.getByRole('button',{name:'Sair',exact:true}).filter({visible:true}).click();
   await legacy.tab.getByPlaceholder('912 345 678').waitFor();
   firstFailure();
@@ -473,6 +484,7 @@ try {
     await pauseFixtureFirestore();
   });
   const secondFailure = await interruptLock(legacy.tab);
+  await dismissChristmasPopupIfVisible(legacy.tab);
   await legacy.tab.getByRole('button',{name:'Sair',exact:true}).filter({visible:true}).click();
   await legacy.tab.getByTestId('student_home_achievements').waitFor({state:'detached',timeout:3000});
   await legacy.tab.getByText('Não foi possível confirmar o fecho da sessão. Verifica a ligação.').waitFor();
