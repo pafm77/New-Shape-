@@ -1,4 +1,4 @@
-import {
+import type {
   ClientRecord,
   ExerciseRecord,
   FidelizacaoRecord,
@@ -7,7 +7,7 @@ import {
   TrainingSessionRecord,
   TrainingWeekRecord,
 } from '../types/studio';
-import { CSV_TABLE_EXERCISES, DEFAULT_MUSCLE_GROUPS } from './exerciseTableCatalog';
+import { CSV_TABLE_EXERCISES, DEFAULT_MUSCLE_GROUPS } from './exerciseTableCatalog.ts';
 
 export { DEFAULT_MUSCLE_GROUPS };
 
