@@ -256,7 +256,7 @@ service cloud.firestore {
              data.exerciseName is string && data.exerciseName.size() >= 1 && data.exerciseName.size() <= 120 &&
              data.loadKg is string && data.loadKg.size() <= 40 &&
              (!('repsDone' in data) || (data.repsDone is string && data.repsDone.size() <= 40)) &&
-             (data.loadKg.size() >= 1 || ('repsDone' in data && data.repsDone.size() >= 1)) &&
+             (data.loadKg.size() >= 1 || ('repsDone' in data && data.repsDone is string && data.repsDone.size() >= 1)) &&
              data.numericKg is number && data.numericKg >= 0 && data.numericKg <= 2000 &&
              data.loggedAtMillis is int && data.loggedAtMillis >= 0;
     }
