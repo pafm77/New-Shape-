@@ -429,7 +429,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
       doneSets += itemDone;
       if (itemDone > 0) {
         const kg = parseLoadNum(it.loadKg) ?? parseLoadNum(it.lastLoadKg) ?? 0;
-        totalVolumeKg += kg * itemDone * parseRepAverage(it.reps);
+        const repsUsed = parseRepAverage((it.lastRepsDone || '').trim() || it.reps);
+        totalVolumeKg += kg * itemDone * repsUsed;
       }
     });
     const doneExercises = planItems.filter((it) => completedItemIds.has(it.id)).length;
@@ -1202,7 +1203,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                                     exerciseName: item.exerciseName,
                                   })
                                 }
-                                onSaveLoad={async (newLoad) => {
+                                onSaveLoad={async (newLoad, newRepsDone) => {
                                   if (isExecuting) {
                                     const newKg = parseLoadNum(newLoad);
                                     if (newKg !== null && newKg > 0) {
@@ -1232,9 +1233,10 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                                       }
                                     }
                                   }
+                                  const loadChanged = newLoad.trim() !== item.loadKg.trim();
                                   const prevForStorage = (
                                     baselineLoads[item.id] ||
-                                    item.loadKg ||
+                                    (loadChanged ? item.loadKg : item.lastLoadKg) ||
                                     item.lastLoadKg ||
                                     newLoad
                                   ).trim();
@@ -1248,9 +1250,17 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                                       planId: plan.id,
                                       exerciseId: item.exerciseId,
                                       exerciseName: item.exerciseName,
-                                    }
+                                    },
+                                    newRepsDone
                                   );
-                                  onBanner(`Carga de "${item.exerciseName}" atualizada!`);
+                                  const summaryParts: string[] = [];
+                                  if (newLoad) summaryParts.push(newLoad);
+                                  if (newRepsDone) summaryParts.push(`${newRepsDone} reps`);
+                                  onBanner(
+                                    summaryParts.length > 0
+                                      ? `Registo de "${item.exerciseName}" guardado (${summaryParts.join(' · ')})!`
+                                      : `Registo de "${item.exerciseName}" atualizado!`
+                                  );
                                 }}
                               />
                             );
@@ -2130,7 +2140,7 @@ const StudentExerciseLoadCard: React.FC<{
   onToggleDone: () => void;
   onStartRest: () => void;
   onOpenHistory: () => void;
-  onSaveLoad: (newLoad: string) => Promise<void>;
+  onSaveLoad: (newLoad: string, newRepsDone: string) => Promise<void>;
 }> = ({
   index,
   item,
@@ -2152,11 +2162,16 @@ const StudentExerciseLoadCard: React.FC<{
   onSaveLoad,
 }) => {
   const [draft, setDraft] = useState(item.loadKg);
+  const [repsDraft, setRepsDraft] = useState(item.lastRepsDone ?? '');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setDraft(item.loadKg);
   }, [item.loadKg]);
+
+  useEffect(() => {
+    setRepsDraft(item.lastRepsDone ?? '');
+  }, [item.lastRepsDone]);
 
   const formatLoadInput = (raw: string): string => {
     const trimmed = raw.trim();
@@ -2168,7 +2183,10 @@ const StudentExerciseLoadCard: React.FC<{
   };
 
   const formatted = formatLoadInput(draft);
-  const hasChanged = formatted !== item.loadKg.trim();
+  const cleanReps = repsDraft.trim().slice(0, 40);
+  const savedReps = (item.lastRepsDone ?? '').trim();
+  const hasChanged = formatted !== item.loadKg.trim() || cleanReps !== savedReps;
+  const hasAnyValue = formatted.length > 0 || cleanReps.length > 0;
 
   const parseNumericLoad = (raw: string): number | null => {
     const m = raw.replace(',', '.').match(/\d+(\.\d+)?/);
@@ -2176,10 +2194,10 @@ const StudentExerciseLoadCard: React.FC<{
   };
 
   const handleSave = async () => {
-    if (saving || !hasChanged) return;
+    if (saving || !hasChanged || !hasAnyValue) return;
     setSaving(true);
     try {
-      await onSaveLoad(formatted);
+      await onSaveLoad(formatted, cleanReps);
     } finally {
       setSaving(false);
     }
@@ -2216,7 +2234,8 @@ const StudentExerciseLoadCard: React.FC<{
           </p>
           <p className="mt-0.5 text-xs font-semibold text-[#EAB308]">
             {item.sets} séries × {item.reps}
-            {item.loadKg ? ` · Atual: ${item.loadKg}` : ''} ·{' '}
+            {item.loadKg ? ` · Atual: ${item.loadKg}` : ''}
+            {item.lastRepsDone ? ` · Feitas: ${item.lastRepsDone} reps` : ''} ·{' '}
             {isSupersetNonLast
               ? 'sem descanso → passa ao seguinte'
               : isSupersetLast
@@ -2287,55 +2306,79 @@ const StudentExerciseLoadCard: React.FC<{
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-[#323238]/70 pt-2">
-        <label className="text-[11px] font-semibold text-[#A1A1AA]">
-          {isExecuting ? 'Carga hoje (kg):' : 'Carga (kg):'}
-        </label>
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              handleSave();
-            }
-          }}
-          placeholder="Ex: 40 kg"
-          className="min-w-[100px] flex-1 rounded-lg border border-[#323238] bg-[#18181B] px-2.5 py-1.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
-        />
-        {baseNum !== null && (
+      <div className="space-y-2 border-t border-[#323238]/70 pt-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="flex items-center gap-1.5">
+            <label className="shrink-0 text-[11px] font-semibold text-[#A1A1AA]">
+              {isExecuting ? 'Carga (kg):' : 'Carga:'}
+            </label>
+            <input
+              type="text"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value.slice(0, 40))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSave();
+                }
+              }}
+              placeholder="Ex: 40 kg"
+              className="min-w-0 flex-1 rounded-lg border border-[#323238] bg-[#18181B] px-2.5 py-1.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+            />
+            {baseNum !== null && (
+              <button
+                type="button"
+                onClick={() => setDraft(`${baseNum + 2.5} kg`)}
+                className="shrink-0 rounded-lg border border-[#323238] bg-[#1B1B1E] px-2 py-1.5 text-[11px] font-bold text-[#FACC15] hover:border-[#EAB308]"
+              >
+                +2.5 kg
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <label className="shrink-0 text-[11px] font-semibold text-[#A1A1AA]">
+              Reps feitas:
+            </label>
+            <input
+              type="text"
+              value={repsDraft}
+              onChange={(e) => setRepsDraft(e.target.value.slice(0, 40))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSave();
+                }
+              }}
+              placeholder={item.reps ? `Ex: ${item.reps}` : 'Ex: 12'}
+              className="min-w-0 flex-1 rounded-lg border border-[#323238] bg-[#18181B] px-2.5 py-1.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {isExecuting && !isSupersetNonLast && item.restSeconds > 0 && (
+            <button
+              type="button"
+              onClick={onStartRest}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#323238] bg-[#1B1B1E] px-2.5 py-1.5 text-[11px] font-bold text-[#A1A1AA] hover:border-[#EAB308] hover:text-white"
+            >
+              <Clock className="h-3 w-3 text-[#EAB308]" />
+              {isSupersetLast ? `Bloco ${item.restSeconds}s` : `Descanso ${item.restSeconds}s`}
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setDraft(`${baseNum + 2.5} kg`)}
-            className="rounded-lg border border-[#323238] bg-[#1B1B1E] px-2 py-1.5 text-[11px] font-bold text-[#FACC15] hover:border-[#EAB308]"
+            disabled={!hasChanged || !hasAnyValue || saving}
+            onClick={handleSave}
+            className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              hasChanged && hasAnyValue
+                ? 'bg-[#EAB308] text-[#121214] hover:bg-[#FACC15]'
+                : 'border border-[#323238] bg-[#1B1B1E] text-[#71717A] cursor-not-allowed'
+            }`}
           >
-            +2.5 kg
+            <Check className="h-3.5 w-3.5" />
+            {saving ? 'A guardar...' : 'Guardar'}
           </button>
-        )}
-        {isExecuting && !isSupersetNonLast && item.restSeconds > 0 && (
-          <button
-            type="button"
-            onClick={onStartRest}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#323238] bg-[#1B1B1E] px-2 py-1.5 text-[11px] font-bold text-[#A1A1AA] hover:border-[#EAB308] hover:text-white"
-          >
-            <Clock className="h-3 w-3 text-[#EAB308]" />
-            {isSupersetLast ? `Bloco ${item.restSeconds}s` : `${item.restSeconds}s`}
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={!hasChanged || saving}
-          onClick={handleSave}
-          className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-            hasChanged
-              ? 'bg-[#EAB308] text-[#121214] hover:bg-[#FACC15]'
-              : 'border border-[#323238] bg-[#1B1B1E] text-[#71717A] cursor-not-allowed'
-          }`}
-        >
-          <Check className="h-3.5 w-3.5" />
-          {saving ? 'A guardar...' : 'Guardar'}
-        </button>
+        </div>
       </div>
     </div>
   );

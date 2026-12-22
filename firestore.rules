@@ -179,6 +179,7 @@ service cloud.firestore {
              data.reps is string && data.reps.size() >= 1 && data.reps.size() <= 40 &&
              data.loadKg is string && data.loadKg.size() <= 40 &&
              (!('lastLoadKg' in data) || (data.lastLoadKg is string && data.lastLoadKg.size() <= 40)) &&
+             (!('lastRepsDone' in data) || (data.lastRepsDone is string && data.lastRepsDone.size() <= 40)) &&
              (!('lastLoggedAtMillis' in data) || (data.lastLoggedAtMillis is int && data.lastLoggedAtMillis >= 0)) &&
              data.restSeconds is int && data.restSeconds >= 0 && data.restSeconds <= 600 &&
              data.notes is string && data.notes.size() <= 300 &&
@@ -253,7 +254,9 @@ service cloud.firestore {
              data.planItemId is string && data.planItemId.size() <= 128 &&
              data.exerciseId is string && data.exerciseId.size() <= 128 &&
              data.exerciseName is string && data.exerciseName.size() >= 1 && data.exerciseName.size() <= 120 &&
-             data.loadKg is string && data.loadKg.size() >= 1 && data.loadKg.size() <= 40 &&
+             data.loadKg is string && data.loadKg.size() <= 40 &&
+             (!('repsDone' in data) || (data.repsDone is string && data.repsDone.size() <= 40)) &&
+             (data.loadKg.size() >= 1 || ('repsDone' in data && data.repsDone is string && data.repsDone.size() >= 1)) &&
              data.numericKg is number && data.numericKg >= 0 && data.numericKg <= 2000 &&
              data.loggedAtMillis is int && data.loggedAtMillis >= 0;
     }
@@ -559,7 +562,7 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidId(itemId) &&
                          incoming().userId == request.auth.uid &&
                          incoming().keys().hasAll(['userId', 'planId', 'exerciseId', 'exerciseName', 'muscleGroup', 'sets', 'reps', 'loadKg', 'restSeconds', 'notes', 'orderIndex', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'planId', 'exerciseId', 'exerciseName', 'muscleGroup', 'sets', 'reps', 'loadKg', 'lastLoadKg', 'lastLoggedAtMillis', 'restSeconds', 'notes', 'orderIndex', 'supersetGroup', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'planId', 'exerciseId', 'exerciseName', 'muscleGroup', 'sets', 'reps', 'loadKg', 'lastLoadKg', 'lastRepsDone', 'lastLoggedAtMillis', 'restSeconds', 'notes', 'orderIndex', 'supersetGroup', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) &&
                          isValidWorkoutPlanItem(incoming());
         allow update: if canAccessStudio(userId) && isValidId(itemId) &&
@@ -568,8 +571,8 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
                          (
-                           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['sets', 'reps', 'loadKg', 'lastLoadKg', 'lastLoggedAtMillis', 'restSeconds', 'notes', 'orderIndex', 'supersetGroup', 'updatedAt'])) ||
-                           (isStudioMember(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['loadKg', 'lastLoadKg', 'lastLoggedAtMillis', 'updatedAt']))
+                           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['sets', 'reps', 'loadKg', 'lastLoadKg', 'lastRepsDone', 'lastLoggedAtMillis', 'restSeconds', 'notes', 'orderIndex', 'supersetGroup', 'updatedAt'])) ||
+                           (isStudioMember(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['loadKg', 'lastLoadKg', 'lastRepsDone', 'lastLoggedAtMillis', 'updatedAt']))
                          );
         allow delete: if isOwner(userId) && isValidId(itemId);
       }
@@ -679,7 +682,7 @@ service cloud.firestore {
         allow create: if canAccessStudio(userId) && isValidId(logId) &&
                          incoming().userId == userId &&
                          incoming().keys().hasAll(['userId', 'clientId', 'planId', 'planItemId', 'exerciseId', 'exerciseName', 'loadKg', 'numericKg', 'loggedAtMillis', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'clientId', 'planId', 'planItemId', 'exerciseId', 'exerciseName', 'loadKg', 'numericKg', 'loggedAtMillis', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'clientId', 'planId', 'planItemId', 'exerciseId', 'exerciseName', 'loadKg', 'repsDone', 'numericKg', 'loggedAtMillis', 'createdAt', 'updatedAt']) &&
                          isValidTimestamp(incoming().createdAt) && isValidTimestamp(incoming().updatedAt) &&
                          isValidWorkoutLoadLog(incoming());
         allow update: if false;

@@ -7,6 +7,7 @@ const {
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
+const assert = require("node:assert/strict");
 
 let testEnv;
 const ALICE_UID = "alice_pt_123";
@@ -1731,3 +1732,193 @@ test("Unrecognized paths remain denied even to authenticated owners", async () =
     await assertFails(db.doc(path).delete());
   }
 });
+
+test("WorkoutPlanItem lastRepsDone and WorkoutLoadLog repsDone allow student logging with or without load and preserve omitted fields", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ADMIN_EMAIL }).firestore();
+  const studentDb = testEnv.authenticatedContext("student_reps_1").firestore();
+  const created = new Date(Date.now() - 10000);
+  const updated = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/settings`).doc("studio").set({
+      userId: ALICE_UID,
+      clientsCanEdit: true,
+      cutoffHours: 12,
+      whatsappWebMode: false,
+      siteBaseUrl: "https://newshape.vercel.app",
+      studentPortalCode: "ns_invite_reps_2026",
+      seeded: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    studentDb.collection(`users/${ALICE_UID}/portal_members`).doc("student_reps_1").set({
+      userId: ALICE_UID,
+      memberUid: "student_reps_1",
+      inviteCode: "ns_invite_reps_2026",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/workout_plan_items`).doc("wpi_reps_1").set({
+      userId: ALICE_UID,
+      planId: "wp1",
+      exerciseId: "ex1",
+      exerciseName: "Elevações na Barra",
+      muscleGroup: "Costas",
+      sets: 3,
+      reps: "10-12",
+      loadKg: "",
+      restSeconds: 90,
+      notes: "",
+      orderIndex: 0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Student can update lastRepsDone along with empty loadKg (bodyweight)
+  await assertSucceeds(
+    studentDb.collection(`users/${ALICE_UID}/workout_plan_items`).doc("wpi_reps_1").update({
+      loadKg: "",
+      lastRepsDone: "12, 11, 10",
+      lastLoggedAtMillis: Date.now(),
+      updatedAt: updated,
+    })
+  );
+
+  // Partial update omitting lastRepsDone must preserve the existing lastRepsDone
+  await assertSucceeds(
+    studentDb.collection(`users/${ALICE_UID}/workout_plan_items`).doc("wpi_reps_1").update({
+      loadKg: "10 kg",
+      lastLoadKg: "",
+      lastLoggedAtMillis: Date.now(),
+      updatedAt: updated,
+    })
+  );
+  const afterPartial = await aliceDb
+    .collection(`users/${ALICE_UID}/workout_plan_items`)
+    .doc("wpi_reps_1")
+    .get();
+  assert.equal(afterPartial.data().lastRepsDone, "12, 11, 10");
+  assert.equal(afterPartial.data().loadKg, "10 kg");
+
+  // Student cannot alter PT prescribed reps target
+  await assertFails(
+    studentDb.collection(`users/${ALICE_UID}/workout_plan_items`).doc("wpi_reps_1").update({
+      reps: "20",
+      updatedAt: updated,
+    })
+  );
+  // Student cannot exceed 40 chars on lastRepsDone
+  await assertFails(
+    studentDb.collection(`users/${ALICE_UID}/workout_plan_items`).doc("wpi_reps_1").update({
+      lastRepsDone: "1".repeat(45),
+      updatedAt: updated,
+    })
+  );
+
+  // Student can log load + repsDone
+  await assertSucceeds(
+    studentDb.collection(`users/${ALICE_UID}/workout_load_logs`).doc("log_reps_both").set({
+      userId: ALICE_UID,
+      clientId: "c1",
+      planId: "wp1",
+      planItemId: "wpi_reps_1",
+      exerciseId: "ex1",
+      exerciseName: "Supino Plano",
+      loadKg: "60 kg",
+      repsDone: "12",
+      numericKg: 60.0,
+      loggedAtMillis: Date.now(),
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Student can log reps-only (bodyweight exercise with empty loadKg)
+  await assertSucceeds(
+    studentDb.collection(`users/${ALICE_UID}/workout_load_logs`).doc("log_reps_only").set({
+      userId: ALICE_UID,
+      clientId: "c1",
+      planId: "wp1",
+      planItemId: "wpi_reps_1",
+      exerciseId: "ex1",
+      exerciseName: "Elevações na Barra",
+      loadKg: "",
+      repsDone: "12, 11, 10",
+      numericKg: 0.0,
+      loggedAtMillis: Date.now(),
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Legacy load-only log (repsDone omitted) remains allowed
+  await assertSucceeds(
+    studentDb.collection(`users/${ALICE_UID}/workout_load_logs`).doc("log_load_only").set({
+      userId: ALICE_UID,
+      clientId: "c1",
+      planId: "wp1",
+      planItemId: "wpi_reps_1",
+      exerciseId: "ex1",
+      exerciseName: "Agachamento",
+      loadKg: "80 kg",
+      numericKg: 80.0,
+      loggedAtMillis: Date.now(),
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Empty loadKg AND empty repsDone MUST fail
+  await assertFails(
+    studentDb.collection(`users/${ALICE_UID}/workout_load_logs`).doc("log_reps_empty").set({
+      userId: ALICE_UID,
+      clientId: "c1",
+      planId: "wp1",
+      planItemId: "wpi_reps_1",
+      exerciseId: "ex1",
+      exerciseName: "Elevações na Barra",
+      loadKg: "",
+      repsDone: "",
+      numericKg: 0.0,
+      loggedAtMillis: Date.now(),
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Empty loadKg with omitted repsDone MUST fail
+  await assertFails(
+    studentDb.collection(`users/${ALICE_UID}/workout_load_logs`).doc("log_both_missing").set({
+      userId: ALICE_UID,
+      clientId: "c1",
+      planId: "wp1",
+      planItemId: "wpi_reps_1",
+      exerciseId: "ex1",
+      exerciseName: "Elevações na Barra",
+      loadKg: "",
+      numericKg: 0.0,
+      loggedAtMillis: Date.now(),
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  // Non-string repsDone MUST fail
+  await assertFails(
+    studentDb.collection(`users/${ALICE_UID}/workout_load_logs`).doc("log_reps_bad_type").set({
+      userId: ALICE_UID,
+      clientId: "c1",
+      planId: "wp1",
+      planItemId: "wpi_reps_1",
+      exerciseId: "ex1",
+      exerciseName: "Elevações na Barra",
+      loadKg: "",
+      repsDone: 12,
+      numericKg: 0.0,
+      loggedAtMillis: Date.now(),
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+});
+

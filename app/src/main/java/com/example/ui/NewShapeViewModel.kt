@@ -1916,7 +1916,12 @@ class NewShapeViewModel(
         }
     }
 
-    fun updateWorkoutPlanItemLoad(itemId: String, loadKg: String, previousLoadKg: String? = null) {
+    fun updateWorkoutPlanItemLoad(
+        itemId: String,
+        loadKg: String,
+        previousLoadKg: String? = null,
+        repsDone: String? = null
+    ) {
         val data = currentData
         val item = data?.workoutPlanItems?.find { it.id == itemId }
         val plan = item?.let { i -> data.workoutPlans.find { it.id == i.planId } }
@@ -1928,12 +1933,21 @@ class NewShapeViewModel(
                 clientId = plan?.clientId.orEmpty(),
                 planId = plan?.id.orEmpty(),
                 exerciseId = item?.exerciseId.orEmpty(),
-                exerciseName = item?.exerciseName.orEmpty()
+                exerciseName = item?.exerciseName.orEmpty(),
+                repsDone = repsDone
             )
                 .onSuccess {
                     ensureTrainingPlansLoaded(force = true)
                     ensureLogsLoaded(force = true)
-                    _statusBanner.value = "Carga guardada ($loadKg)."
+                    val summaryParts = buildList {
+                        if (loadKg.isNotBlank()) add(loadKg.trim())
+                        if (!repsDone.isNullOrBlank()) add("${repsDone.trim()} reps")
+                    }
+                    _statusBanner.value = if (summaryParts.isNotEmpty()) {
+                        "Registo guardado (${summaryParts.joinToString(" · ")})."
+                    } else {
+                        "Registo atualizado."
+                    }
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
