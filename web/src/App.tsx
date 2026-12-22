@@ -349,6 +349,7 @@ export function App() {
   const [assessmentJumpNonce, setAssessmentJumpNonce] = useState(0);
   const [mgmtSubTab, setMgmtSubTab] = useState<ManagementSubTab>('finance');
   const [showNotifModal, setShowNotifModal] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'all' | 'unread' | 'FEEDBACK' | 'ASSESSMENT' | 'SCHEDULE'>('all');
   const [ptNotifPerm, setPtNotifPerm] = useState(() => getNotificationPermission());
   const [ptPushAlertsEnabled, setPtPushAlertsEnabled] = useState(() => getPtAlertsPreference());
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
@@ -2177,14 +2178,59 @@ export function App() {
               <p className="py-6 text-center text-xs text-[#A1A1AA]">
                 Sem notificações ainda.
               </p>
-            ) : (
-              <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-                {[...ptNotifications]
-                  .sort((a, b) => {
-                    if (a.read !== b.read) return a.read ? 1 : -1;
-                    return b.timestampMillis - a.timestampMillis;
-                  })
-                  .map((n) => (
+            ) : (() => {
+              const fbCount = ptNotifications.filter((n) => n.type === 'FEEDBACK').length;
+              const assCount = ptNotifications.filter((n) => n.type === 'ASSESSMENT').length;
+              const schedCount = ptNotifications.filter(
+                (n) => n.type === 'CANCELLED' || n.type === 'UNAVAILABLE' || n.type === 'ALTERED'
+              ).length;
+              const filteredNotifs = [...ptNotifications]
+                .filter((n) => {
+                  if (notifFilter === 'unread') return !n.read;
+                  if (notifFilter === 'FEEDBACK') return n.type === 'FEEDBACK';
+                  if (notifFilter === 'ASSESSMENT') return n.type === 'ASSESSMENT';
+                  if (notifFilter === 'SCHEDULE') {
+                    return n.type === 'CANCELLED' || n.type === 'UNAVAILABLE' || n.type === 'ALTERED';
+                  }
+                  return true;
+                })
+                .sort((a, b) => {
+                  if (a.read !== b.read) return a.read ? 1 : -1;
+                  return b.timestampMillis - a.timestampMillis;
+                });
+
+              return (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: 'all' as const, label: `Todas (${ptNotifications.length})` },
+                      { id: 'unread' as const, label: `Não lidas (${unreadNotifCount})` },
+                      { id: 'FEEDBACK' as const, label: `Feedback (${fbCount})` },
+                      { id: 'ASSESSMENT' as const, label: `Avaliação (${assCount})` },
+                      { id: 'SCHEDULE' as const, label: `Agenda (${schedCount})` },
+                    ].map((chip) => (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        onClick={() => setNotifFilter(chip.id)}
+                        aria-pressed={notifFilter === chip.id}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                          notifFilter === chip.id
+                            ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
+                            : 'border-[#323238] bg-[#242429] text-[#A1A1AA] hover:border-[#EAB308]/60 hover:text-white'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                  {filteredNotifs.length === 0 ? (
+                    <p className="rounded-xl border border-[#323238] bg-[#242429]/50 py-5 text-center text-xs text-[#A1A1AA]">
+                      Sem notificações neste filtro.
+                    </p>
+                  ) : (
+                    <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
+                      {filteredNotifs.map((n) => (
                   <div
                     key={n.id}
                     className={`rounded-xl border p-3 ${
@@ -2280,10 +2326,13 @@ export function App() {
                       </div>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
         </Modal>
       )}
 

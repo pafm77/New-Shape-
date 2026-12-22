@@ -565,6 +565,15 @@ private fun WorkoutPlansBuilderSection(
                                                 isSupersetNonLast = isNonLast,
                                                 isSupersetLast = isLast,
                                                 onOpenHistory = if (isDraft) null else ({ historyTargetItem = exItem }),
+                                                onSaveLoad = if (isDraft) null else { newLoad, newReps ->
+                                                    val prevForStorage = if (newLoad != exItem.loadKg.trim()) exItem.loadKg else exItem.lastLoadKg.ifBlank { newLoad }
+                                                    viewModel.updateWorkoutPlanItemLoad(
+                                                        itemId = exItem.id,
+                                                        loadKg = newLoad,
+                                                        previousLoadKg = prevForStorage,
+                                                        repsDone = newReps
+                                                    )
+                                                },
                                                 onRemove = { viewModel.removeExerciseFromPlan(exItem.id) }
                                             )
                                             if (isNonLast) {
@@ -629,6 +638,15 @@ private fun WorkoutPlansBuilderSection(
                                     workoutLoadLogs = state.workoutLoadLogs,
                                     labelPrefix = block.itemLabel(0),
                                     onOpenHistory = if (isDraft) null else ({ historyTargetItem = exItem }),
+                                    onSaveLoad = if (isDraft) null else { newLoad, newReps ->
+                                        val prevForStorage = if (newLoad != exItem.loadKg.trim()) exItem.loadKg else exItem.lastLoadKg.ifBlank { newLoad }
+                                        viewModel.updateWorkoutPlanItemLoad(
+                                            itemId = exItem.id,
+                                            loadKg = newLoad,
+                                            previousLoadKg = prevForStorage,
+                                            repsDone = newReps
+                                        )
+                                    },
                                     onRemove = { viewModel.removeExerciseFromPlan(exItem.id) }
                                 )
                                 flatIdx += 1
@@ -842,50 +860,110 @@ fun WorkoutPlanExerciseRow(
     isSupersetNonLast: Boolean = false,
     isSupersetLast: Boolean = false,
     onOpenHistory: (() -> Unit)? = null,
+    onSaveLoad: ((String, String) -> Unit)? = null,
     onRemove: (() -> Unit)? = null
 ) {
-    Row(
+    var loadInput by remember(item.id, item.loadKg) { mutableStateOf(item.loadKg) }
+    var repsInput by remember(item.id, item.lastRepsDone) { mutableStateOf(item.lastRepsDone) }
+    val trimmedLoad = loadInput.trim().take(40)
+    val formattedLoad = if (trimmedLoad.matches(Regex("^\\d+([.,]\\d+)?$"))) {
+        "${trimmedLoad.replace(',', '.')} kg"
+    } else {
+        trimmedLoad
+    }
+    val normalizedReps = repsInput.trim().take(40)
+    val hasChanges = formattedLoad != item.loadKg.trim() || normalizedReps != item.lastRepsDone.trim()
+    val hasAnyValue = formattedLoad.isNotBlank() || normalizedReps.isNotBlank()
+
+    Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "${labelPrefix ?: index.toString()}. ${item.exerciseName}",
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimaryDark
-            )
-            val loadPart = if (item.loadKg.isNotBlank()) " · ${item.loadKg}" else ""
-            val restPart = when {
-                isSupersetNonLast -> "Sem descanso → passa ao seguinte"
-                isSupersetLast -> "Descanso após bloco: ${item.restSeconds}s"
-                else -> "Descanso ${item.restSeconds}s"
-            }
-            Text(
-                text = "${item.sets} séries × ${item.reps}$loadPart · $restPart",
-                style = MaterialTheme.typography.bodySmall,
-                color = NewShapeGold
-            )
-            if (clientId.isNotBlank()) {
-                ExerciseLastLoadBadge(
-                    item = item,
-                    clientId = clientId,
-                    workoutPlans = workoutPlans,
-                    workoutPlanItems = workoutPlanItems,
-                    workoutLoadLogs = workoutLoadLogs,
-                    onOpenHistory = onOpenHistory
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "${labelPrefix ?: index.toString()}. ${item.exerciseName}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimaryDark
                 )
+                val loadPart = if (item.loadKg.isNotBlank()) " · ${item.loadKg}" else ""
+                val repsDonePart = if (item.lastRepsDone.isNotBlank()) " · Feitas: ${item.lastRepsDone} reps" else ""
+                val restPart = when {
+                    isSupersetNonLast -> "Sem descanso → passa ao seguinte"
+                    isSupersetLast -> "Descanso após bloco: ${item.restSeconds}s"
+                    else -> "Descanso ${item.restSeconds}s"
+                }
+                Text(
+                    text = "${item.sets} séries × ${item.reps}$loadPart$repsDonePart · $restPart",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NewShapeGold
+                )
+                if (clientId.isNotBlank()) {
+                    ExerciseLastLoadBadge(
+                        item = item,
+                        clientId = clientId,
+                        workoutPlans = workoutPlans,
+                        workoutPlanItems = workoutPlanItems,
+                        workoutLoadLogs = workoutLoadLogs,
+                        onOpenHistory = onOpenHistory
+                    )
+                }
+                if (item.notes.isNotBlank()) {
+                    Text(item.notes, style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+                }
             }
-            if (item.notes.isNotBlank()) {
-                Text(item.notes, style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+            if (onRemove != null) {
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Default.Close, contentDescription = "Remover exercício", tint = DangerRed, modifier = Modifier.size(18.dp))
+                }
             }
         }
-        if (onRemove != null) {
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Default.Close, contentDescription = "Remover exercício", tint = DangerRed, modifier = Modifier.size(18.dp))
+        if (onSaveLoad != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = loadInput,
+                    onValueChange = { loadInput = it.take(40) },
+                    label = { Text("Peso (kg)") },
+                    placeholder = { Text("ex: 40 kg") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pt_load_input_${item.id}"),
+                    colors = darkFieldColors()
+                )
+                OutlinedTextField(
+                    value = repsInput,
+                    onValueChange = { repsInput = it.take(40) },
+                    label = { Text("Repetições") },
+                    placeholder = { Text(if (item.reps.isNotBlank()) "ex: ${item.reps}" else "ex: 12") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pt_reps_input_${item.id}"),
+                    colors = darkFieldColors()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                GoldPrimaryButton(
+                    text = "Guardar",
+                    enabled = hasChanges && hasAnyValue,
+                    onClick = { onSaveLoad(formattedLoad, normalizedReps) },
+                    testTag = "pt_save_load_${item.id}"
+                )
             }
         }
     }

@@ -68,6 +68,128 @@ interface PtTrainingSectionProps {
   onBanner: (msg: string) => void;
 }
 
+const PtPlanExerciseLogInputs: React.FC<{
+  uid: string;
+  clientId: string;
+  planId: string;
+  item: WorkoutPlanItemRecord;
+  onBanner: (msg: string) => void;
+}> = ({ uid, clientId, planId, item, onBanner }) => {
+  const [loadDraft, setLoadDraft] = useState(item.loadKg || '');
+  const [repsDraft, setRepsDraft] = useState(item.lastRepsDone || '');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setLoadDraft(item.loadKg || '');
+  }, [item.loadKg]);
+
+  useEffect(() => {
+    setRepsDraft(item.lastRepsDone || '');
+  }, [item.lastRepsDone]);
+
+  const formatLoadInput = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^\d+([.,]\d+)?$/.test(trimmed)) {
+      return `${trimmed.replace(',', '.')} kg`;
+    }
+    return trimmed;
+  };
+
+  const formattedLoad = formatLoadInput(loadDraft).slice(0, 40);
+  const cleanReps = repsDraft.trim().slice(0, 40);
+  const savedLoad = (item.loadKg || '').trim();
+  const savedReps = (item.lastRepsDone || '').trim();
+  const hasChanged = formattedLoad !== savedLoad || cleanReps !== savedReps;
+  const hasAnyValue = formattedLoad.length > 0 || cleanReps.length > 0;
+
+  const handleSave = async () => {
+    if (saving || !hasChanged || !hasAnyValue) return;
+    setSaving(true);
+    try {
+      const prevForStorage = (formattedLoad !== savedLoad ? savedLoad : item.lastLoadKg || formattedLoad).trim();
+      await repo.updateWorkoutPlanItemLoad(
+        uid,
+        item.id,
+        formattedLoad,
+        prevForStorage,
+        {
+          clientId,
+          planId,
+          exerciseId: item.exerciseId,
+          exerciseName: item.exerciseName,
+        },
+        cleanReps
+      );
+      const parts = [formattedLoad, cleanReps ? `${cleanReps} reps` : ''].filter(Boolean);
+      onBanner(
+        parts.length > 0
+          ? `Registo de "${item.exerciseName}" guardado (${parts.join(' · ')})!`
+          : `Registo de "${item.exerciseName}" atualizado!`
+      );
+    } catch {
+      onBanner('Não foi possível guardar o peso e as repetições.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-2 grid grid-cols-1 gap-2 rounded-xl border border-[#323238] bg-[#161619] p-2.5 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+      <div className="space-y-1">
+        <label className="block text-[10px] font-bold uppercase tracking-wide text-[#A1A1AA]">
+          Peso (kg)
+        </label>
+        <input
+          type="text"
+          value={loadDraft}
+          onChange={(e) => setLoadDraft(e.target.value.slice(0, 40))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void handleSave();
+            }
+          }}
+          placeholder="Ex.: 40 kg"
+          aria-label={`Peso (kg) para ${item.exerciseName}`}
+          className="min-h-[36px] w-full rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+        />
+      </div>
+      <div className="space-y-1">
+        <label className="block text-[10px] font-bold uppercase tracking-wide text-[#A1A1AA]">
+          Repetições
+        </label>
+        <input
+          type="text"
+          value={repsDraft}
+          onChange={(e) => setRepsDraft(e.target.value.slice(0, 40))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void handleSave();
+            }
+          }}
+          placeholder={item.reps ? `Ex.: ${item.reps}` : 'Ex.: 12, 11, 10'}
+          aria-label={`Repetições para ${item.exerciseName}`}
+          className="min-h-[36px] w-full rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+        />
+      </div>
+      <button
+        type="button"
+        disabled={saving || !hasChanged || !hasAnyValue}
+        onClick={() => void handleSave()}
+        className={`inline-flex min-h-[36px] items-center justify-center rounded-lg px-3 text-xs font-bold transition ${
+          hasChanged && hasAnyValue
+            ? 'bg-[#EAB308] text-[#121214] hover:bg-[#FACC15]'
+            : 'border border-[#323238] bg-[#1B1B1E] text-[#71717A] cursor-not-allowed'
+        }`}
+      >
+        {saving ? 'A guardar...' : 'Guardar'}
+      </button>
+    </div>
+  );
+};
+
 export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
   uid,
   clients,
@@ -674,7 +796,8 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                                             </p>
                                             <p className="text-xs font-medium text-[#EAB308]">
                                               {item.sets} séries × {item.reps}
-                                              {item.loadKg ? ` · ${item.loadKg}` : ''} ·{' '}
+                                              {item.loadKg ? ` · ${item.loadKg}` : ''}
+                                              {item.lastRepsDone ? ` · Feitas: ${item.lastRepsDone} reps` : ''} ·{' '}
                                               {isNonLast
                                                 ? 'Sem descanso → passa ao seguinte'
                                                 : isLast
@@ -695,6 +818,15 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                                             )}
                                             {item.notes && (
                                               <p className="text-xs text-[#A1A1AA]">{item.notes}</p>
+                                            )}
+                                            {!isDraft && (
+                                              <PtPlanExerciseLogInputs
+                                                uid={uid}
+                                                clientId={plan.clientId}
+                                                planId={plan.id}
+                                                item={item}
+                                                onBanner={onBanner}
+                                              />
                                             )}
                                           </div>
                                           <button
@@ -754,7 +886,8 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                                     </p>
                                     <p className="text-xs font-medium text-[#EAB308]">
                                       {item.sets} séries × {item.reps}
-                                      {item.loadKg ? ` · ${item.loadKg}` : ''} · Descanso{' '}
+                                      {item.loadKg ? ` · ${item.loadKg}` : ''}
+                                      {item.lastRepsDone ? ` · Feitas: ${item.lastRepsDone} reps` : ''} · Descanso{' '}
                                       {item.restSeconds}s
                                     </p>
                                     {!isDraft && (
@@ -771,6 +904,15 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                                     )}
                                     {item.notes && (
                                       <p className="text-xs text-[#A1A1AA]">{item.notes}</p>
+                                    )}
+                                    {!isDraft && (
+                                      <PtPlanExerciseLogInputs
+                                        uid={uid}
+                                        clientId={plan.clientId}
+                                        planId={plan.id}
+                                        item={item}
+                                        onBanner={onBanner}
+                                      />
                                     )}
                                   </div>
                                   <button
