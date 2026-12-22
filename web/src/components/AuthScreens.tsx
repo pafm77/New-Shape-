@@ -79,8 +79,8 @@ export const PtEmailSignInScreen: React.FC<{
   const displayError = localError || error;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#1A1811] via-[#121214] to-[#121214] px-4 py-10 flex items-center justify-center">
-      <div className="w-full max-w-md space-y-6">
+    <div className="min-h-screen bg-gradient-to-b from-[#1A1811] via-[#121214] to-[#121214] px-4 pt-6 pb-16 flex items-center justify-center">
+      <div className="w-full max-w-md space-y-4">
         <div className="h-1.5 w-24 rounded-full bg-[#EAB308]" />
         <NewShapeLogo />
         <p className="text-sm text-[#A1A1AA]">

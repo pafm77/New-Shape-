@@ -75,6 +75,7 @@ const PtPlanExerciseLogInputs: React.FC<{
   item: WorkoutPlanItemRecord;
   onBanner: (msg: string) => void;
 }> = ({ uid, clientId, planId, item, onBanner }) => {
+  const [open, setOpen] = useState(false);
   const [loadDraft, setLoadDraft] = useState(item.loadKg || '');
   const [repsDraft, setRepsDraft] = useState(item.lastRepsDone || '');
   const [saving, setSaving] = useState(false);
@@ -127,6 +128,7 @@ const PtPlanExerciseLogInputs: React.FC<{
           ? `Registo de "${item.exerciseName}" guardado (${parts.join(' · ')})!`
           : `Registo de "${item.exerciseName}" atualizado!`
       );
+      setOpen(false);
     } catch {
       onBanner('Não foi possível guardar o peso e as repetições.');
     } finally {
@@ -134,58 +136,90 @@ const PtPlanExerciseLogInputs: React.FC<{
     }
   };
 
+  if (!open) {
+    return (
+      <div className="mt-1.5">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-expanded={false}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#323238] bg-[#242429] px-2.5 py-1 text-[11px] font-semibold text-[#FACC15] transition hover:border-[#EAB308]"
+        >
+          <Dumbbell className="h-3 w-3" />
+          Peso / Reps
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="mt-2 grid grid-cols-1 gap-2 rounded-xl border border-[#323238] bg-[#161619] p-2.5 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-      <div className="space-y-1">
-        <label className="block text-[10px] font-bold uppercase tracking-wide text-[#A1A1AA]">
-          Peso (kg)
-        </label>
-        <input
-          type="text"
-          value={loadDraft}
-          onChange={(e) => setLoadDraft(e.target.value.slice(0, 40))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              void handleSave();
-            }
-          }}
-          placeholder="Ex.: 40 kg"
-          aria-label={`Peso (kg) para ${item.exerciseName}`}
-          className="min-h-[36px] w-full rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
-        />
+    <div className="mt-2 space-y-2 rounded-xl border border-[#EAB308]/35 bg-[#161619] p-2.5">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <div className="space-y-1">
+          <label className="block text-[10px] font-bold uppercase tracking-wide text-[#A1A1AA]">
+            Peso (kg)
+          </label>
+          <input
+            type="text"
+            value={loadDraft}
+            onChange={(e) => setLoadDraft(e.target.value.slice(0, 40))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSave();
+              }
+            }}
+            placeholder="Ex.: 40 kg"
+            aria-label={`Peso (kg) para ${item.exerciseName}`}
+            className="min-h-[36px] w-full rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="block text-[10px] font-bold uppercase tracking-wide text-[#A1A1AA]">
+            Repetições
+          </label>
+          <input
+            type="text"
+            value={repsDraft}
+            onChange={(e) => setRepsDraft(e.target.value.slice(0, 40))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSave();
+              }
+            }}
+            placeholder={item.reps ? `Ex.: ${item.reps}` : 'Ex.: 12, 11, 10'}
+            aria-label={`Repetições para ${item.exerciseName}`}
+            className="min-h-[36px] w-full rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={saving || !hasChanged || !hasAnyValue}
+            onClick={() => void handleSave()}
+            className={`inline-flex min-h-[36px] flex-1 items-center justify-center rounded-lg px-3 text-xs font-bold transition sm:flex-none ${
+              hasChanged && hasAnyValue
+                ? 'bg-[#EAB308] text-[#121214] hover:bg-[#FACC15]'
+                : 'border border-[#323238] bg-[#1B1B1E] text-[#71717A] cursor-not-allowed'
+            }`}
+          >
+            {saving ? 'A guardar...' : 'Guardar'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadDraft(item.loadKg || '');
+              setRepsDraft(item.lastRepsDone || '');
+              setOpen(false);
+            }}
+            className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#A1A1AA] hover:text-white"
+            aria-label="Fechar"
+          >
+            Fechar
+          </button>
+        </div>
       </div>
-      <div className="space-y-1">
-        <label className="block text-[10px] font-bold uppercase tracking-wide text-[#A1A1AA]">
-          Repetições
-        </label>
-        <input
-          type="text"
-          value={repsDraft}
-          onChange={(e) => setRepsDraft(e.target.value.slice(0, 40))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              void handleSave();
-            }
-          }}
-          placeholder={item.reps ? `Ex.: ${item.reps}` : 'Ex.: 12, 11, 10'}
-          aria-label={`Repetições para ${item.exerciseName}`}
-          className="min-h-[36px] w-full rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
-        />
-      </div>
-      <button
-        type="button"
-        disabled={saving || !hasChanged || !hasAnyValue}
-        onClick={() => void handleSave()}
-        className={`inline-flex min-h-[36px] items-center justify-center rounded-lg px-3 text-xs font-bold transition ${
-          hasChanged && hasAnyValue
-            ? 'bg-[#EAB308] text-[#121214] hover:bg-[#FACC15]'
-            : 'border border-[#323238] bg-[#1B1B1E] text-[#71717A] cursor-not-allowed'
-        }`}
-      >
-        {saving ? 'A guardar...' : 'Guardar'}
-      </button>
     </div>
   );
 };
@@ -716,6 +750,18 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
 
                       {!isDraft && (
                         <div className="flex flex-wrap items-center gap-2">
+                          {items.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setLiveCoachingPlanId(plan.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#EAB308]/50 bg-[#3D3314]/60 px-2.5 py-1 text-xs font-semibold text-[#FACC15] transition hover:bg-[#3D3314]"
+                              title="Acompanhar Treino (Presencial)"
+                            >
+                              <Play className="h-3 w-3 fill-current" />
+                              <span className="sm:hidden">Presencial</span>
+                              <span className="hidden sm:inline">Acompanhar (Presencial)</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setSchedulePlan(plan)}
@@ -932,20 +978,7 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                       </div>
                     )}
 
-                    {!isDraft && items.length > 0 && (
-                      <div className="mt-3">
-                        <GoldButton
-                          fullWidth
-                          type="button"
-                          onClick={() => setLiveCoachingPlanId(plan.id)}
-                        >
-                          <Play className="h-4 w-4 fill-current" />
-                          Acompanhar Treino (Presencial)
-                        </GoldButton>
-                      </div>
-                    )}
-
-                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <SecondaryButton fullWidth onClick={() => setTargetPlan(plan)}>
                         <Plus className="h-4 w-4" />
                         Adicionar Exercício

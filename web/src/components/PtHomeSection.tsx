@@ -181,11 +181,33 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
     scrollPageToTop(false);
   }, [subTab]);
 
-      <section aria-label="Resumo do painel PT" className="space-y-3">
-        <div className="md:hidden">
-          <h2 className="text-2xl font-extrabold tracking-tight text-[#F4F4F5]">Início</h2>
-          <p className="text-sm text-[#A1A1AA]">{day.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-        </div>
+  // Display only already-loaded studio records; zero additional Firestore queries.
+  const day = new Date();
+  const dashboard = useMemo(
+    () =>
+      computePtDashboardSnapshot({
+        clients,
+        sessions,
+        bookings,
+        waitlistEntries,
+        ptNotifications,
+        fidelizacoes,
+        now: day,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clients, sessions, bookings, waitlistEntries, ptNotifications, fidelizacoes, day.toDateString()]
+  );
+  const todayCount = dashboard.todaySessions.length;
+
+  const openWa = (phone: string | null, message: string, lock: boolean) => {
+    const url = buildWhatsAppUrl(phone, message, settings.whatsappWebMode);
+    if (lock) onWhatsAppOpened();
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  return (
+    <div className="space-y-4">
+      <section aria-label="Resumo do painel PT" className="hidden space-y-3 md:block">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           <button type="button" onClick={() => setSubTab('marcacoes')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308]">
             <Calendar aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
@@ -211,13 +233,13 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
             <span className="block text-sm font-semibold text-[#F4F4F5]">Por confirmar</span>
             <span className="block text-xs text-[#A1A1AA]">Ver pedidos</span>
           </button>
-          <button type="button" onClick={() => setSubTab('marcacoes')} className="hidden min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308] md:block">
+          <button type="button" onClick={() => setSubTab('marcacoes')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308]">
             <Hourglass aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
             <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{dashboard.waitlistCount}</span>
             <span className="block text-sm font-semibold text-[#F4F4F5]">Lista de espera</span>
             <span className="block text-xs text-[#A1A1AA]">Na janela ativa</span>
           </button>
-          <div className="hidden min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 md:block">
+          <div className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4">
             <Users aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
             <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{dashboard.activeClientsCount}</span>
             <span className="block text-sm font-semibold text-[#F4F4F5]">Alunos ativos</span>
@@ -227,7 +249,7 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
                 : 'Todos com treino marcado'}
             </span>
           </div>
-          <button type="button" onClick={() => setSubTab('confirm')} className="hidden min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308] md:block">
+          <button type="button" onClick={() => setSubTab('confirm')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308]">
             <Bell aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
             <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">
               {dashboard.unreadNotificationsCount + dashboard.upcomingBirthdays.length}

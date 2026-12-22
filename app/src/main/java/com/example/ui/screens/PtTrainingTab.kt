@@ -863,6 +863,7 @@ fun WorkoutPlanExerciseRow(
     onSaveLoad: ((String, String) -> Unit)? = null,
     onRemove: (() -> Unit)? = null
 ) {
+    var showLogEditor by remember(item.id) { mutableStateOf(false) }
     var loadInput by remember(item.id, item.loadKg) { mutableStateOf(item.loadKg) }
     var repsInput by remember(item.id, item.lastRepsDone) { mutableStateOf(item.lastRepsDone) }
     val trimmedLoad = loadInput.trim().take(40)
@@ -877,7 +878,7 @@ fun WorkoutPlanExerciseRow(
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -918,6 +919,21 @@ fun WorkoutPlanExerciseRow(
                 if (item.notes.isNotBlank()) {
                     Text(item.notes, style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
                 }
+                if (onSaveLoad != null && !showLogEditor) {
+                    TextButton(
+                        onClick = { showLogEditor = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .testTag("pt_toggle_load_${item.id}")
+                    ) {
+                        Text(
+                            text = "Peso / Reps",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NewShapeGoldBright
+                        )
+                    }
+                }
             }
             if (onRemove != null) {
                 IconButton(onClick = onRemove) {
@@ -925,7 +941,7 @@ fun WorkoutPlanExerciseRow(
                 }
             }
         }
-        if (onSaveLoad != null) {
+        if (onSaveLoad != null && showLogEditor) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -956,12 +972,26 @@ fun WorkoutPlanExerciseRow(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                TextButton(
+                    onClick = {
+                        loadInput = item.loadKg
+                        repsInput = item.lastRepsDone
+                        showLogEditor = false
+                    }
+                ) {
+                    Text("Fechar", color = TextSecondaryDark)
+                }
+                Spacer(Modifier.width(8.dp))
                 GoldPrimaryButton(
                     text = "Guardar",
                     enabled = hasChanges && hasAnyValue,
-                    onClick = { onSaveLoad(formattedLoad, normalizedReps) },
+                    onClick = {
+                        onSaveLoad(formattedLoad, normalizedReps)
+                        showLogEditor = false
+                    },
                     testTag = "pt_save_load_${item.id}"
                 )
             }
