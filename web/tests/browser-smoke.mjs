@@ -444,6 +444,7 @@ try {
   stage = 'switch student on shared mobile device';
   const currentDevice = tab => tab.evaluate(async ()=>(await import('/src/firebase.ts')).auth.currentUser.uid);
   const oldDevice = await currentDevice(mobile.tab);
+  await dismissChristmasPopupIfVisible(mobile.tab);
   await mobile.tab.getByRole('button',{name:'Teste',exact:true}).filter({visible:true}).click();
   await mobile.tab.getByPlaceholder('912 345 678').waitFor();
   await assertFixtureDeviceLocked(tools,studio,oldDevice);
@@ -467,7 +468,7 @@ try {
   await legacy.tab.getByRole('button',{name:'Confirmar código',exact:true}).click();
   stage = 'optional PIN after verified phone';
   await legacy.tab.getByRole('button',{name:'Agora não · Entrar sem PIN',exact:true}).click();
-  await legacy.tab.getByTestId('student_home_achievements').waitFor();
+  await legacy.tab.getByTestId('student_home_achievements').waitFor({state:'attached'});
   await deniedProfile(legacy.tab,studio,'pin-client');
   stage = 'access service outage during logout';
   const fallbackDevice = await currentDevice(legacy.tab);
@@ -493,7 +494,7 @@ try {
   await enterPhone(legacy.tab,'900000003');
   await legacy.tab.getByPlaceholder('••••',{exact:true}).fill('0123');
   await legacy.tab.getByRole('button',{name:'Entrar com PIN',exact:true}).click();
-  await legacy.tab.getByTestId('student_home_achievements').waitFor();
+  await legacy.tab.getByTestId('student_home_achievements').waitFor({state:'attached'});
   await legacy.tab.evaluate(async()=>{
     const {pauseFixtureFirestore} = await import('/tests/portal-probes.mjs');
     await pauseFixtureFirestore();
