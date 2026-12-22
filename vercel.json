@@ -10,7 +10,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "development/new-shape-2": false
+      "development/new-shape-2": false,
+      "development/antigravity": false
     }
   }
 }
