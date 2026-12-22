@@ -3170,11 +3170,13 @@ class FirestoreStudioRepository(
         clientId: String = "",
         planId: String = "",
         exerciseId: String = "",
-        exerciseName: String = ""
+        exerciseName: String = "",
+        repsDone: String? = null
     ): Result<Unit> = try {
         val uid = requireUserId()
         val cleanLoad = loadKg.trim().take(40)
         val cleanPrev = previousLoadKg?.trim()?.take(40).orEmpty()
+        val cleanReps = repsDone?.trim()?.take(40)
         val now = System.currentTimeMillis()
         val payload = mutableMapOf<String, Any>(
             "loadKg" to cleanLoad,
@@ -3186,11 +3188,12 @@ class FirestoreStudioRepository(
         } else if (cleanPrev.isBlank() && cleanLoad.isNotBlank()) {
             payload["lastLoadKg"] = cleanLoad
         }
+        if (cleanReps != null) payload["lastRepsDone"] = cleanReps
         val batch = db.batch()
         batch.update(userDoc(uid).collection("workout_plan_items").document(itemId), payload)
-        if (clientId.isNotBlank() && exerciseName.isNotBlank() && cleanLoad.isNotBlank()) {
+        if (clientId.isNotBlank() && exerciseName.isNotBlank() && (cleanLoad.isNotBlank() || !cleanReps.isNullOrBlank())) {
             batch.set(userDoc(uid).collection("workout_load_logs").document(),
-                mapOf(
+                mutableMapOf<String, Any>(
                     "userId" to uid,
                     "clientId" to clientId.take(128),
                     "planId" to planId.take(128),
@@ -3202,7 +3205,7 @@ class FirestoreStudioRepository(
                     "loggedAtMillis" to now,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
+                ).apply { if (!cleanReps.isNullOrBlank()) put("repsDone", cleanReps) }
             )
         }
         batch.commit().await()
