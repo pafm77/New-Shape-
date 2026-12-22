@@ -1,3 +1,9 @@
 # Estado — 2026-12-22
 Fonte oficial: GitHub. Atualizar com evidência, SHA e testes. Branch de integração: development/new-shape-2. Produção: main (não alterar).
 Histórico confirmado: campos lastRepsDone e repsDone recuperados; componentes de histórico Android/web integrados. GitHub Actions #84 terminou com sucesso no commit 56dc3cf030f04350466be5bc7981898dd6a8e0de; não equivale a validação funcional integral. Pesquisa centralizada e seleção de semana identificadas no código; testes específicos pendentes. Consultar estado atual antes de assumir conclusão. Issue #1: preservação integral e reconciliação. Sem autorização de publicação. Branch Antigravity sujeita à confirmação de isolamento.
+
+## Atualização — 2026-12-22 (Antigravity, branch `development/antigravity`)
+- Isolamento Vercel e Firebase confirmado: `Root Directory = web`, `git.deploymentEnabled: false` em `vercel.json` e `web/vercel.json`, `Ignored Build Step` atualizado para ignorar `development/new-shape-2` e `development/antigravity`. Zero deploys acidentais; `main` intacta em `e2153a9`.
+- Os 5 commits exclusivos da `main` (`b5a6a46`, `c11acf1`, `e2153a9`, `9b94ff4`, `bce9d0e`) foram reconciliados seletivamente em `development/antigravity` até `739a743`, incluindo correção de `firestore.rules` para `lastRepsDone`/`repsDone`, `parseRepAverage` (séries múltiplas e `NxM`) e botão `×` (`z-10`) de `ChristmasDailyPopup.tsx`.
+- GitHub Actions **[#51100102275](https://github.com/pafm77/New-Shape-/actions/runs/51100102275)** em `739a743`: **7/7 aprovado** (`web`, `web-runtime`, `firestore`, `android`, `android-runtime` API 34 fresh, API 37 fresh e API 37 update).
+- Plano da web profissional inspirada em `https://elitetrainer.fit/` (com identidade New Shape e mantendo o visual móvel aprovado) detalhado em `TASKS.md` (`NS-AG-007a` a `NS-AG-007f`). Ainda sem autorização de publicação nem merge em `main`.

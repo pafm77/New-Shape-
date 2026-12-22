@@ -24,3 +24,12 @@ Não estimar poupança real antes de estabelecer métricas. Cada fase depende do
 - Fase 6: não autorizada. Nenhuma publicação até cumprir gates e aprovação expressa.
 
 Estimativa de planeamento, não compromisso: 40–80 horas de engenharia/validação para uma primeira versão candidata com segurança, otimizações prioritárias, UX acordada e testes essenciais, assumindo solução segura sem custos, acessos e ausência de grandes regressões. Novas funcionalidades ou recuperação das retiradas ainda sem âmbito fechado, pelo que o total completo deve ser reestimado após inventário. A monitorização não executa desenvolvimento autonomamente.
+
+## Atualização — 2026-12-22 (Web profissional `NS-AG-007a`..`f`)
+
+- **Base estabilizada em `development/antigravity` (`739a743`):** reconciliação dos 5 commits exclusivos da `main` e CI **7/7 aprovado** (`#51100102275`).
+- **Próximas etapas planeadas para a versão web profissional (0 € adicionais, mesma base Firebase, sem IA nem smartwatches):**
+  1. **Etapa A (P1 — ~12–20 h):** otimizações Firestore (`NS-AG-006`) rumo ao objetivo indicativo de 50–80% de redução, preservando frescura e dados.
+  2. **Etapa B (P1 — ~25–40 h):** responsividade dedicada PC/tablet (`NS-AG-007a`), dashboard executivo PT (`NS-AG-007b`), perfil *split-pane* do aluno (`NS-AG-007c`) e evolução do editor de planos (`NS-AG-007d`).
+  3. **Etapa C (P2 — ~15–25 h):** **Modo de acompanhamento presencial PT** (`NS-AG-007e`) e consolidação de mensagens/notificações (`NS-AG-007f`).
+  4. **Etapa D (P0 — ~10–15 h):** regressão integral, revisão de segurança intra-estúdio, prova de backup/recuperação real a custo zero e aprovação expressa de Pedro Machado antes de qualquer publicação.

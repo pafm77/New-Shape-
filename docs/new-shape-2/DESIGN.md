@@ -21,3 +21,9 @@ Candidato preserva o aluno ativo selecionado ao navegar da ficha para Treino e a
 ## Decisão do proprietário — 2026-12-12
 
 Manter o tema atual da aplicação. As 20 propostas alternativas não são aprovadas para implementação. Suspender alterações estéticas adicionais; conservar logótipo, paleta, tipografia, menus e composição visual. Não reverter automaticamente trabalho anterior nem remover funcionalidades. Qualquer alteração estética futura requer autorização expressa. Prosseguir segurança, desempenho e funcionalidades.
+
+## Reconciliação de âmbito — 2026-12-22 (Web profissional vs. App móvel)
+
+Duas experiências distintas integradas no mesmo projeto e base de dados Firebase:
+- **Aplicação móvel:** manter o tema, identidade visual e navegação móvel aprovados (incluindo barra flutuante e *Conquistas* na página inicial do aluno).
+- **Versão web profissional (autorizada para PC e tablet):** layout, organização e produtividade inspirados em `https://elitetrainer.fit/`, **mantendo exclusivamente as cores, logótipo e identidade da New Shape** (sem copiar a identidade visual da referência). Tarefas detalhadas em `TASKS.md` (`NS-AG-007a` a `NS-AG-007f`). **Fora de âmbito:** inteligência artificial e integração com smartwatches/wearables. Custo adicional obrigatório: **0 €**.
