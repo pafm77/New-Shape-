@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { scrollPageToTop } from './ScrollToTopButton';
-import { Calendar, ChevronDown, ChevronUp, Clock, Dumbbell, ExternalLink, Eye, Link2, Maximize2, Minimize2, Play, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Clock, Copy, Dumbbell, ExternalLink, Eye, FileText, Link2, Maximize2, MessageCircle, Minimize2, Play, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
 import {
   addDaysToIsoDate,
   addMonthsToIsoDate,
@@ -24,6 +24,11 @@ import {
   trainingTypeShortLabel,
 } from '../types/studio';
 import * as repo from '../services/firestoreRepository';
+import {
+  buildDuplicatePlanTitle,
+  formatWorkoutPlanWhatsAppText,
+  openWorkoutPlanPdfReport,
+} from '../services/workoutPlanShare';
 import { DEFAULT_MUSCLE_GROUPS } from '../data/seedCatalog';
 import {
   BrandCard,
@@ -261,6 +266,7 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
   const [showNewPlan, setShowNewPlan] = useState(false);
   const [targetPlan, setTargetPlan] = useState<WorkoutPlanRecord | null>(null);
   const [assignPlan, setAssignPlan] = useState<WorkoutPlanRecord | null>(null);
+  const [duplicatePlan, setDuplicatePlan] = useState<WorkoutPlanRecord | null>(null);
   const [schedulePlan, setSchedulePlan] = useState<WorkoutPlanRecord | null>(null);
   const [deleteConfirmPlan, setDeleteConfirmPlan] = useState<WorkoutPlanRecord | null>(null);
   const [deletingPlatformPlan, setDeletingPlatformPlan] = useState(false);
@@ -796,6 +802,58 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                       )}
                     </div>
 
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDuplicatePlan(plan)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#323238] bg-[#242429] px-2.5 py-1 text-xs font-semibold text-[#F4F4F5] transition hover:border-[#EAB308] hover:text-[#FACC15]"
+                        title="Duplicar plano como cópia independente"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        Duplicar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const planClient = isDraft
+                            ? null
+                            : clients.find((c) => c.id === plan.clientId) || effectiveClient;
+                          const ok = openWorkoutPlanPdfReport({
+                            plan,
+                            items,
+                            client: planClient,
+                          });
+                          if (!ok) {
+                            onBanner('Permite pop-ups no browser para gerar a ficha PDF do plano.');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#323238] bg-[#242429] px-2.5 py-1 text-xs font-semibold text-[#F4F4F5] transition hover:border-[#EAB308] hover:text-[#FACC15]"
+                        title="Gerar ficha em PDF / imprimir"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const planClient = isDraft
+                            ? null
+                            : clients.find((c) => c.id === plan.clientId) || effectiveClient;
+                          const text = formatWorkoutPlanWhatsAppText(
+                            plan,
+                            items,
+                            planClient?.name
+                          );
+                          onOpenWhatsApp(planClient?.phone || null, text);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#22C55E]/40 bg-[#143521]/80 px-2.5 py-1 text-xs font-semibold text-[#4ADE80] transition hover:border-[#22C55E] hover:bg-[#19452A]"
+                        title="Enviar plano de treino por WhatsApp"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        WhatsApp
+                      </button>
+                    </div>
+
                     {isExpanded && (
                       <>
                     <div className="my-3 border-t border-[#323238]" />
@@ -1090,6 +1148,45 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                     ? `Plano atribuído a 1 aluno${schedSuffix}!`
                     : `Plano atribuído a ${count} alunos${schedSuffix}!`
                 );
+              }}
+            />
+          )}
+
+          {duplicatePlan && (
+            <DuplicatePlanModal
+              plan={duplicatePlan}
+              clients={activeClients}
+              itemCount={workoutPlanItems.filter((i) => i.planId === duplicatePlan.id).length}
+              onClose={() => setDuplicatePlan(null)}
+              onDuplicate={async ({
+                targetClientId,
+                title,
+                splitLabel,
+                availableFromDate,
+                activeUntilDate,
+                includeLoads,
+              }) => {
+                await repo.duplicateWorkoutPlan(
+                  uid,
+                  duplicatePlan,
+                  workoutPlanItems,
+                  targetClientId,
+                  title,
+                  splitLabel,
+                  availableFromDate,
+                  activeUntilDate,
+                  includeLoads
+                );
+                setDuplicatePlan(null);
+                if (!targetClientId) {
+                  setPlansViewMode('drafts');
+                  onBanner(`Cópia "${title}" guardada em "Sem Aluno / Modelos"!`);
+                } else {
+                  setPlansViewMode('client');
+                  setSelectedClientId(targetClientId);
+                  const destName = activeClients.find((c) => c.id === targetClientId)?.name || 'aluno';
+                  onBanner(`Plano duplicado para ${destName}: "${title}"!`);
+                }
               }}
             />
           )}
@@ -1998,6 +2095,151 @@ const SchedulePlanModal: React.FC<{
             }}
           >
             {saving ? 'A guardar...' : 'Guardar prazo'}
+          </GoldButton>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+const DuplicatePlanModal: React.FC<{
+  plan: WorkoutPlanRecord;
+  clients: ClientRecord[];
+  itemCount: number;
+  onClose: () => void;
+  onDuplicate: (input: {
+    targetClientId: string;
+    title: string;
+    splitLabel: string;
+    availableFromDate: string;
+    activeUntilDate: string;
+    includeLoads: boolean;
+  }) => Promise<void>;
+}> = ({ plan, clients, itemCount, onClose, onDuplicate }) => {
+  const initialClientId = (plan.clientId || '').trim();
+  const [title, setTitle] = useState(() => buildDuplicatePlanTitle(plan.title));
+  const [splitLabel, setSplitLabel] = useState(plan.splitLabel || '');
+  const [targetClientId, setTargetClientId] = useState(initialClientId);
+  const [includeLoads, setIncludeLoads] = useState(Boolean(initialClientId));
+  const [isScheduled, setIsScheduled] = useState(false);
+  const [scheduledDate, setScheduledDate] = useState(() => addDaysIsoDate(1));
+  const [hasActiveLimit, setHasActiveLimit] = useState(false);
+  const [activeUntilDate, setActiveUntilDate] = useState(() => addDaysIsoDate(28));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleTargetChange = (nextClientId: string) => {
+    setTargetClientId(nextClientId);
+    setIncludeLoads(Boolean(nextClientId) && nextClientId === initialClientId);
+  };
+
+  return (
+    <Modal
+      open
+      title="Duplicar plano de treino"
+      subtitle={`Cópia independente · ${itemCount} exercício(s)`}
+      onClose={onClose}
+    >
+      <div className="space-y-3">
+        <p className="text-xs text-[#A1A1AA]">
+          Cria uma cópia independente deste plano (com os exercícios, séries, repetições, descanso,
+          notas e agrupamentos). Apagar ou editar a cópia não afeta o plano original.
+        </p>
+
+        <div>
+          <FieldLabel>Nome da cópia</FieldLabel>
+          <Input
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value.slice(0, 120));
+              if (error) setError('');
+            }}
+            placeholder="Ex.: Treino A (Cópia)"
+          />
+        </div>
+
+        <div>
+          <FieldLabel>Etiqueta / divisão (opcional)</FieldLabel>
+          <Input
+            value={splitLabel}
+            onChange={(e) => setSplitLabel(e.target.value.slice(0, 120))}
+            placeholder="Ex.: Peito / Tríceps"
+          />
+        </div>
+
+        <div>
+          <FieldLabel>Destino da cópia</FieldLabel>
+          <select
+            value={targetClientId}
+            onChange={(e) => handleTargetChange(e.target.value)}
+            className="min-h-[42px] w-full rounded-xl border border-[#323238] bg-[#242429] px-3 text-sm font-medium text-[#F4F4F5] outline-none focus:border-[#EAB308]"
+          >
+            <option value="">Guardar como modelo (Sem aluno)</option>
+            {clients.map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.id === initialClientId ? `${client.name} (mesmo aluno)` : client.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#323238] bg-[#242429] px-3 py-2.5 text-xs font-medium text-[#F4F4F5]">
+          <input
+            type="checkbox"
+            checked={includeLoads}
+            onChange={(e) => setIncludeLoads(e.target.checked)}
+            className="h-4 w-4 rounded border-[#323238] accent-[#EAB308]"
+          />
+          <span>Manter pesos/cargas atuais nos exercícios</span>
+        </label>
+
+        {targetClientId && (
+          <AccessSchedulePicker
+            isScheduled={isScheduled}
+            onIsScheduledChange={setIsScheduled}
+            selectedDate={scheduledDate}
+            onSelectedDateChange={setScheduledDate}
+            hasActiveLimit={hasActiveLimit}
+            onHasActiveLimitChange={setHasActiveLimit}
+            activeUntilDate={activeUntilDate}
+            onActiveUntilDateChange={setActiveUntilDate}
+          />
+        )}
+
+        {error && <p className="text-xs font-semibold text-[#F87171]">{error}</p>}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <SecondaryButton type="button" onClick={onClose}>
+            Cancelar
+          </SecondaryButton>
+          <GoldButton
+            type="button"
+            disabled={saving || !title.trim()}
+            onClick={async () => {
+              if (!title.trim()) {
+                setError('Indica um nome para a cópia.');
+                return;
+              }
+              setSaving(true);
+              setError('');
+              try {
+                await onDuplicate({
+                  targetClientId,
+                  title: title.trim(),
+                  splitLabel: splitLabel.trim(),
+                  availableFromDate: targetClientId && isScheduled ? scheduledDate : '',
+                  activeUntilDate: targetClientId && hasActiveLimit ? activeUntilDate : '',
+                  includeLoads,
+                });
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Erro ao duplicar plano.');
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <Copy className="h-4 w-4" />
+            {saving ? 'A duplicar...' : 'Criar cópia'}
           </GoldButton>
         </div>
       </div>

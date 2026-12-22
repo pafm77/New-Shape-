@@ -1801,6 +1801,42 @@ class NewShapeViewModel(
         }
     }
 
+    fun duplicateWorkoutPlan(
+        sourcePlan: WorkoutPlanRecord,
+        targetClientId: String,
+        title: String,
+        splitLabel: String,
+        availableFromDate: String = "",
+        activeUntilDate: String = "",
+        includeLoads: Boolean = true
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        val items = currentData?.workoutPlanItems?.filter { it.planId == sourcePlan.id }.orEmpty()
+        viewModelScope.launch {
+            repository.duplicateWorkoutPlan(
+                sourcePlan = sourcePlan,
+                sourceItems = items,
+                targetClientId = targetClientId,
+                title = cleanTitle,
+                splitLabel = splitLabel,
+                availableFromDate = availableFromDate,
+                activeUntilDate = activeUntilDate,
+                includeLoads = includeLoads
+            )
+                .onSuccess {
+                    ensureTrainingPlansLoaded(force = true)
+                    if (targetClientId.isBlank()) {
+                        _statusBanner.value = "Cópia \"$cleanTitle\" guardada em \"Sem Aluno / Modelos\"!"
+                    } else {
+                        val destName = currentData?.clients?.find { it.id == targetClientId }?.name ?: "aluno"
+                        _statusBanner.value = "Plano duplicado para $destName: \"$cleanTitle\"!"
+                    }
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
     fun assignWorkoutPlansToClient(
         sourcePlans: List<WorkoutPlanRecord>,
         targetClientId: String,
