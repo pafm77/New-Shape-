@@ -317,8 +317,10 @@ fun ExerciseProgressDialog(
                             }
                         }
                     }
+                }
 
-                    // Chronological Log History (newest first)
+                // Chronological Log History (newest first) — shown even for reps-only bodyweight logs
+                if (matchingLogs.isNotEmpty()) {
                     Text(
                         text = "Histórico de Registos",
                         style = MaterialTheme.typography.labelMedium,
@@ -327,6 +329,16 @@ fun ExerciseProgressDialog(
                     val prId = prPair?.first?.id
                     matchingLogs.reversed().take(12).forEach { log ->
                         val isPr = prId != null && log.id == prId
+                        val loadPart = log.loadKg.trim().ifBlank {
+                            if (log.numericKg > 0.0) formatKgVal(log.numericKg) else ""
+                        }
+                        val repsPart = log.repsDone.trim()
+                        val displayLine = when {
+                            loadPart.isNotBlank() && repsPart.isNotBlank() -> "$loadPart · $repsPart reps"
+                            loadPart.isNotBlank() -> loadPart
+                            repsPart.isNotBlank() -> "$repsPart reps"
+                            else -> "—"
+                        }
                         Surface(
                             color = if (isPr) NewShapeGoldMuted.copy(alpha = 0.45f) else ElevatedCharcoal,
                             shape = RoundedCornerShape(10.dp),
@@ -340,7 +352,7 @@ fun ExerciseProgressDialog(
                             ) {
                                 Column {
                                     Text(
-                                        text = log.loadKg.ifBlank { formatKgVal(log.numericKg) },
+                                        text = displayLine,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isPr) NewShapeGoldBright else TextPrimaryDark
