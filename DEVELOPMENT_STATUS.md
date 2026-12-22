@@ -1,0 +1,3 @@
+# Estado — 2026-12-22
+Fonte oficial: GitHub. Atualizar com evidência, SHA e testes. Branch de integração: development/new-shape-2. Produção: main (não alterar).
+Histórico confirmado: campos lastRepsDone e repsDone recuperados; componentes de histórico Android/web integrados. GitHub Actions #84 terminou com sucesso no commit 56dc3cf030f04350466be5bc7981898dd6a8e0de; não equivale a validação funcional integral. Pesquisa centralizada e seleção de semana identificadas no código; testes específicos pendentes. Consultar estado atual antes de assumir conclusão. Issue #1: preservação integral e reconciliação. Sem autorização de publicação. Branch Antigravity sujeita à confirmação de isolamento.
