@@ -12,3 +12,9 @@
 - Documentar alterações, ficheiros, testes realizados/não realizados, riscos, custos, branch e SHA. Comunicar bloqueios; não simular comunicação autónoma entre agentes.
 
 - Decisão de 2026-12-12: manter o tema atual. Não alterar logótipo, paleta, tipografia, estilos, menus ou disposição visual sem nova autorização expressa. Preservar trabalho anterior; alterações estritamente funcionais continuam sujeitas aos critérios de segurança e regressão.
+
+## Coordenação Antigravity / Codex / ChatGPT
+- Consultar ANTIGRAVITY.md, TASKS.md, DEVELOPMENT_STATUS.md e HANDOVER.md. Não assumir comunicação automática entre ferramentas.
+- Preservar integralmente todos os dados e campos antigos/desconhecidos. Não migrar produção. Validar backup e recuperação antes de publicação.
+- Autorização visual posterior: plataforma web profissional inspirada na Elite Trainer, com identidade New Shape; manter visual móvel aprovado. Sem IA nem smartwatch. Conquistas na página inicial do aluno.
+- Antigravity: branch dedicada development/antigravity apenas após confirmação do isolamento de deploy; sem merge automático. Enquanto não confirmada, apenas leitura ou trabalho local sem push. Registar tarefa, SHA base e ficheiros reservados antes de editar.
