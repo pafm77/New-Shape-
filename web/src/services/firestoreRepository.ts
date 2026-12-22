@@ -19,6 +19,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import type { SecondaryBundlePatch } from './secondaryBundlePatch';
 import {
   AnnouncementReadRecord,
   AttendanceStatus,
@@ -107,7 +108,12 @@ export type SecondaryBundleKey =
   | 'templates'
   | 'announcements';
 
+export type { SecondaryBundlePatch };
+
 const secondaryBundleListeners = new Set<(bundle: SecondaryBundleKey) => void>();
+const secondaryBundlePatchListeners = new Set<
+  (bundle: SecondaryBundleKey, patch: SecondaryBundlePatch) => void
+>();
 
 export function onSecondaryBundleDirty(
   listener: (bundle: SecondaryBundleKey) => void
@@ -115,6 +121,15 @@ export function onSecondaryBundleDirty(
   secondaryBundleListeners.add(listener);
   return () => {
     secondaryBundleListeners.delete(listener);
+  };
+}
+
+export function onSecondaryBundlePatch(
+  listener: (bundle: SecondaryBundleKey, patch: SecondaryBundlePatch) => void
+): () => void {
+  secondaryBundlePatchListeners.add(listener);
+  return () => {
+    secondaryBundlePatchListeners.delete(listener);
   };
 }
 
@@ -128,6 +143,22 @@ function notifyBundleDirty(bundle: SecondaryBundleKey): void {
   });
 }
 
+function notifyBundlePatch(bundle: SecondaryBundleKey, patch: SecondaryBundlePatch): void {
+  if (secondaryBundlePatchListeners.size === 0) {
+    notifyBundleDirty(bundle);
+    return;
+  }
+  secondaryBundlePatchListeners.forEach((fn) => {
+    try {
+      fn(bundle, patch);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+// A window of recent booking requests is not an authoritative attendance count.
+// Confirm only suspected differences against the complete session on the server.
 export async function syncSessionBookedCounts(
   uid: string,
   updates: Array<{ sessionId: string; bookedCount: number }>
@@ -2777,7 +2808,7 @@ export async function splitPaymentIntoFidelizacao(
 
 export async function deletePayment(uid: string, paymentId: string): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'payments'), paymentId));
-  notifyBundleDirty('payments');
+  notifyBundlePatch('payments', { kind: 'paymentDelete', id: paymentId });
 }
 
 export async function saveFidelizacao(
@@ -2895,22 +2926,32 @@ export async function addCustomExercise(
   equipment: string,
   instructions: string
 ): Promise<void> {
-  await setDoc(doc(subcol(uid, 'exercises')), {
+  const ref = doc(subcol(uid, 'exercises'));
+  const record: ExerciseRecord = {
+    id: ref.id,
     userId: uid,
     name: name.trim().slice(0, 120),
     muscleGroup: muscleGroup.trim().slice(0, 40),
     equipment: equipment.trim().slice(0, 60),
     instructions: instructions.trim().slice(0, 600),
     custom: true,
+  };
+  await setDoc(ref, {
+    userId: record.userId,
+    name: record.name,
+    muscleGroup: record.muscleGroup,
+    equipment: record.equipment,
+    instructions: record.instructions,
+    custom: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', { kind: 'exerciseUpsert', record });
 }
 
 export async function deleteExercise(uid: string, id: string): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'exercises'), id));
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', { kind: 'exerciseDelete', id });
 }
 
 function normalizeIsoDateOrEmpty(raw?: string): string {
@@ -3214,19 +3255,26 @@ export async function updateWorkoutPlanSchedule(
   availableFromDate: string,
   activeUntilDate?: string
 ): Promise<void> {
+  const cleanFrom = normalizeIsoDateOrEmpty(availableFromDate);
+  const cleanUntil = activeUntilDate !== undefined ? normalizeIsoDateOrEmpty(activeUntilDate) : undefined;
   const payload =
-    activeUntilDate !== undefined
+    cleanUntil !== undefined
       ? {
-          availableFromDate: normalizeIsoDateOrEmpty(availableFromDate),
-          activeUntilDate: normalizeIsoDateOrEmpty(activeUntilDate),
+          availableFromDate: cleanFrom,
+          activeUntilDate: cleanUntil,
           updatedAt: serverTimestamp(),
         }
       : {
-          availableFromDate: normalizeIsoDateOrEmpty(availableFromDate),
+          availableFromDate: cleanFrom,
           updatedAt: serverTimestamp(),
         };
   await updateDoc(doc(subcol(uid, 'workout_plans'), planId), payload);
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', {
+    kind: 'planUpdateSchedule',
+    id: planId,
+    availableFromDate: cleanFrom,
+    ...(cleanUntil !== undefined ? { activeUntilDate: cleanUntil } : {}),
+  });
 }
 
 export async function deleteWorkoutPlan(
@@ -3234,17 +3282,21 @@ export async function deleteWorkoutPlan(
   planId: string,
   items: WorkoutPlanItemRecord[]
 ): Promise<void> {
-  const refsToDelete: DocumentReference[] = [];
-  items
-    .filter((i) => i.planId === planId)
-    .forEach((i) => refsToDelete.push(doc(subcol(uid, 'workout_plan_items'), i.id)));
+  const deletedItemIds = items.filter((i) => i.planId === planId).map((i) => i.id);
+  const refsToDelete: DocumentReference[] = deletedItemIds.map((id) =>
+    doc(subcol(uid, 'workout_plan_items'), id)
+  );
   refsToDelete.push(doc(subcol(uid, 'workout_plans'), planId));
   for (let i = 0; i < refsToDelete.length; i += 400) {
     const batch = writeBatch(db);
     refsToDelete.slice(i, i + 400).forEach((ref) => batch.delete(ref));
     await batch.commit();
   }
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', {
+    kind: 'plansDelete',
+    planIds: [planId],
+    itemIds: deletedItemIds,
+  });
 }
 
 export interface DeleteWorkoutPlanPlatformResult {
@@ -3335,7 +3387,11 @@ export async function deleteWorkoutPlanFromPlatform(
     await batch.commit();
   }
 
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', {
+    kind: 'plansDelete',
+    planIds,
+    itemIds: Array.from(itemIdsToDelete),
+  });
 
   const affectedClientIds = new Set(
     plansToDelete.map((p) => (p.clientId || '').trim()).filter(Boolean)
@@ -3361,6 +3417,13 @@ export async function addExerciseToPlan(
   const groupKey = groupWithPreviousItem
     ? ((groupWithPreviousItem.supersetGroup || '').trim() || `sg_${Date.now()}`).slice(0, 40)
     : '';
+  const cleanSets = Math.max(1, Math.min(30, Math.round(sets)));
+  const cleanReps = reps.trim().slice(0, 40) || '10-12';
+  const cleanLoad = loadKg.trim().slice(0, 40);
+  const cleanRest = Math.max(0, Math.min(600, Math.round(restSeconds)));
+  const cleanNotes = notes.trim().slice(0, 300);
+  const cleanOrder = Math.max(0, Math.min(200, Math.round(orderIndex)));
+  const newItemRef = doc(subcol(uid, 'workout_plan_items'));
   const batch = writeBatch(db);
   if (groupWithPreviousItem) {
     batch.update(doc(subcol(uid, 'workout_plan_items'), groupWithPreviousItem.id), {
@@ -3369,24 +3432,52 @@ export async function addExerciseToPlan(
       updatedAt: serverTimestamp(),
     });
   }
-  batch.set(doc(subcol(uid, 'workout_plan_items')), {
+  batch.set(newItemRef, {
     userId: uid,
     planId,
     exerciseId: exercise.id,
     exerciseName: exercise.name,
     muscleGroup: exercise.muscleGroup,
-    sets: Math.max(1, Math.min(30, Math.round(sets))),
-    reps: reps.trim().slice(0, 40) || '10-12',
-    loadKg: loadKg.trim().slice(0, 40),
-    restSeconds: Math.max(0, Math.min(600, Math.round(restSeconds))),
-    notes: notes.trim().slice(0, 300),
-    orderIndex: Math.max(0, Math.min(200, Math.round(orderIndex))),
+    sets: cleanSets,
+    reps: cleanReps,
+    loadKg: cleanLoad,
+    restSeconds: cleanRest,
+    notes: cleanNotes,
+    orderIndex: cleanOrder,
     supersetGroup: groupKey,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', {
+    kind: 'planItemUpsert',
+    record: {
+      id: newItemRef.id,
+      userId: uid,
+      planId,
+      exerciseId: exercise.id,
+      exerciseName: exercise.name,
+      muscleGroup: exercise.muscleGroup,
+      sets: cleanSets,
+      reps: cleanReps,
+      loadKg: cleanLoad,
+      lastLoadKg: '',
+      lastRepsDone: '',
+      lastLoggedAtMillis: 0,
+      restSeconds: cleanRest,
+      notes: cleanNotes,
+      orderIndex: cleanOrder,
+      supersetGroup: groupKey,
+    },
+    ...(groupWithPreviousItem
+      ? {
+          updatedPrevious: {
+            id: groupWithPreviousItem.id,
+            patch: { supersetGroup: groupKey, restSeconds: 0 },
+          },
+        }
+      : {}),
+  });
 }
 
 export async function linkExerciseWithPrevious(
@@ -3415,7 +3506,13 @@ export async function linkExerciseWithPrevious(
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', {
+    kind: 'planItemsPatchMany',
+    patches: [
+      { id: prevItem.id, patch: { supersetGroup: groupKey, restSeconds: 0 } },
+      { id: currentItem.id, patch: { supersetGroup: groupKey, restSeconds: finalRest } },
+    ],
+  });
 }
 
 export async function ungroupSupersetBlock(
@@ -3428,6 +3525,7 @@ export async function ungroupSupersetBlock(
       ? blockItems[blockItems.length - 1].restSeconds
       : 60;
   const batch = writeBatch(db);
+  const patches: Array<{ id: string; patch: Partial<WorkoutPlanItemRecord> }> = [];
   blockItems.forEach((item) => {
     const restoredRest =
       item.restSeconds === 0
@@ -3438,9 +3536,10 @@ export async function ungroupSupersetBlock(
       restSeconds: restoredRest,
       updatedAt: serverTimestamp(),
     });
+    patches.push({ id: item.id, patch: { supersetGroup: '', restSeconds: restoredRest } });
   });
   await batch.commit();
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', { kind: 'planItemsPatchMany', patches });
 }
 
 export function parseLoadKgNumber(loadKg: string): number {
@@ -3466,37 +3565,69 @@ export async function updateWorkoutPlanItemLoad(
 ): Promise<void> {
   const cleanLoad = loadKg.trim().slice(0, 40);
   const cleanPrev = (previousLoadKg !== undefined ? previousLoadKg : cleanLoad).trim().slice(0, 40);
+  const nextLastLoad = cleanPrev || cleanLoad;
   const cleanReps = repsDone !== undefined ? repsDone.trim().slice(0, 40) : undefined;
   const now = Date.now();
-  await updateDoc(doc(subcol(uid, 'workout_plan_items'), itemId), {
+  const batch = writeBatch(db);
+  batch.update(doc(subcol(uid, 'workout_plan_items'), itemId), {
     loadKg: cleanLoad,
-    lastLoadKg: cleanPrev || cleanLoad,
+    lastLoadKg: nextLastLoad,
+    ...(cleanReps !== undefined ? { lastRepsDone: cleanReps } : {}),
     lastLoggedAtMillis: now,
     updatedAt: serverTimestamp(),
-    ...(cleanReps !== undefined ? { lastRepsDone: cleanReps } : {}),
   });
+  let createdLog: WorkoutLoadLogRecord | null = null;
   if (
     logContext &&
     logContext.clientId &&
     logContext.exerciseName.trim() &&
     (cleanLoad || (cleanReps && cleanReps.length > 0))
   ) {
-    await setDoc(doc(subcol(uid, 'workout_load_logs')), {
+    const logRef = doc(subcol(uid, 'workout_load_logs'));
+    const numericKg = parseLoadKgNumber(cleanLoad);
+    const cleanExerciseName = logContext.exerciseName.trim().slice(0, 120);
+    batch.set(logRef, {
       userId: uid,
       clientId: logContext.clientId.slice(0, 128),
       planId: logContext.planId.slice(0, 128),
       planItemId: itemId.slice(0, 128),
       exerciseId: logContext.exerciseId.slice(0, 128),
-      exerciseName: logContext.exerciseName.trim().slice(0, 120),
+      exerciseName: cleanExerciseName,
       loadKg: cleanLoad,
       ...(cleanReps ? { repsDone: cleanReps } : {}),
-      numericKg: parseLoadKgNumber(cleanLoad),
+      numericKg,
       loggedAtMillis: now,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    createdLog = {
+      id: logRef.id,
+      userId: uid,
+      clientId: logContext.clientId.slice(0, 128),
+      planId: logContext.planId.slice(0, 128),
+      planItemId: itemId.slice(0, 128),
+      exerciseId: logContext.exerciseId.slice(0, 128),
+      exerciseName: cleanExerciseName,
+      loadKg: cleanLoad,
+      repsDone: cleanReps || '',
+      numericKg,
+      loggedAtMillis: now,
+    };
   }
-  notifyBundleDirty('training');
+  await batch.commit();
+  notifyBundlePatch('training', {
+    kind: 'planItemPatch',
+    id: itemId,
+    patch: {
+      loadKg: cleanLoad,
+      lastLoadKg: nextLastLoad,
+      ...(cleanReps !== undefined ? { lastRepsDone: cleanReps } : {}),
+      lastLoggedAtMillis: now,
+    },
+  });
+  if (createdLog) {
+    notifyBundlePatch('training', { kind: 'workoutLogAppend', record: createdLog });
+  }
 }
 
 export async function removeExerciseFromPlan(
@@ -3514,6 +3645,7 @@ export async function removeExerciseFromPlan(
       : [];
   const batch = writeBatch(db);
   batch.delete(doc(subcol(uid, 'workout_plan_items'), itemId));
+  let updatedLone: { id: string; patch: Partial<WorkoutPlanItemRecord> } | undefined;
   if (remainingInGroup.length === 1) {
     const lone = remainingInGroup[0];
     const restoredRest =
@@ -3527,9 +3659,14 @@ export async function removeExerciseFromPlan(
       restSeconds: restoredRest,
       updatedAt: serverTimestamp(),
     });
+    updatedLone = { id: lone.id, patch: { supersetGroup: '', restSeconds: restoredRest } };
   }
   await batch.commit();
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', {
+    kind: 'planItemDelete',
+    id: itemId,
+    ...(updatedLone ? { updatedLone } : {}),
+  });
 }
 
 // --- Waitlist (Lista de Espera) ---
@@ -3602,7 +3739,9 @@ export async function addPhysicalAssessment(
     payload.ageYears,
     payload.sex
   );
-  await setDoc(doc(subcol(uid, 'physical_assessments')), {
+  const ref = doc(subcol(uid, 'physical_assessments'));
+  const record: PhysicalAssessmentRecord = {
+    id: ref.id,
     userId: uid,
     clientId: payload.clientId,
     dateMillis: Math.round(payload.dateMillis),
@@ -3616,15 +3755,30 @@ export async function addPhysicalAssessment(
     bmi,
     bmrKcal,
     notes: payload.notes.trim().slice(0, 500),
+  };
+  await setDoc(ref, {
+    userId: record.userId,
+    clientId: record.clientId,
+    dateMillis: record.dateMillis,
+    weightKg: record.weightKg,
+    ageYears: record.ageYears,
+    heightCm: record.heightCm,
+    sex: record.sex,
+    bodyFatPct: record.bodyFatPct,
+    muscleMassKg: record.muscleMassKg,
+    visceralFat: record.visceralFat,
+    bmi: record.bmi,
+    bmrKcal: record.bmrKcal,
+    notes: record.notes,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
-  notifyBundleDirty('assessments');
+  notifyBundlePatch('assessments', { kind: 'assessmentUpsert', record });
 }
 
 export async function deletePhysicalAssessment(uid: string, id: string): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'physical_assessments'), id));
-  notifyBundleDirty('assessments');
+  notifyBundlePatch('assessments', { kind: 'assessmentDelete', id });
 }
 
 // --- Templates & Settings ---
@@ -3657,7 +3811,7 @@ export async function saveMessageTemplate(
       updatedAt: serverTimestamp(),
     });
   }
-  notifyBundleDirty('templates');
+  notifyBundlePatch('templates', { kind: 'templateUpdateBody', templateKey, body: cleanBody });
 }
 
 export async function saveStudioSettings(
@@ -3927,7 +4081,21 @@ export async function addWorkoutFeedback(
     // Non-blocking notification failure
   }
 
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', {
+    kind: 'feedbackUpsert',
+    record: {
+      id: ref.id,
+      userId: uid,
+      clientId: payload.clientId.slice(0, 128),
+      clientName: cleanName,
+      planId: payload.planId.slice(0, 128),
+      planTitle: cleanTitle,
+      rpe,
+      feeling,
+      note: cleanNote,
+      timestampMillis: now,
+    },
+  });
   return ref.id;
 }
 
@@ -3936,7 +4104,7 @@ export async function deleteWorkoutFeedback(
   feedbackId: string
 ): Promise<void> {
   await deleteDoc(doc(subcol(uid, 'workout_feedback'), feedbackId));
-  notifyBundleDirty('training');
+  notifyBundlePatch('training', { kind: 'feedbackDelete', id: feedbackId });
 }
 
 // --- Super-Admin Only: Google Sheets Cloud Sync & Deduplication ---

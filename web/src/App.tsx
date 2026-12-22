@@ -65,6 +65,16 @@ import {
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
 import {
+  applyAssessmentsPatch,
+  applyExercisesPatch,
+  applyFeedbackPatch,
+  applyPaymentsPatch,
+  applyTemplatesPatch,
+  applyWorkoutLoadLogsPatch,
+  applyWorkoutPlanItemsPatch,
+  applyWorkoutPlansPatch,
+} from './services/secondaryBundlePatch';
+import {
   dispatchLocalPushNotification,
   getNotificationPermission,
   getPtAlertsPreference,
@@ -788,6 +798,35 @@ export function App() {
     [canFetchSecondary, studioUid, externalScopedClientId, isStudioOwner, isSuperAdmin]
   );
 
+  const applySecondaryBundlePatch = useCallback(
+    (bundle: repo.SecondaryBundleKey, patch: repo.SecondaryBundlePatch) => {
+      if (bundle === 'training') {
+        setExercises((prev) => applyExercisesPatch(prev, patch));
+        setWorkoutPlans((prev) => applyWorkoutPlansPatch(prev, patch));
+        setWorkoutPlanItems((prev) => applyWorkoutPlanItemsPatch(prev, patch));
+        setWorkoutLoadLogs((prev) => applyWorkoutLoadLogsPatch(prev, patch));
+        setWorkoutFeedback((prev) => applyFeedbackPatch(prev, patch));
+      } else if (bundle === 'assessments') {
+        setAssessments((prev) => applyAssessmentsPatch(prev, patch));
+      } else if (bundle === 'templates') {
+        setTemplates((prev) => {
+          const patched = applyTemplatesPatch(prev, patch);
+          if (
+            patch.kind === 'templateUpdateBody' &&
+            !prev.some((t) => t.templateKey === patch.templateKey)
+          ) {
+            const base = mergeMessageTemplates(prev, '');
+            return applyTemplatesPatch(base, patch);
+          }
+          return patched;
+        });
+      } else if (bundle === 'payments') {
+        setPayments((prev) => applyPaymentsPatch(prev, patch));
+      }
+    },
+    []
+  );
+
   // Auto-refresh a one-time secondary bundle right after local writes mutate its collections
   useEffect(() => {
     return repo.onSecondaryBundleDirty((bundle) => {
@@ -796,6 +835,18 @@ export function App() {
       }
     });
   }, [loadSecondaryBundle]);
+
+  // Apply server-confirmed single/bounded mutations directly in memory (0 extra Firestore reads)
+  useEffect(() => {
+    return repo.onSecondaryBundlePatch((bundle, patch) => {
+      if (inFlightBundlesRef.current.has(bundle)) {
+        void loadSecondaryBundle(bundle, true);
+        return;
+      }
+      if (!loadedBundlesRef.current[bundle]) return;
+      applySecondaryBundlePatch(bundle, patch);
+    });
+  }, [loadSecondaryBundle, applySecondaryBundlePatch]);
 
   // One-time load of PT message templates (only ~5 docs, no permanent realtime listener)
   useEffect(() => {

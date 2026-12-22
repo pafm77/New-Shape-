@@ -1724,7 +1724,7 @@ class NewShapeViewModel(
                 includeLoads = includeLoads
             )
                 .onSuccess {
-                    ensureTrainingPlansLoaded(force = true)
+                    ensureTrainingLoaded(force = true)
                     if (targetClientId.isBlank()) {
                         _statusBanner.value = "Cópia \"$cleanTitle\" guardada em \"Sem Aluno / Modelos\"!"
                     } else {
