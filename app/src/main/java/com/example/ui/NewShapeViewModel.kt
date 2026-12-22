@@ -1677,12 +1677,42 @@ class NewShapeViewModel(
     }
 
     // --- Exercises & Plans ---
+    private inline fun patchLoadedTraining(apply: () -> Unit) {
+        when {
+            trainingGate.isRunning -> ensureTrainingPlansLoaded(force = true)
+            trainingGate.isLoaded -> apply()
+        }
+    }
+
+    private inline fun patchLoadedLogs(apply: () -> Unit) {
+        when {
+            logsGate.isRunning -> ensureLogsLoaded(force = true)
+            logsGate.isLoaded -> apply()
+        }
+    }
+
+    private inline fun patchLoadedFeedback(apply: () -> Unit) {
+        when {
+            feedbackGate.isRunning -> ensureFeedbackLoaded(force = true)
+            feedbackGate.isLoaded -> apply()
+        }
+    }
+
+    private inline fun patchLoadedAssessments(apply: () -> Unit) {
+        when {
+            assessmentsGate.isRunning -> ensureAssessmentsLoaded(force = true)
+            assessmentsGate.isLoaded -> apply()
+        }
+    }
+
     fun addCustomExercise(name: String, muscleGroup: String, equipment: String, instructions: String) {
         if (name.isBlank()) return
         viewModelScope.launch {
             repository.addCustomExercise(name, muscleGroup, equipment, instructions)
-                .onSuccess {
-                    ensureTrainingPlansLoaded(force = true)
+                .onSuccess { created ->
+                    patchLoadedTraining {
+                        _exercises.value = SecondaryBundlePatch.upsertExercise(_exercises.value, created)
+                    }
                     _statusBanner.value = "Exercício \"$name\" adicionado à biblioteca."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1692,7 +1722,11 @@ class NewShapeViewModel(
     fun deleteExercise(id: String) {
         viewModelScope.launch {
             repository.deleteExercise(id)
-                .onSuccess { ensureTrainingPlansLoaded(force = true) }
+                .onSuccess {
+                    patchLoadedTraining {
+                        _exercises.value = SecondaryBundlePatch.deleteExercise(_exercises.value, id)
+                    }
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1805,15 +1839,22 @@ class NewShapeViewModel(
     ) {
         viewModelScope.launch {
             repository.updateWorkoutPlanSchedule(planId, availableFromDate, activeUntilDate)
-                .onSuccess {
-                    ensureTrainingPlansLoaded(force = true)
+                .onSuccess { (cleanFrom, cleanUntil) ->
+                    patchLoadedTraining {
+                        _workoutPlans.value = SecondaryBundlePatch.updatePlanSchedule(
+                            _workoutPlans.value,
+                            planId,
+                            cleanFrom,
+                            cleanUntil
+                        )
+                    }
                     val today = currentLocalIsoDate()
                     val parts = buildList {
-                        if (availableFromDate.isNotBlank() && availableFromDate > today) {
-                            add("início em ${formatIsoDatePt(availableFromDate)}")
+                        if (cleanFrom.isNotBlank() && cleanFrom > today) {
+                            add("início em ${formatIsoDatePt(cleanFrom)}")
                         }
-                        if (!activeUntilDate.isNullOrBlank()) {
-                            add("ativo até ${formatIsoDatePt(activeUntilDate)}")
+                        if (!cleanUntil.isNullOrBlank()) {
+                            add("ativo até ${formatIsoDatePt(cleanUntil)}")
                         }
                     }
                     _statusBanner.value = if (parts.isNotEmpty()) {
@@ -1831,7 +1872,11 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.deleteWorkoutPlan(planId, items)
                 .onSuccess {
-                    ensureTrainingPlansLoaded(force = true)
+                    patchLoadedTraining {
+                        val deletedPlanIds = setOf(planId)
+                        _workoutPlans.value = SecondaryBundlePatch.deletePlans(_workoutPlans.value, deletedPlanIds)
+                        _workoutPlanItems.value = SecondaryBundlePatch.deletePlanItems(_workoutPlanItems.value, deletedPlanIds)
+                    }
                     _statusBanner.value = "Plano removido deste aluno."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1843,8 +1888,16 @@ class NewShapeViewModel(
         val knownItems = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
             repository.deleteWorkoutPlanFromPlatform(plan, knownPlans, knownItems)
-                .onSuccess { affectedCount ->
-                    ensureTrainingPlansLoaded(force = true)
+                .onSuccess { result ->
+                    patchLoadedTraining {
+                        _workoutPlans.value = SecondaryBundlePatch.deletePlans(_workoutPlans.value, result.deletedPlanIds)
+                        _workoutPlanItems.value = SecondaryBundlePatch.deletePlanItems(
+                            _workoutPlanItems.value,
+                            result.deletedPlanIds,
+                            result.deletedItemIds
+                        )
+                    }
+                    val affectedCount = result.affectedClients
                     _statusBanner.value = if (affectedCount > 0) {
                         "Plano \"${plan.title}\" apagado da plataforma e removido de $affectedCount aluno${if (affectedCount > 1) "s" else ""}."
                     } else {
@@ -1883,8 +1936,14 @@ class NewShapeViewModel(
                 orderIndex = nextOrder,
                 groupWithPreviousItem = prevItem
             )
-                .onSuccess {
-                    ensureTrainingPlansLoaded(force = true)
+                .onSuccess { result ->
+                    patchLoadedTraining {
+                        _workoutPlanItems.value = SecondaryBundlePatch.upsertPlanItem(
+                            _workoutPlanItems.value,
+                            result.createdItem,
+                            result.updatedPrevious
+                        )
+                    }
                     if (prevItem != null) {
                         _statusBanner.value = "Exercício agrupado sem descanso com \"${prevItem.exerciseName}\"!"
                     }
@@ -1896,8 +1955,13 @@ class NewShapeViewModel(
     fun linkExerciseWithPrevious(prevItem: WorkoutPlanItemRecord, currentItem: WorkoutPlanItemRecord) {
         viewModelScope.launch {
             repository.linkExerciseWithPrevious(prevItem, currentItem)
-                .onSuccess {
-                    ensureTrainingPlansLoaded(force = true)
+                .onSuccess { updatedItems ->
+                    patchLoadedTraining {
+                        _workoutPlanItems.value = SecondaryBundlePatch.replacePlanItems(
+                            _workoutPlanItems.value,
+                            updatedItems
+                        )
+                    }
                     _statusBanner.value = "Exercícios agrupados (sem descanso entre eles)!"
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1908,8 +1972,13 @@ class NewShapeViewModel(
         if (blockItems.isEmpty()) return
         viewModelScope.launch {
             repository.ungroupSupersetBlock(blockItems)
-                .onSuccess {
-                    ensureTrainingPlansLoaded(force = true)
+                .onSuccess { updatedItems ->
+                    patchLoadedTraining {
+                        _workoutPlanItems.value = SecondaryBundlePatch.replacePlanItems(
+                            _workoutPlanItems.value,
+                            updatedItems
+                        )
+                    }
                     _statusBanner.value = "Grupo de exercícios separado."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1936,9 +2005,25 @@ class NewShapeViewModel(
                 exerciseName = item?.exerciseName.orEmpty(),
                 repsDone = repsDone
             )
-                .onSuccess {
-                    ensureTrainingPlansLoaded(force = true)
-                    ensureLogsLoaded(force = true)
+                .onSuccess { result ->
+                    patchLoadedTraining {
+                        _workoutPlanItems.value = SecondaryBundlePatch.patchPlanItemLoad(
+                            _workoutPlanItems.value,
+                            itemId = result.itemId,
+                            loadKg = result.loadKg,
+                            lastLoadKg = result.lastLoadKg,
+                            lastRepsDone = result.lastRepsDone,
+                            lastLoggedAtMillis = result.lastLoggedAtMillis
+                        )
+                    }
+                    result.createdLog?.let { createdLog ->
+                        patchLoadedLogs {
+                            _workoutLoadLogs.value = SecondaryBundlePatch.appendLoadLog(
+                                _workoutLoadLogs.value,
+                                createdLog
+                            )
+                        }
+                    }
                     val summaryParts = buildList {
                         if (loadKg.isNotBlank()) add(loadKg.trim())
                         if (!repsDone.isNullOrBlank()) add("${repsDone.trim()} reps")
@@ -1957,7 +2042,15 @@ class NewShapeViewModel(
         val allItems = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
             repository.removeExerciseFromPlan(itemId, allItems)
-                .onSuccess { ensureTrainingPlansLoaded(force = true) }
+                .onSuccess { restoredLone ->
+                    patchLoadedTraining {
+                        _workoutPlanItems.value = SecondaryBundlePatch.removePlanItem(
+                            _workoutPlanItems.value,
+                            itemId,
+                            restoredLone
+                        )
+                    }
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -2041,8 +2134,13 @@ class NewShapeViewModel(
                 visceralFat = visceralFat,
                 notes = notes
             )
-                .onSuccess {
-                    ensureAssessmentsLoaded(force = true)
+                .onSuccess { created ->
+                    patchLoadedAssessments {
+                        _physicalAssessments.value = SecondaryBundlePatch.upsertAssessment(
+                            _physicalAssessments.value,
+                            created
+                        )
+                    }
                     if (notifyPt) {
                         val parts = mutableListOf(String.format(java.util.Locale.US, "%.1f kg", weightKg))
                         if (bodyFatPct > 0.0) parts += String.format(java.util.Locale.US, "%.1f%% MG", bodyFatPct)
@@ -2069,7 +2167,12 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.deletePhysicalAssessment(assessmentId)
                 .onSuccess {
-                    ensureAssessmentsLoaded(force = true)
+                    patchLoadedAssessments {
+                        _physicalAssessments.value = SecondaryBundlePatch.deleteAssessment(
+                            _physicalAssessments.value,
+                            assessmentId
+                        )
+                    }
                     _statusBanner.value = "Avaliação removida."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -2198,8 +2301,13 @@ class NewShapeViewModel(
                 feeling = feeling,
                 note = note
             )
-                .onSuccess {
-                    ensureFeedbackLoaded(force = true)
+                .onSuccess { created ->
+                    patchLoadedFeedback {
+                        _workoutFeedback.value = SecondaryBundlePatch.upsertFeedback(
+                            _workoutFeedback.value,
+                            created
+                        )
+                    }
                     _statusBanner.value = "Feedback enviado ao PT! Bom descanso."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -2209,7 +2317,14 @@ class NewShapeViewModel(
     fun deleteWorkoutFeedback(feedbackId: String) {
         viewModelScope.launch {
             repository.deleteWorkoutFeedback(feedbackId)
-                .onSuccess { ensureFeedbackLoaded(force = true) }
+                .onSuccess {
+                    patchLoadedFeedback {
+                        _workoutFeedback.value = SecondaryBundlePatch.deleteFeedback(
+                            _workoutFeedback.value,
+                            feedbackId
+                        )
+                    }
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }

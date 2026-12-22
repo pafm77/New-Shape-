@@ -20,6 +20,7 @@ on:
       - 'scripts/synthetic-recovery*.cjs'
       - 'scripts/synthetic-auth-recovery.cjs'
       - 'scripts/training-query-benchmark.test.cjs'
+      - 'scripts/ns-ag-006-benchmark.test.cjs'
       - 'firestore.rules'
       - 'firebase.test.json'
       - 'scripts/verify-sandbox-apk.py'
@@ -41,7 +42,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test scripts/check-android-build.test.cjs
-      - run: node --experimental-strip-types --test web/tests/localFirebaseConfig.test.mjs web/tests/pin-compatibility.test.mjs web/tests/request-gate.test.mjs web/tests/pt-approval-state.test.mjs web/tests/secondary-bundle-demand.test.mjs web/tests/achievement-attendance.test.mjs web/tests/booking-changes.test.mjs web/tests/booking-selection.test.mjs web/tests/student-week-service.test.mjs web/tests/rep-average.test.mjs
+      - run: node --experimental-strip-types --test web/tests/localFirebaseConfig.test.mjs web/tests/pin-compatibility.test.mjs web/tests/request-gate.test.mjs web/tests/pt-approval-state.test.mjs web/tests/secondary-bundle-demand.test.mjs web/tests/secondary-bundle-patch.test.mjs web/tests/achievement-attendance.test.mjs web/tests/booking-changes.test.mjs web/tests/booking-selection.test.mjs web/tests/student-week-service.test.mjs web/tests/rep-average.test.mjs
       - run: npm ci --no-audit --no-fund
         working-directory: web
       - run: npm run build
@@ -97,7 +98,7 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
-          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test scripts/training-query-benchmark.test.cjs"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test scripts/training-query-benchmark.test.cjs scripts/ns-ag-006-benchmark.test.cjs"
       - name: Rehearse synthetic Firestore backup and restore
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"

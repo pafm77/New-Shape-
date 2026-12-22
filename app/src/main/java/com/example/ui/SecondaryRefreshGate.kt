@@ -6,6 +6,12 @@ internal class SecondaryRefreshGate {
     private var running = false
     private var pending = false
 
+    val isLoaded: Boolean
+        get() = loaded
+
+    val isRunning: Boolean
+        get() = running
+
     val hasStartedOrLoaded: Boolean
         get() = loaded || running
 

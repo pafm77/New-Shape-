@@ -66,6 +66,16 @@ import { createPortalAccess } from './services/portalAccess';
 import { matchesStudentSession, validStudentId, type StudentSession } from './services/studentSession';
 import { createRequestGate } from './services/requestGate';
 import { trainingAndAssessmentDemand, trainingReads, withBundleReadiness } from './services/secondaryBundleDemand';
+import {
+  applyAssessmentsPatch,
+  applyExercisesPatch,
+  applyFeedbackPatch,
+  applyPaymentsPatch,
+  applyTemplatesPatch,
+  applyWorkoutLoadLogsPatch,
+  applyWorkoutPlanItemsPatch,
+  applyWorkoutPlansPatch,
+} from './services/secondaryBundlePatch';
 import { resolvePtApproval } from './services/ptApprovalState';
 import {
   dispatchLocalPushNotification,
@@ -860,6 +870,27 @@ export function App() {
     }, [loadSingleBundle]
   );
 
+  const applySecondaryBundlePatch = useCallback(
+    (bundle: repo.SecondaryBundleKey, patch: repo.SecondaryBundlePatch) => {
+      if (bundle === 'training') {
+        setExercises((prev) => applyExercisesPatch(prev, patch));
+        setWorkoutPlans((prev) => applyWorkoutPlansPatch(prev, patch));
+        setWorkoutPlanItems((prev) => applyWorkoutPlanItemsPatch(prev, patch));
+      } else if (bundle === 'workoutLogs') {
+        setWorkoutLoadLogs((prev) => applyWorkoutLoadLogsPatch(prev, patch));
+      } else if (bundle === 'feedback') {
+        setWorkoutFeedback((prev) => applyFeedbackPatch(prev, patch));
+      } else if (bundle === 'assessments') {
+        setAssessments((prev) => applyAssessmentsPatch(prev, patch));
+      } else if (bundle === 'templates') {
+        setTemplates((prev) => applyTemplatesPatch(prev, patch));
+      } else if (bundle === 'payments') {
+        setPayments((prev) => applyPaymentsPatch(prev, patch));
+      }
+    },
+    []
+  );
+
   // Auto-refresh a one-time secondary bundle right after local writes mutate its collections
   useEffect(() => {
     return repo.onSecondaryBundleDirty((bundle) => {
@@ -868,6 +899,18 @@ export function App() {
       }
     });
   }, [loadSingleBundle, secondaryGate]);
+
+  // Apply server-confirmed single/bounded mutations directly in memory (0 extra Firestore reads)
+  useEffect(() => {
+    return repo.onSecondaryBundlePatch((bundle, patch) => {
+      if (secondaryGate.has(bundle)) {
+        void loadSingleBundle(bundle, true);
+        return;
+      }
+      if (!loadedBundlesRef.current[bundle]) return;
+      applySecondaryBundlePatch(bundle, patch);
+    });
+  }, [loadSingleBundle, secondaryGate, applySecondaryBundlePatch]);
 
   // One-time load of PT message templates (only ~5 docs, no permanent realtime listener)
   useEffect(() => {

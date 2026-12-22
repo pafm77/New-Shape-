@@ -143,3 +143,31 @@ Com sete registos e dois pedidos, as leituras dentro da transação passaram de 
 | Dois repositórios com o mesmo SDK e sessão | 2 | 14 | 3 | 21 |
 
 No ensaio Android observou-se uma confirmação e preservaram-se os sete registos anteriores. Depois da remoção, a ocupação do destino voltou a zero. Os totais de `tx.get` incluem documentos inexistentes e repetições. As consultas estão contabilizadas à parte. Excluem-se a preparação, a autenticação, as leituras das regras e as subscrições. A ordem de execução pode alterar as repetições. A amostra não permite estimar poupança global nem leituras faturadas.
+
+## NS-AG-006 — atualizações direcionadas pós-escrita, 22 de dezembro de 2026 (`development/antigravity`)
+
+Identificada a causa principal de leituras redundantes após ações de treino e edição nas duas plataformas: cada gravação individual em módulos secundários (`training`, `workoutLogs`, `feedback`, `assessments`, `templates`, `payments`) disparava `notifyBundleDirty(...)` (web) ou `ensure*Loaded(force = true)` (Android), relendo coleções inteiras do servidor (incluindo `exercises`, `workout_plans`, `workout_plan_items` e todos os `workout_load_logs` do aluno na web, ou até 300 logs no PT).
+
+Alteração aplicada (sem mudar `firestore.rules`, índices, formatos de dados ou funcionalidades):
+- **Web:** criado `web/src/services/secondaryBundlePatch.ts` (funções puras e imutáveis com ordenação idêntica à do repositório); `web/src/services/firestoreRepository.ts` emite `notifyBundlePatch` apenas **após** confirmação do servidor nas 16 operações pontuais/limitadas (exercício personalizado criar/apagar, prazo do plano, apagar plano/plataforma, adicionar/remover exercício, ligar/separar superset, registar carga/repetições, avaliação física criar/apagar, feedback criar/apagar, corpo de template, apagar pagamento). `web/src/App.tsx` aplica o patch localmente se o módulo já estiver carregado e sem pedido em curso; se houver pedido em curso, faz refrescamento de segurança (`loadSingleBundle(bundle, true)`); se ainda não estiver carregado, preserva o carregamento diferido. Operações multi-coleção/complexas (`deleteClientAccount`, pagamentos multi-mês, clonagem em lote de planos e avisos) mantêm `notifyBundleDirty`.
+- **Android:** `SecondaryRefreshGate.kt` expõe `isLoaded`/`isRunning`; criado `app/src/main/java/com/example/ui/SecondaryBundlePatch.kt`; `FirestoreStudioRepository.kt` devolve os registos/IDs confirmados pelo servidor e `NewShapeViewModel.kt` aplica o patch em memória com a mesma salvaguarda de 3 estados (carregado sem pedido ativo → patch; pedido ativo → refrescamento posterior; não carregado → ignora).
+- **Testes:** `web/tests/secondary-bundle-patch.test.mjs`, `app/src/test/java/com/example/SecondaryBundlePatchTest.kt` e benchmark em emulador `scripts/ns-ag-006-benchmark.test.cjs` (ligado ao workflow isolado).
+
+### Medição sintética no emulador local (`demo-new-shape`, `firestore.rules` reais)
+
+Estúdio fictício: 12 alunos, 6 exercícios personalizados, 36 planos, 216 itens, 180 registos de carga, 48 feedbacks e 36 avaliações (522 documentos secundários). Igualdade integral de estado confirmada contra leitura fresca do servidor após cada cenário:
+
+| Cenário sintético | Antes (consultas / docs devolvidos) | Depois (consultas / docs devolvidos) | Redução de docs devolvidos | Escritas |
+|---|---:|---:|---:|---:|
+| Aluno regista 6 exercícios num treino | 21 / 273 | 3 / 36 | −86,8% | 12 = 12 |
+| PT regista cargas de 6 exercícios numa sessão | 28 / 3 087 | 4 / 438 | −85,8% | 12 = 12 |
+| PT edita um plano (7 alterações) | 24 / 2 074 | 3 / 258 | −87,6% | 9 = 9 |
+| Aluno envia 1 feedback + 1 avaliação | 4 / 16 | 2 / 7 | −56,3% | 2 = 2 |
+| **Total combinado nos 4 cenários** | **77 / 5 450** | **12 / 739** | **−86,4%** | **35 = 35** |
+
+**Limitações e transparência:**
+- Estes valores são contagens de consultas e documentos devolvidos no emulador local (`demo-new-shape`), **não** leituras faturadas de produção (excluem autenticação, leituras das regras de segurança, listeners em tempo real, retries e padrões reais de utilização).
+- **Trade-off de frescura entre dispositivos:** como os módulos secundários não têm listener em tempo real, se o PT alterar um plano enquanto o aluno tem o separador Treino aberto, o aluno vê a alteração ao premir **Atualizar** ou ao reabrir a app (antes, uma gravação de carga relia o catálogo inteiro apenas como efeito secundário).
+- **Índices em produção:** não existe `firestore.indexes.json` no repositório; por segurança, **não** foram adicionadas consultas compostas (`where` + `orderBy`) que pudessem falhar em produção sem índice criado.
+- Custo adicional: **0 €**.
+
