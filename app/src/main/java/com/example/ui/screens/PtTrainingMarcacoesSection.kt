@@ -319,7 +319,7 @@ internal fun PtTrainingMarcacoesSection(
         return
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

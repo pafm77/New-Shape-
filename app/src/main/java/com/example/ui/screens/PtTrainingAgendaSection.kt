@@ -199,7 +199,7 @@ fun PtTrainingAgendaSection(
         Triple(confirmed.size, present, absent)
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

@@ -75,7 +75,7 @@ fun SemanasSection(
             .sortedBy { it.name.lowercase() }
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1321,7 +1321,7 @@ fun RespostasSection(
     val missingClients = activeClients.filter { it.id !in bookedIds && it.id !in unavailableIds }
     val unavailableClients = activeClients.filter { it.id in unavailableIds }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1466,7 +1466,7 @@ fun MensagensOnlySection(
     }
     val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1584,7 +1584,7 @@ fun PtSettingsSection(
     }
     val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

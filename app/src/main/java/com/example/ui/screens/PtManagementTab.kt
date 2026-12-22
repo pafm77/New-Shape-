@@ -274,7 +274,7 @@ private fun FinancesSection(
         if (methodFilter == "ALL") SeedCatalog.PAYMENT_METHODS else listOf(methodFilter)
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1000,7 +1000,7 @@ private fun FidelizacoesSection(
             .sortedBy { it.endDateMillis }
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1433,7 +1433,7 @@ private fun PtTeamApprovalsSection(
     val pendingAccounts = remember(state.allPtAccounts) { state.allPtAccounts.filter { it.status == "PENDING" } }
     val reviewedAccounts = remember(state.allPtAccounts) { state.allPtAccounts.filter { it.status != "PENDING" } }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

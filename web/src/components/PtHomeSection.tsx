@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { scrollPageToTop } from './ScrollToTopButton';
 import {
   AlertTriangle,
   Award,
@@ -171,6 +172,10 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
       setSubTab(requestedSubTab.tab);
     }
   }, [requestedSubTab]);
+
+  useEffect(() => {
+    scrollPageToTop(false);
+  }, [subTab]);
 
   // Display only already-loaded sessions; no additional Firestore query.
   const day = new Date();

@@ -85,6 +85,8 @@ import {
   verifyStudentPin,
 } from '../services/pinCrypto';
 import { StudentAgendaSection } from './StudentAgendaSection';
+import { ChristmasDailyPopup } from './ChristmasDailyPopup';
+import { scrollPageToTop } from './ScrollToTopButton';
 import { NewShapeLogo } from './NewShapeLogo';
 import {
   ExerciseLastLoadBadge,
@@ -212,6 +214,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   const achievementsOpen = openAchievementContext === achievementContext;
   useEffect(() => {
     onTabChange?.(tab);
+    scrollPageToTop(false);
   }, [tab, onTabChange]);
   const [showNewAssessmentModal, setShowNewAssessmentModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -2039,6 +2042,12 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           await repo.updateClientBirthDate(uid, client.id, birthDate);
           onBanner('Data de nascimento guardada! Obrigado 🎂');
         }}
+      />
+
+      {/* Festive Christmas & New Year Daily Pop-up (Dec 1–31, once per day) */}
+      <ChristmasDailyPopup
+        client={client}
+        blocked={!parseBirthDate(client.birthDate)}
       />
 
       {/* Active Workout Final Summary Modal */}

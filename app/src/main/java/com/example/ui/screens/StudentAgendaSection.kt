@@ -384,10 +384,11 @@ internal fun StudentAgendaSection(
         return null
     }
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        resetKey = subTab
     ) {
         item {
             Column {
@@ -736,7 +737,7 @@ internal fun StudentAgendaSection(
                             else "O teu PT ainda está a preparar os horários desta semana."
                     )
                 }
-                return@LazyColumn
+                return@ScrollToTopLazyColumn
             }
 
             // Week Switcher + 7-Day Selector Strip

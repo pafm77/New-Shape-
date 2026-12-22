@@ -55,6 +55,7 @@ import {
   SecondaryButton,
   StatusPill,
 } from './UiPrimitives';
+import { scrollPageToTop } from './ScrollToTopButton';
 
 type StudentAgendaSubTab = 'marcar' | 'marcacoes';
 
@@ -168,6 +169,9 @@ export const StudentAgendaSection: React.FC<StudentAgendaSectionProps> = ({
   onWhatsAppAlert,
 }) => {
   const [subTab, setSubTab] = useState<StudentAgendaSubTab>('marcar');
+  useEffect(() => {
+    scrollPageToTop(false);
+  }, [subTab]);
   const [selectedDay, setSelectedDay] = useState<number>(1);
   const [showPastConfirmed, setShowPastConfirmed] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<{

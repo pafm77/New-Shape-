@@ -22,6 +22,7 @@ import com.example.ui.NewShapeViewModel
 import com.example.ui.StudioUiState
 import com.example.ui.components.BrandCard
 import com.example.ui.components.EmptyStateBox
+import com.example.ui.components.ScrollToTopLazyColumn
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatShortDate
 import com.example.ui.theme.*
@@ -56,7 +57,7 @@ fun PtAnnouncementsSection(
     }
     val now = System.currentTimeMillis()
 
-    LazyColumn(
+    ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
