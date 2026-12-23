@@ -393,6 +393,10 @@ export const AuthRoleScreen: React.FC<{
     try {
       const existing = await resolveClientByPhone(clean);
       if (existing) {
+        if (!existing.active) {
+          setError('A tua conta está temporariamente desativada. Fala com o teu Personal Trainer para a reativar.');
+          return;
+        }
         setPendingClientId(existing.id);
         setPinInput('');
         setPinConfirmInput('');
@@ -419,6 +423,11 @@ export const AuthRoleScreen: React.FC<{
     setError(null);
     if (!pendingClient) {
       resetToPhoneStep();
+      return;
+    }
+    if (!pendingClient.active) {
+      resetToPhoneStep();
+      setError('A tua conta está temporariamente desativada. Fala com o teu Personal Trainer para a reativar.');
       return;
     }
     if (!pendingClient.loginPinHash) {

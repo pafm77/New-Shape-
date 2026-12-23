@@ -311,6 +311,7 @@ const TeamApprovalSubTab: React.FC<{
   onBanner: (msg: string) => void;
 }> = ({ ptAccounts, onBanner }) => {
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PtAccountRecord | null>(null);
   const nonAdminAccounts = useMemo(
     () => ptAccounts.filter((a) => !a.isAdmin),
     [ptAccounts]
@@ -327,6 +328,19 @@ const TeamApprovalSubTab: React.FC<{
           ? `PT ${acc.displayName || acc.email} confirmado e autorizado!`
           : `Registo de ${acc.displayName || acc.email} recusado.`
       );
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleDelete = async (acc: PtAccountRecord) => {
+    setBusyUid(acc.uid);
+    try {
+      await repo.deletePtAccount(acc.uid);
+      setDeleteTarget(null);
+      onBanner(`Perfil/pedido de ${acc.displayName || acc.email} eliminado.`);
+    } catch (err) {
+      onBanner(err instanceof Error ? err.message : 'Não foi possível eliminar o perfil de PT.');
     } finally {
       setBusyUid(null);
     }
@@ -378,7 +392,7 @@ const TeamApprovalSubTab: React.FC<{
                     </p>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <GoldButton
                     disabled={busyUid === acc.uid}
                     onClick={() => handleReview(acc, 'APPROVED')}
@@ -394,6 +408,16 @@ const TeamApprovalSubTab: React.FC<{
                   >
                     <UserX className="h-4 w-4" />
                     Recusar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyUid === acc.uid}
+                    onClick={() => setDeleteTarget(acc)}
+                    aria-label={`Eliminar pedido de ${acc.displayName || acc.email}`}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#EF4444]/40 bg-[#1B1B1E] px-3 py-2 text-xs font-bold text-[#EF4444] hover:bg-[#3B1518] disabled:opacity-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Eliminar
                   </button>
                 </div>
               </div>
@@ -430,7 +454,7 @@ const TeamApprovalSubTab: React.FC<{
                     </div>
                     <p className="truncate text-xs text-[#A1A1AA]">{acc.email}</p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {approved ? (
                       <button
                         type="button"
@@ -450,6 +474,16 @@ const TeamApprovalSubTab: React.FC<{
                         Aprovar
                       </button>
                     )}
+                    <button
+                      type="button"
+                      disabled={busyUid === acc.uid}
+                      onClick={() => setDeleteTarget(acc)}
+                      aria-label={`Eliminar perfil de ${acc.displayName || acc.email}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#EF4444]/40 bg-[#1B1B1E] px-2.5 py-1.5 text-xs font-bold text-[#EF4444] hover:bg-[#3B1518] disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Eliminar
+                    </button>
                   </div>
                 </div>
               );
@@ -457,6 +491,43 @@ const TeamApprovalSubTab: React.FC<{
           </div>
         )}
       </BrandCard>
+
+      {deleteTarget && (
+        <Modal
+          open
+          title="Eliminar perfil/pedido de PT?"
+          subtitle={deleteTarget.displayName || deleteTarget.email}
+          onClose={() => {
+            if (busyUid !== deleteTarget.uid) setDeleteTarget(null);
+          }}
+        >
+          <div className="space-y-3">
+            <p className="text-xs text-[#FCA5A5]">
+              Esta ação remove o registo de{' '}
+              <strong className="text-white">{deleteTarget.email}</strong> da equipa PT. Apenas o
+              Administrador pode executar esta eliminação.
+            </p>
+            <div className="flex justify-end gap-2 pt-1">
+              <SecondaryButton
+                type="button"
+                disabled={busyUid === deleteTarget.uid}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Cancelar
+              </SecondaryButton>
+              <button
+                type="button"
+                disabled={busyUid === deleteTarget.uid}
+                onClick={() => void handleDelete(deleteTarget)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#EF4444] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#DC2626] disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                {busyUid === deleteTarget.uid ? 'A eliminar...' : 'Eliminar definitivamente'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };
@@ -478,7 +549,6 @@ const FinanceSubTab: React.FC<{
   const [pickClientModal, setPickClientModal] = useState(false);
   const [payClient, setPayClient] = useState<ClientRecord | null>(null);
   const [splitTargetPayment, setSplitTargetPayment] = useState<PaymentRecord | null>(null);
-  const [methodFilter, setMethodFilter] = useState<'ALL' | PaymentMethod>('ALL');
   const [trainingFilter, setTrainingFilter] = useState<'ALL' | TrainingType>('ALL');
   const [periodScope, setPeriodScope] = useState<
     'realized' | 'current_month' | 'next_month' | 'all_with_future'
@@ -635,26 +705,13 @@ const FinanceSubTab: React.FC<{
       ? currentMonthMonthlyRevenue / currentMonthUniqueStudents
       : 0;
 
-  const groupedByMethod = useMemo(() => {
-    const groups: Record<PaymentMethod, PaymentRecord[]> = {
-      MbWay: [],
-      Dinheiro: [],
-      João: [],
-    };
-    const other: PaymentRecord[] = [];
-    paidPayments.forEach((p) => {
-      const m = normalizePaymentMethod(p.note);
-      if (m) {
-        groups[m].push(p);
-      } else {
-        other.push(p);
-      }
-    });
-    return { groups, other };
-  }, [paidPayments]);
-
-  const visibleMethods: PaymentMethod[] =
-    methodFilter === 'ALL' ? [...PAYMENT_METHODS] : [methodFilter];
+  const sortedPaidPayments = useMemo(
+    () =>
+      paidPayments
+        .slice()
+        .sort((a, b) => (b.paidAtMillis || 0) - (a.paidAtMillis || 0) || b.monthYear.localeCompare(a.monthYear)),
+    [paidPayments]
+  );
 
   return (
     <div className="space-y-4">
@@ -662,7 +719,8 @@ const FinanceSubTab: React.FC<{
         <div>
           <h2 className="text-xl font-bold text-[#F4F4F5]">Finanças & Faturação</h2>
           <p className="text-xs text-[#A1A1AA]">
-            Controlo mensal (fidelizações de 6/12 meses divididas por mês) e listas por método
+            Controlo mensal (fidelizações de 6/12 meses divididas por mês). A forma de pagamento
+            surge apenas no Excel/CSV exportado.
           </p>
         </div>
         <GoldButton
@@ -917,257 +975,102 @@ const FinanceSubTab: React.FC<{
         onBanner={onBanner}
       />
 
-      {/* Totais por Método de Pagamento + Filtro */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-base font-bold text-[#F4F4F5]">
-            Faturação por Método de Pagamento
-          </h3>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setMethodFilter('ALL')}
-              className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                methodFilter === 'ALL'
-                  ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
-                  : 'border-[#323238] bg-[#1B1B1E] text-[#A1A1AA] hover:text-white'
-              }`}
-            >
-              Todas as Listas ({paidPayments.length})
-            </button>
-            {PAYMENT_METHODS.map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setMethodFilter(m)}
-                className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-                  methodFilter === m
-                    ? 'border-[#EAB308] bg-[#EAB308] text-[#121214]'
-                    : 'border-[#323238] bg-[#1B1B1E] text-[#A1A1AA] hover:text-white'
-                }`}
-              >
-                {m} ({groupedByMethod.groups[m].length})
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {PAYMENT_METHODS.map((m) => {
-            const list = groupedByMethod.groups[m];
-            const sum = list.reduce((s, p) => s + p.amountEur, 0);
-            const active = methodFilter === m;
-            return (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setMethodFilter(active ? 'ALL' : m)}
-                className={`rounded-2xl border p-4 text-left transition ${
-                  active
-                    ? 'border-[#EAB308] bg-[#3D3314]/50'
-                    : 'border-[#323238] bg-[#1B1B1E] hover:border-[#EAB308]/50'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wide text-[#A1A1AA]">
-                    {m}
-                  </span>
-                  <StatusPill tone="gold">{list.length} reg.</StatusPill>
-                </div>
-                <p className="mt-1.5 text-xl font-extrabold text-[#FACC15]">
-                  €{sum.toFixed(2)}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Listas separadas por MbWay, Dinheiro e João */}
-      {paidPayments.length === 0 ? (
+      {/* Histórico unificado de pagamentos (sem discriminar método no ecrã — método apenas no Excel/CSV) */}
+      {sortedPaidPayments.length === 0 ? (
         <EmptyState
           icon={<CreditCard className="h-6 w-6" />}
           title="Sem pagamentos registados"
           subtitle="Clica em + Pagamento para registar a primeira mensalidade."
         />
       ) : (
-        <div className="space-y-4">
-          {visibleMethods.map((methodName) => {
-            const list = groupedByMethod.groups[methodName];
-            const subtotal = list.reduce((s, p) => s + p.amountEur, 0);
-            const title =
-              methodName === 'Dinheiro'
-                ? 'Pagamentos em Dinheiro'
-                : `Pagamentos por ${methodName}`;
-
-            return (
-              <BrandCard key={methodName}>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#323238] pb-3">
-                  <div>
-                    <h4 className="text-base font-bold text-[#F4F4F5]">{title}</h4>
+        <BrandCard>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#323238] pb-3">
+            <div>
+              <h3 className="text-base font-bold text-[#F4F4F5]">Histórico de Pagamentos</h3>
+              <p className="text-xs text-[#A1A1AA]">
+                {sortedPaidPayments.length} registo(s) · a forma de pagamento aparece apenas no
+                Excel/CSV exportado
+              </p>
+            </div>
+            <StatusPill tone="gold">
+              Total: €{sortedPaidPayments.reduce((s, p) => s + p.amountEur, 0).toFixed(2)}
+            </StatusPill>
+          </div>
+          <div className="mt-3 max-h-[520px] space-y-2 overflow-y-auto pr-0.5">
+            {sortedPaidPayments.map((p) => {
+              const client = clientMap.get(p.clientId);
+              const isFuture = Boolean(currentMonthYear && p.monthYear > currentMonthYear);
+              const isFid = p.note.toLowerCase().includes('fideliza');
+              const category = getPaymentCategory(p.note);
+              const isExtra = category !== 'MENSALIDADE';
+              const fidClean = isFid
+                ? p.note
+                    .split('·')
+                    .slice(1)
+                    .map((part) => part.trim())
+                    .filter((part) => part && !normalizePaymentMethod(part))
+                    .join(' · ')
+                : '';
+              return (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#323238] bg-[#242429] px-3.5 py-2.5"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-bold text-[#F4F4F5]">
+                        {client?.name || 'Aluno'} ·{' '}
+                        <span className="text-[#FACC15]">€{p.amountEur.toFixed(2)}</span>
+                      </p>
+                      <StatusPill
+                        tone={
+                          normalizeTrainingType(client?.trainingType) === 'PERSONALIZADO'
+                            ? 'gold'
+                            : normalizeTrainingType(client?.trainingType) === 'OUTROS'
+                            ? 'neutral'
+                            : 'blue'
+                        }
+                      >
+                        {trainingTypeShortLabel(client?.trainingType)}
+                      </StatusPill>
+                      {category === 'SEGURO' && <StatusPill tone="blue">Seguro</StatusPill>}
+                      {category === 'JOIA' && <StatusPill tone="amber">Jóia</StatusPill>}
+                      {isFuture && <StatusPill tone="amber">Futuro</StatusPill>}
+                    </div>
                     <p className="text-xs text-[#A1A1AA]">
-                      {list.length} mensalidade(s) registada(s)
+                      {p.monthLabel} · {formatShortDate(p.paidAtMillis)}
+                      {fidClean ? (
+                        <span className="text-[#FACC15]/90"> · {fidClean}</span>
+                      ) : null}
                     </p>
                   </div>
-                  <StatusPill tone="gold">Subtotal: €{subtotal.toFixed(2)}</StatusPill>
-                </div>
-
-                {list.length === 0 ? (
-                  <p className="pt-3 text-xs text-[#A1A1AA]">
-                    Sem pagamentos registados por {methodName}.
-                  </p>
-                ) : (
-                  <div className="mt-3 space-y-2">
-                    {list.map((p) => {
-                      const client = clientMap.get(p.clientId);
-                      const isFuture = Boolean(currentMonthYear && p.monthYear > currentMonthYear);
-                      const isFid = p.note.toLowerCase().includes('fideliza');
-                      const category = getPaymentCategory(p.note);
-                      const isExtra = category !== 'MENSALIDADE';
-                      const fidDetail = isFid ? p.note.split('·').slice(1).join('·').trim() : '';
-                      return (
-                        <div
-                          key={p.id}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-[#323238] bg-[#242429] px-3.5 py-2.5"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <p className="truncate text-sm font-bold text-[#F4F4F5]">
-                                {client?.name || 'Aluno'} ·{' '}
-                                <span className="text-[#FACC15]">€{p.amountEur.toFixed(2)}</span>
-                              </p>
-                              <StatusPill
-                                tone={
-                                  normalizeTrainingType(client?.trainingType) === 'PERSONALIZADO'
-                                    ? 'gold'
-                                    : normalizeTrainingType(client?.trainingType) === 'OUTROS'
-                                    ? 'neutral'
-                                    : 'blue'
-                                }
-                              >
-                                {trainingTypeShortLabel(client?.trainingType)}
-                              </StatusPill>
-                              {category === 'SEGURO' && <StatusPill tone="blue">Seguro</StatusPill>}
-                              {category === 'JOIA' && <StatusPill tone="amber">Jóia</StatusPill>}
-                              {isFuture && <StatusPill tone="amber">Futuro</StatusPill>}
-                            </div>
-                            <p className="text-xs text-[#A1A1AA]">
-                              {p.monthLabel} · {formatShortDate(p.paidAtMillis)}
-                              {fidDetail ? (
-                                <span className="text-[#FACC15]/90"> · {fidDetail}</span>
-                              ) : null}
-                            </p>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1">
-                            {!isFid && !isExtra && p.amountEur > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setSplitTargetPayment(p)}
-                                className="rounded-lg border border-[#EAB308]/50 bg-[#3D3314]/60 px-2 py-1 text-[11px] font-bold text-[#FACC15] hover:bg-[#3D3314]"
-                              >
-                                Dividir 6/12m
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await repo.deletePayment(uid, p.id);
-                                onBanner('Pagamento removido.');
-                              }}
-                              aria-label="Apagar pagamento"
-                              className="rounded-lg p-2 text-[#EF4444] hover:bg-[#3B1518]"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </BrandCard>
-            );
-          })}
-
-          {methodFilter === 'ALL' && groupedByMethod.other.length > 0 && (
-            <BrandCard>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#323238] pb-3">
-                <div>
-                  <h4 className="text-base font-bold text-[#F4F4F5]">
-                    Outros Registos (histórico antigo)
-                  </h4>
-                  <p className="text-xs text-[#A1A1AA]">
-                    {groupedByMethod.other.length} registo(s) anteriores
-                  </p>
-                </div>
-              </div>
-              <div className="mt-3 space-y-2">
-                {groupedByMethod.other.map((p) => {
-                  const client = clientMap.get(p.clientId);
-                  const isFuture = Boolean(currentMonthYear && p.monthYear > currentMonthYear);
-                  const isFid = p.note.toLowerCase().includes('fideliza');
-                  const category = getPaymentCategory(p.note);
-                  const isExtra = category !== 'MENSALIDADE';
-                  return (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-[#323238] bg-[#242429] px-3.5 py-2.5"
+                  <div className="flex shrink-0 items-center gap-1">
+                    {!isFid && !isExtra && p.amountEur > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSplitTargetPayment(p)}
+                        className="rounded-lg border border-[#EAB308]/50 bg-[#3D3314]/60 px-2 py-1 text-[11px] font-bold text-[#FACC15] hover:bg-[#3D3314]"
+                      >
+                        Dividir 6/12m
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await repo.deletePayment(uid, p.id);
+                        onBanner('Pagamento removido.');
+                      }}
+                      aria-label="Apagar pagamento"
+                      className="rounded-lg p-2 text-[#EF4444] hover:bg-[#3B1518]"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="truncate text-sm font-bold text-[#F4F4F5]">
-                            {client?.name || 'Aluno'} ·{' '}
-                            <span className="text-[#FACC15]">€{p.amountEur.toFixed(2)}</span>
-                          </p>
-                          <StatusPill
-                            tone={
-                              normalizeTrainingType(client?.trainingType) === 'PERSONALIZADO'
-                                ? 'gold'
-                                : normalizeTrainingType(client?.trainingType) === 'OUTROS'
-                                ? 'neutral'
-                                : 'blue'
-                            }
-                          >
-                            {trainingTypeShortLabel(client?.trainingType)}
-                          </StatusPill>
-                          {category === 'SEGURO' && <StatusPill tone="blue">Seguro</StatusPill>}
-                          {category === 'JOIA' && <StatusPill tone="amber">Jóia</StatusPill>}
-                          {isFuture && <StatusPill tone="amber">Futuro</StatusPill>}
-                        </div>
-                        <p className="text-xs text-[#A1A1AA]">
-                          {p.monthLabel} · {formatShortDate(p.paidAtMillis)}
-                          {p.note ? ` · ${p.note}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {!isFid && !isExtra && p.amountEur > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setSplitTargetPayment(p)}
-                            className="rounded-lg border border-[#EAB308]/50 bg-[#3D3314]/60 px-2 py-1 text-[11px] font-bold text-[#FACC15] hover:bg-[#3D3314]"
-                          >
-                            Dividir 6/12m
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await repo.deletePayment(uid, p.id);
-                            onBanner('Pagamento removido.');
-                          }}
-                          aria-label="Apagar pagamento"
-                          className="rounded-lg p-2 text-[#EF4444] hover:bg-[#3B1518]"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </BrandCard>
-          )}
-        </div>
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </BrandCard>
       )}
 
       {pickClientModal && (

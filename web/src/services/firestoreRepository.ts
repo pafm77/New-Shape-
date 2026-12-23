@@ -1066,6 +1066,10 @@ export async function reviewPtAccount(
   });
 }
 
+export async function deletePtAccount(ptUid: string): Promise<void> {
+  await deleteDoc(doc(db, 'pt_accounts', ptUid));
+}
+
 // --- PT Notifications (Cancelamentos & Alterações) ---
 export async function createPtNotification(
   uid: string,

@@ -617,7 +617,9 @@ export function App() {
   const externalScopedClientId = isExternalStudentPortal ? studentId : null;
   const [pinCheckTick, setPinCheckTick] = useState(0);
 
-  const activeStudent = studentId ? clients.find((c) => c.id === studentId) || null : null;
+  const rawSelectedStudent = studentId ? clients.find((c) => c.id === studentId) || null : null;
+  const activeStudent =
+    rawSelectedStudent && (isStudioOwner || rawSelectedStudent.active) ? rawSelectedStudent : null;
 
   const isStudentPinVerified = (c: ClientRecord | null): boolean => {
     if (!c || !c.loginPinHash) return true;

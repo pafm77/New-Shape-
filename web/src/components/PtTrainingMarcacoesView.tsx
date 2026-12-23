@@ -665,6 +665,59 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                 </button>
               )}
             </div>
+            {clientQuery.trim().length > 0 && (
+              <div
+                className="mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-[#323238] bg-[#161619] p-1 space-y-1"
+                role="listbox"
+                aria-label="Sugestões de alunos"
+              >
+                {filteredClients.length === 0 ? (
+                  <p className="px-2.5 py-2 text-xs text-[#A1A1AA]">
+                    Nenhum aluno encontrado para "{clientQuery.trim()}".
+                  </p>
+                ) : (
+                  filteredClients.slice(0, 8).map((c) => {
+                    const st = clientWeekBookingCounts.get(c.id);
+                    const conf = st?.confirmed ?? 0;
+                    const pend = st?.pending ?? 0;
+                    const isSelected = c.id === effectiveClient?.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          onSelectClient(c.id);
+                          setClientQuery('');
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-[#3D3314] text-[#FACC15]'
+                            : 'text-[#F4F4F5] hover:bg-[#242429]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-bold">{c.name}</p>
+                          {c.phone && <p className="text-[11px] text-[#A1A1AA]">{formatPhoneDisplay(c.phone)}</p>}
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            conf > 0
+                              ? 'bg-[#143521] text-[#4ADE80]'
+                              : pend > 0
+                              ? 'bg-[#3D3314] text-[#FACC15]'
+                              : 'bg-[#242429] text-[#A1A1AA]'
+                          }`}
+                        >
+                          {conf > 0 ? `✓ ${conf} marcado${conf > 1 ? 's' : ''}` : pend > 0 ? `${pend} pendente${pend > 1 ? 's' : ''}` : 'Por marcar'}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
           <div>
@@ -1171,9 +1224,9 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                     key={session.id}
                     highlight={Boolean(existingBooking) || isOriginalSwapSlot}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <div className="flex flex-col items-center justify-center rounded-xl border border-[#323238] bg-[#242429] px-3 py-2 text-center min-w-[78px]">
+                        <div className="flex shrink-0 flex-col items-center justify-center rounded-xl border border-[#323238] bg-[#242429] px-3 py-2 text-center min-w-[78px]">
                           <span className="text-base font-extrabold text-[#FACC15]">
                             {session.timeLabel}
                           </span>
@@ -1202,7 +1255,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:justify-end">
                         {swappingTarget ? (
                           isOriginalSwapSlot ? (
                             <StatusPill tone="gold">Horário atual</StatusPill>
@@ -1218,7 +1271,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                             </GoldButton>
                           )
                         ) : existingBooking ? (
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             {(() => {
                               const isPastSlot = session.startMillis > 0 && session.startMillis <= Date.now();
                               const isConf = existingBooking.status === 'CONFIRMED';
@@ -1235,7 +1288,7 @@ export const PtTrainingMarcacoesView: React.FC<PtTrainingMarcacoesViewProps> = (
                               onClick={() =>
                                 setSwappingTarget({ booking: existingBooking, session })
                               }
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#EAB308]/60 bg-[#242429] px-3 py-1.5 text-xs font-bold text-[#FACC15] hover:bg-[#3D3314]"
+                              className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border border-[#EAB308]/60 bg-[#242429] px-3 py-1.5 text-xs font-bold text-[#FACC15] hover:bg-[#3D3314]"
                             >
                               <ArrowLeftRight className="h-3.5 w-3.5" />
                               Trocar

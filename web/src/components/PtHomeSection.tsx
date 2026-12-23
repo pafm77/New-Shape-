@@ -770,15 +770,6 @@ const PorConfirmarView: React.FC<{
         }}
       />
 
-      <PortalLinksCard
-        uid={uid}
-        settings={settings}
-        templates={templates}
-        showRegenerate
-        onOpenWhatsApp={onOpenWhatsApp}
-        onBanner={onBanner}
-      />
-
       {activeWeek && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAB308]/40 bg-[#3D3314]/70 p-4">
           <div>
@@ -902,6 +893,15 @@ const PorConfirmarView: React.FC<{
           ))}
         </div>
       )}
+
+      <PortalLinksCard
+        uid={uid}
+        settings={settings}
+        templates={templates}
+        showRegenerate
+        onOpenWhatsApp={onOpenWhatsApp}
+        onBanner={onBanner}
+      />
 
       {isSuperAdmin && (
         <Suspense
