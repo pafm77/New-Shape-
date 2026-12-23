@@ -179,7 +179,7 @@ private fun getMondayMidnightMillis(timeMillis: Long): Long {
     return cal.timeInMillis
 }
 
-// --- 1. Student Portal: Active Studio Announcements Banner ---
+// --- 1. Student Portal: Mandatory Studio Announcements Pop-up (blocks until acknowledged) ---
 @Composable
 fun StudioAnnouncementsBanner(
     announcements: List<StudioAnnouncementRecord>,
@@ -190,63 +190,91 @@ fun StudioAnnouncementsBanner(
     val now = System.currentTimeMillis()
     val unreadActive = remember(announcements, reads, client.id) {
         val readIds = reads.filter { it.clientId == client.id }.map { it.announcementId }.toSet()
-        announcements.filter { it.active && it.expiresAtMillis > now && it.id !in readIds }
+        announcements
+            .filter { it.active && it.expiresAtMillis > now && it.id !in readIds }
+            .sortedByDescending { it.createdAtMillis }
     }
     if (unreadActive.isEmpty()) return
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        unreadActive.forEach { ann ->
-            val daysLeft = ceil((ann.expiresAtMillis - now).coerceAtLeast(1L) / 86_400_000.0).toInt().coerceAtLeast(1)
-            BrandCard(highlightBorder = true) {
+    val ann = unreadActive.first()
+    val daysLeft = ceil((ann.expiresAtMillis - now).coerceAtLeast(1L) / 86_400_000.0).toInt().coerceAtLeast(1)
+
+    AlertDialog(
+        onDismissRequest = { /* Mandatory: student must confirm reading */ },
+        properties = androidx.compose.ui.window.DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        ),
+        containerColor = CharcoalSurface,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     StatusPill(
-                        text = "Aviso do Estúdio",
+                        text = "Aviso Obrigatório do Estúdio",
                         textColor = NewShapeGoldBright,
                         containerColor = NewShapeGoldMuted
                     )
-                    Text(
-                        text = "Válido +${daysLeft}d · até ${formatShortDate(ann.expiresAtMillis)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondaryDark
-                    )
+                    if (unreadActive.size > 1) {
+                        StatusPill(
+                            text = "1 de ${unreadActive.size}",
+                            textColor = NewShapeGoldBright,
+                            containerColor = ElevatedCharcoal
+                        )
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
                 Text(
                     text = ann.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
                     color = TextPrimaryDark
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = ann.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextPrimaryDark.copy(alpha = 0.9f)
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = { onMarkRead(ann.id) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("announcement_mark_read_${ann.id}"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NewShapeGold,
-                        contentColor = TextOnGold
-                    ),
-                    shape = RoundedCornerShape(12.dp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    color = ElevatedCharcoal,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, HairlineBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Lido", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = ann.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimaryDark.copy(alpha = 0.92f),
+                        modifier = Modifier.padding(12.dp)
+                    )
                 }
+                Text(
+                    text = "Válido +${daysLeft}d · até ${formatShortDate(ann.expiresAtMillis)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondaryDark
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onMarkRead(ann.id) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("announcement_mark_read_${ann.id}"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = NewShapeGold,
+                    contentColor = TextOnGold
+                ),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Li e compreendi", fontWeight = FontWeight.Bold)
             }
         }
-    }
+    )
 }
 
 // --- 2. Student Portal: Mandatory Birth Date Pop-up Dialog (blocks portal until filled, disappears once saved) ---

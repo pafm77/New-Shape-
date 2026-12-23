@@ -518,6 +518,17 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
+    suspend fun deletePtAccount(ptUid: String): Result<Unit> = try {
+        requireUserId()
+        db.collection("pt_accounts").document(ptUid).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, "pt_accounts/$ptUid")
+        Result.failure(e)
+    }
+
     suspend fun createPtNotification(
         clientId: String,
         clientName: String,

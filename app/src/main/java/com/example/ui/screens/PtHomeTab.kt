@@ -365,33 +365,6 @@ private fun PorConfirmarSection(
             )
         }
 
-        item(key = "home_portal_links_card") {
-            val cleanBaseUrl = state.settings.siteBaseUrl.trimEnd('/').ifBlank { "https://newshape.vercel.app" }
-            val ptLink = "$cleanBaseUrl/painel"
-            val studentLink = remember(state.settings, state.currentUserId) {
-                val ptUid = state.settings.userId.ifBlank { state.currentUserId }
-                val code = state.settings.studentPortalCode
-                when {
-                    ptUid.isNotBlank() && code.isNotBlank() -> "$cleanBaseUrl/aluno?pt=$ptUid&code=$code"
-                    ptUid.isNotBlank() -> "$cleanBaseUrl/aluno?pt=$ptUid"
-                    else -> "$cleanBaseUrl/aluno"
-                }
-            }
-            val studentInviteText = remember(studentLink, state.messageTemplates) {
-                val raw = (state.messageTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" }
-                    ?: com.example.data.SeedCatalog.defaultTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" })
-                    ?.body.orEmpty()
-                raw.replace("{link}", studentLink)
-            }
-            PortalLinksCardAndroid(
-                ptLink = ptLink,
-                studentLink = studentLink,
-                studentInviteText = studentInviteText,
-                whatsappWebMode = state.settings.whatsappWebMode,
-                onRegenerateCode = { viewModel.regenerateStudentPortalCode() }
-            )
-        }
-
         if (activeWeek != null) {
             val isCurrentWeek = SeedCatalog.isWeekContainingDate(activeWeek)
             item {
@@ -550,6 +523,33 @@ private fun PorConfirmarSection(
                     }
                 )
             }
+        }
+
+        item(key = "home_portal_links_card") {
+            val cleanBaseUrl = state.settings.siteBaseUrl.trimEnd('/').ifBlank { "https://newshape.vercel.app" }
+            val ptLink = "$cleanBaseUrl/painel"
+            val studentLink = remember(state.settings, state.currentUserId) {
+                val ptUid = state.settings.userId.ifBlank { state.currentUserId }
+                val code = state.settings.studentPortalCode
+                when {
+                    ptUid.isNotBlank() && code.isNotBlank() -> "$cleanBaseUrl/aluno?pt=$ptUid&code=$code"
+                    ptUid.isNotBlank() -> "$cleanBaseUrl/aluno?pt=$ptUid"
+                    else -> "$cleanBaseUrl/aluno"
+                }
+            }
+            val studentInviteText = remember(studentLink, state.messageTemplates) {
+                val raw = (state.messageTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" }
+                    ?: com.example.data.SeedCatalog.defaultTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" })
+                    ?.body.orEmpty()
+                raw.replace("{link}", studentLink)
+            }
+            PortalLinksCardAndroid(
+                ptLink = ptLink,
+                studentLink = studentLink,
+                studentInviteText = studentInviteText,
+                whatsappWebMode = state.settings.whatsappWebMode,
+                onRegenerateCode = { viewModel.regenerateStudentPortalCode() }
+            )
         }
 
         if (state.isSuperAdmin) {

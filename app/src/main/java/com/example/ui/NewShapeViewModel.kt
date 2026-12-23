@@ -658,6 +658,17 @@ class NewShapeViewModel(
         }
     }
 
+    fun deletePtAccount(ptUid: String, label: String = "PT") {
+        if (!isSuperAdmin) return
+        viewModelScope.launch {
+            repository.deletePtAccount(ptUid)
+                .onSuccess {
+                    _statusBanner.value = "Perfil/pedido de $label eliminado."
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
     fun markPtNotificationRead(notificationId: String) {
         viewModelScope.launch {
             repository.markPtNotificationRead(notificationId)
