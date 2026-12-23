@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   Eye,
   Megaphone,
   Plus,
@@ -73,6 +74,7 @@ export const PtAnnouncementsSubTab: React.FC<Props> = ({
   const [publishing, setPublishing] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'expired'>('all');
 
   const activeClients = useMemo(
     () => clients.filter((c) => c.active).sort((a, b) => a.name.localeCompare(b.name)),
@@ -90,6 +92,14 @@ export const PtAnnouncementsSubTab: React.FC<Props> = ({
   }, [announcementReads]);
 
   const now = Date.now();
+  const activeAnnCount = announcements.filter((a) => a.active && a.expiresAtMillis > now).length;
+  const expiredAnnCount = announcements.length - activeAnnCount;
+  const filteredAnnouncements = announcements.filter((a) => {
+    const isActive = a.active && a.expiresAtMillis > now;
+    if (statusFilter === 'active') return isActive;
+    if (statusFilter === 'expired') return !isActive;
+    return true;
+  });
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,8 +128,9 @@ export const PtAnnouncementsSubTab: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 lg:grid lg:grid-cols-12 lg:items-start lg:gap-5 lg:space-y-0">
       {/* Publish New Announcement */}
+      <div className="lg:sticky lg:top-[78px] lg:col-span-5">
       <BrandCard highlight className="space-y-4">
         <div className="flex items-center gap-2.5">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#3D3314] text-[#EAB308]">
@@ -209,17 +220,47 @@ export const PtAnnouncementsSubTab: React.FC<Props> = ({
           </GoldButton>
         </form>
       </BrandCard>
+      </div>
 
       {/* Announcements List & Read Receipts */}
+      <div className="space-y-3 lg:col-span-7">
+      {announcements.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-1.5">
+          {[
+            { id: 'all' as const, label: `Todos (${announcements.length})` },
+            { id: 'active' as const, label: `Ativos (${activeAnnCount})` },
+            { id: 'expired' as const, label: `Expirados (${expiredAnnCount})` },
+          ].map((chip) => (
+            <button
+              key={chip.id}
+              type="button"
+              onClick={() => setStatusFilter(chip.id)}
+              aria-pressed={statusFilter === chip.id}
+              className={`min-h-[34px] flex-1 whitespace-nowrap rounded-xl px-3 py-1 text-xs font-bold transition ${
+                statusFilter === chip.id
+                  ? 'bg-[#EAB308] text-[#121214]'
+                  : 'text-[#A1A1AA] hover:bg-[#242429] hover:text-white'
+              }`}
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {announcements.length === 0 ? (
         <EmptyState
           icon={<Megaphone className="h-6 w-6" />}
           title="Ainda sem avisos publicados"
           subtitle="Quando publicares um aviso acima, ele aparecerá no topo do portal de cada aluno com o botão Lido e poderás acompanhar aqui quem já leu."
         />
+      ) : filteredAnnouncements.length === 0 ? (
+        <div className="rounded-2xl border border-[#323238] bg-[#1B1B1E] p-6 text-center text-xs text-[#A1A1AA]">
+          Sem avisos neste filtro.
+        </div>
       ) : (
         <div className="space-y-3">
-          {announcements.map((ann) => {
+          {filteredAnnouncements.map((ann) => {
             const isCurrentlyActive = ann.active && ann.expiresAtMillis > now;
             const reads = (readsByAnnouncement.get(ann.id) ?? []).sort(
               (a, b) => b.readAtMillis - a.readAtMillis
@@ -346,9 +387,37 @@ export const PtAnnouncementsSubTab: React.FC<Props> = ({
                       </div>
 
                       <div className="space-y-1.5">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#F59E0B]">
-                          Por ler ({unreadClients.length})
-                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-[#F59E0B]">
+                            Por ler ({unreadClients.length})
+                          </p>
+                          {unreadClients.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const text = unreadClients.map((c) => c.name).join('\n');
+                                try {
+                                  if (!navigator.clipboard?.writeText) {
+                                    throw new Error('Clipboard unavailable');
+                                  }
+                                  await navigator.clipboard.writeText(text);
+                                  onNotify(
+                                    `Lista de ${unreadClients.length} aluno(s) por ler copiada.`
+                                  );
+                                } catch {
+                                  onNotify(
+                                    'Não foi possível copiar automaticamente neste navegador.'
+                                  );
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#323238] bg-[#242429] px-2 py-1 text-[10px] font-bold text-[#FACC15] transition hover:border-[#EAB308]"
+                              title="Copiar nomes dos alunos por ler"
+                            >
+                              <Copy className="h-3 w-3" />
+                              Copiar lista
+                            </button>
+                          )}
+                        </div>
                         {unreadClients.length === 0 ? (
                           <p className="text-xs text-[#22C55E] font-semibold">
                             Todos os alunos ativos já leram! 🎉
@@ -375,6 +444,7 @@ export const PtAnnouncementsSubTab: React.FC<Props> = ({
           })}
         </div>
       )}
+      </div>
     </div>
   );
 };

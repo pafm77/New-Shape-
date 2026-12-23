@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { scrollPageToTop } from './ScrollToTopButton';
-import { Calendar, ChevronDown, ChevronUp, Clock, Dumbbell, ExternalLink, Eye, Link2, Maximize2, Minimize2, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Clock, Copy, Dumbbell, ExternalLink, Eye, FileText, Link2, Maximize2, MessageCircle, Minimize2, Play, Plus, Search, Trash2, Unlink, Users, X, Zap } from 'lucide-react';
 import {
   addDaysToIsoDate,
   addMonthsToIsoDate,
@@ -24,6 +24,11 @@ import {
   trainingTypeShortLabel,
 } from '../types/studio';
 import * as repo from '../services/firestoreRepository';
+import {
+  buildDuplicatePlanTitle,
+  formatWorkoutPlanWhatsAppText,
+  openWorkoutPlanPdfReport,
+} from '../services/workoutPlanShare';
 import { DEFAULT_MUSCLE_GROUPS } from '../data/seedCatalog';
 import {
   BrandCard,
@@ -43,6 +48,9 @@ import { PtRecentFeedbackCard } from './StudentEngagementWidgets';
 
 const ExerciseProgressModal = lazy(() =>
   import('./ExerciseProgressModal').then((m) => ({ default: m.ExerciseProgressModal }))
+);
+const PtLiveCoachingView = lazy(() =>
+  import('./PtLiveCoachingView').then((m) => ({ default: m.PtLiveCoachingView }))
 );
 
 interface PtTrainingSectionProps {
@@ -64,6 +72,162 @@ interface PtTrainingSectionProps {
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
 }
+
+const PtPlanExerciseLogInputs: React.FC<{
+  uid: string;
+  clientId: string;
+  planId: string;
+  item: WorkoutPlanItemRecord;
+  onBanner: (msg: string) => void;
+}> = ({ uid, clientId, planId, item, onBanner }) => {
+  const [open, setOpen] = useState(false);
+  const [loadDraft, setLoadDraft] = useState(item.loadKg || '');
+  const [repsDraft, setRepsDraft] = useState(item.lastRepsDone || '');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setLoadDraft(item.loadKg || '');
+  }, [item.loadKg]);
+
+  useEffect(() => {
+    setRepsDraft(item.lastRepsDone || '');
+  }, [item.lastRepsDone]);
+
+  const formatLoadInput = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^\d+([.,]\d+)?$/.test(trimmed)) {
+      return `${trimmed.replace(',', '.')} kg`;
+    }
+    return trimmed;
+  };
+
+  const formattedLoad = formatLoadInput(loadDraft).slice(0, 40);
+  const cleanReps = repsDraft.trim().slice(0, 40);
+  const savedLoad = (item.loadKg || '').trim();
+  const savedReps = (item.lastRepsDone || '').trim();
+  const hasChanged = formattedLoad !== savedLoad || cleanReps !== savedReps;
+  const hasAnyValue = formattedLoad.length > 0 || cleanReps.length > 0;
+
+  const handleSave = async () => {
+    if (saving || !hasChanged || !hasAnyValue) return;
+    setSaving(true);
+    try {
+      const prevForStorage = (formattedLoad !== savedLoad ? savedLoad : item.lastLoadKg || formattedLoad).trim();
+      await repo.updateWorkoutPlanItemLoad(
+        uid,
+        item.id,
+        formattedLoad,
+        prevForStorage,
+        {
+          clientId,
+          planId,
+          exerciseId: item.exerciseId,
+          exerciseName: item.exerciseName,
+        },
+        cleanReps
+      );
+      const parts = [formattedLoad, cleanReps ? `${cleanReps} reps` : ''].filter(Boolean);
+      onBanner(
+        parts.length > 0
+          ? `Registo de "${item.exerciseName}" guardado (${parts.join(' · ')})!`
+          : `Registo de "${item.exerciseName}" atualizado!`
+      );
+      setOpen(false);
+    } catch {
+      onBanner('Não foi possível guardar o peso e as repetições.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <div className="mt-1.5">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-expanded={false}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#323238] bg-[#242429] px-2.5 py-1 text-[11px] font-semibold text-[#FACC15] transition hover:border-[#EAB308]"
+        >
+          <Dumbbell className="h-3 w-3" />
+          Peso / Reps
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 space-y-2 rounded-xl border border-[#EAB308]/35 bg-[#161619] p-2.5">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <div className="space-y-1">
+          <label className="block text-[10px] font-bold uppercase tracking-wide text-[#A1A1AA]">
+            Peso (kg)
+          </label>
+          <input
+            type="text"
+            value={loadDraft}
+            onChange={(e) => setLoadDraft(e.target.value.slice(0, 40))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSave();
+              }
+            }}
+            placeholder="Ex.: 40 kg"
+            aria-label={`Peso (kg) para ${item.exerciseName}`}
+            className="min-h-[36px] w-full rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="block text-[10px] font-bold uppercase tracking-wide text-[#A1A1AA]">
+            Repetições
+          </label>
+          <input
+            type="text"
+            value={repsDraft}
+            onChange={(e) => setRepsDraft(e.target.value.slice(0, 40))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSave();
+              }
+            }}
+            placeholder={item.reps ? `Ex.: ${item.reps}` : 'Ex.: 12, 11, 10'}
+            aria-label={`Repetições para ${item.exerciseName}`}
+            className="min-h-[36px] w-full rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={saving || !hasChanged || !hasAnyValue}
+            onClick={() => void handleSave()}
+            className={`inline-flex min-h-[36px] flex-1 items-center justify-center rounded-lg px-3 text-xs font-bold transition sm:flex-none ${
+              hasChanged && hasAnyValue
+                ? 'bg-[#EAB308] text-[#121214] hover:bg-[#FACC15]'
+                : 'border border-[#323238] bg-[#1B1B1E] text-[#71717A] cursor-not-allowed'
+            }`}
+          >
+            {saving ? 'A guardar...' : 'Guardar'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadDraft(item.loadKg || '');
+              setRepsDraft(item.lastRepsDone || '');
+              setOpen(false);
+            }}
+            className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-[#323238] bg-[#242429] px-2.5 text-xs font-semibold text-[#A1A1AA] hover:text-white"
+            aria-label="Fechar"
+          >
+            Fechar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
   uid,
@@ -94,12 +258,15 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
     activeClients.find((c) => c.id === selectedClientId) || activeClients[0] || null;
 
   const [plansViewMode, setPlansViewMode] = useState<'client' | 'drafts'>('client');
+  const [clientSearch, setClientSearch] = useState('');
+  const [liveCoachingPlanId, setLiveCoachingPlanId] = useState<string | null>(null);
   useEffect(() => {
     scrollPageToTop(false);
-  }, [subTab, plansViewMode]);
+  }, [subTab, plansViewMode, liveCoachingPlanId]);
   const [showNewPlan, setShowNewPlan] = useState(false);
   const [targetPlan, setTargetPlan] = useState<WorkoutPlanRecord | null>(null);
   const [assignPlan, setAssignPlan] = useState<WorkoutPlanRecord | null>(null);
+  const [duplicatePlan, setDuplicatePlan] = useState<WorkoutPlanRecord | null>(null);
   const [schedulePlan, setSchedulePlan] = useState<WorkoutPlanRecord | null>(null);
   const [deleteConfirmPlan, setDeleteConfirmPlan] = useState<WorkoutPlanRecord | null>(null);
   const [deletingPlatformPlan, setDeletingPlatformPlan] = useState(false);
@@ -119,6 +286,24 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
   };
 
   const todayIso = useMemo(() => getTodayIsoDate(), []);
+
+  const planCountByClientId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of workoutPlans) {
+      const cid = (p.clientId || '').trim();
+      if (!cid) continue;
+      map.set(cid, (map.get(cid) ?? 0) + 1);
+    }
+    return map;
+  }, [workoutPlans]);
+
+  const filteredActiveClients = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    if (!q) return activeClients;
+    return activeClients.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+    );
+  }, [activeClients, clientSearch]);
 
   const unassignedPlans = useMemo(
     () => workoutPlans.filter((p) => !p.clientId || !p.clientId.trim()),
@@ -142,6 +327,38 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
         : [],
     [workoutFeedback, effectiveClient]
   );
+
+  const liveCoachingPlan = liveCoachingPlanId
+    ? workoutPlans.find((p) => p.id === liveCoachingPlanId) || null
+    : null;
+  const liveCoachingClient = liveCoachingPlan
+    ? clients.find((c) => c.id === liveCoachingPlan.clientId) || null
+    : null;
+
+  if (liveCoachingPlan && liveCoachingClient) {
+    const liveItems = workoutPlanItems.filter((i) => i.planId === liveCoachingPlan.id);
+    return (
+      <Suspense
+        fallback={
+          <div className="flex items-center justify-center rounded-2xl border border-[#323238] bg-[#1B1B1E] p-8 text-xs text-[#A1A1AA]">
+            A iniciar acompanhamento presencial…
+          </div>
+        }
+      >
+        <PtLiveCoachingView
+          uid={uid}
+          client={liveCoachingClient}
+          plan={liveCoachingPlan}
+          planItems={liveItems}
+          workoutPlans={workoutPlans}
+          allWorkoutPlanItems={workoutPlanItems}
+          workoutLoadLogs={workoutLoadLogs}
+          onClose={() => setLiveCoachingPlanId(null)}
+          onBanner={onBanner}
+        />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -193,7 +410,109 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
       </div>
 
       {subTab === 'plans' ? (
-        <div className="space-y-4">
+        <div className="space-y-4 lg:flex lg:items-start lg:gap-5 lg:space-y-0">
+          {/* Tablet/Desktop sticky left panel */}
+          <div
+            role="region"
+            aria-label="Seletor de alunos e modelos"
+            className="hidden lg:sticky lg:top-[78px] lg:flex lg:max-h-[calc(100vh-100px)] lg:w-72 xl:w-80 lg:shrink-0 lg:flex-col gap-3 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-3.5"
+          >
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#323238] bg-[#121214] p-1">
+              <button
+                type="button"
+                onClick={() => setPlansViewMode('client')}
+                className={`min-h-[34px] rounded-lg text-[11px] font-bold transition ${
+                  plansViewMode === 'client'
+                    ? 'bg-[#EAB308] text-[#121214]'
+                    : 'text-[#A1A1AA] hover:text-white'
+                }`}
+              >
+                Por Aluno
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlansViewMode('drafts')}
+                className={`min-h-[34px] rounded-lg text-[11px] font-bold transition ${
+                  plansViewMode === 'drafts'
+                    ? 'bg-[#EAB308] text-[#121214]'
+                    : 'text-[#A1A1AA] hover:text-white'
+                }`}
+              >
+                Modelos ({unassignedPlans.length})
+              </button>
+            </div>
+
+            <GoldButton fullWidth onClick={() => setShowNewPlan(true)}>
+              <Plus className="h-4 w-4" />
+              Novo Plano de Treino
+            </GoldButton>
+
+            {plansViewMode === 'client' ? (
+              <>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A1A1AA]" />
+                  <input
+                    type="search"
+                    value={clientSearch}
+                    onChange={(e) => setClientSearch(e.target.value)}
+                    placeholder="Filtrar aluno..."
+                    aria-label="Filtrar alunos no editor de planos"
+                    className="w-full rounded-xl border border-[#323238] bg-[#242429] py-2 pl-8 pr-2.5 text-xs text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
+                  />
+                </div>
+                <div className="flex-1 space-y-1 overflow-y-auto pr-0.5">
+                  {filteredActiveClients.length === 0 ? (
+                    <p className="px-2 py-4 text-center text-xs text-[#71717A]">
+                      Sem alunos correspondentes.
+                    </p>
+                  ) : (
+                    filteredActiveClients.map((c) => {
+                      const isSelected = c.id === effectiveClient?.id;
+                      const count = planCountByClientId.get(c.id) ?? 0;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setSelectedClientId(c.id)}
+                          aria-current={isSelected ? 'true' : undefined}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                            isSelected
+                              ? 'border-[#EAB308]/70 bg-[#3D3314]/55 text-[#F4F4F5]'
+                              : 'border-transparent text-[#D4D4D8] hover:border-[#323238] hover:bg-[#242429]'
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-xs font-bold">{c.name}</span>
+                            <span className="block truncate text-[10px] text-[#A1A1AA]">
+                              {trainingTypeShortLabel(normalizeTrainingType(c.trainingType))}
+                            </span>
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                              count > 0
+                                ? 'bg-[#EAB308]/15 text-[#FACC15]'
+                                : 'bg-[#242429] text-[#71717A]'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            ) : (
+              <p className="rounded-xl border border-[#323238] bg-[#242429] p-3 text-xs leading-relaxed text-[#A1A1AA]">
+                Cria modelos reutilizáveis sem aluno associado. Monta os exercícios uma vez e atribui
+                a vários alunos quando quiseres, com data agendada se preferires.
+              </p>
+            )}
+          </div>
+
+          {/* Right main plan editor pane (full width on mobile) */}
+          <div className="min-w-0 flex-1 space-y-4">
+          <div className="lg:hidden">
           <BrandCard>
             <div className="mb-3 grid grid-cols-2 gap-1.5 rounded-xl border border-[#323238] bg-[#121214] p-1">
               <button
@@ -252,6 +571,27 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               </GoldButton>
             </div>
           </BrandCard>
+          </div>
+
+          <div className="hidden items-center justify-between gap-3 rounded-2xl border border-[#323238] bg-[#1B1B1E] px-4 py-3 lg:flex">
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-[#F4F4F5]">
+                {plansViewMode === 'drafts'
+                  ? `Modelos reutilizáveis (${unassignedPlans.length})`
+                  : effectiveClient
+                  ? `Planos de ${effectiveClient.name}`
+                  : 'Sem aluno selecionado'}
+              </p>
+              <p className="text-xs text-[#A1A1AA]">
+                {plansViewMode === 'drafts'
+                  ? 'Edita uma vez e atribui a qualquer aluno em segundos.'
+                  : `${clientPlans.length} plano(s) · ${clientFeedback.length} feedback(s) recentes`}
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full border border-[#323238] bg-[#242429] px-3 py-1 text-[11px] font-bold text-[#FACC15]">
+              {exercises.length} exercícios na biblioteca
+            </span>
+          </div>
 
           {displayedPlans.length === 0 ? (
             <EmptyState
@@ -416,6 +756,18 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
 
                       {!isDraft && (
                         <div className="flex flex-wrap items-center gap-2">
+                          {items.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setLiveCoachingPlanId(plan.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#EAB308]/50 bg-[#3D3314]/60 px-2.5 py-1 text-xs font-semibold text-[#FACC15] transition hover:bg-[#3D3314]"
+                              title="Acompanhar Treino (Presencial)"
+                            >
+                              <Play className="h-3 w-3 fill-current" />
+                              <span className="sm:hidden">Presencial</span>
+                              <span className="hidden sm:inline">Acompanhar (Presencial)</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setSchedulePlan(plan)}
@@ -448,6 +800,58 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                           )}
                         </div>
                       )}
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDuplicatePlan(plan)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#323238] bg-[#242429] px-2.5 py-1 text-xs font-semibold text-[#F4F4F5] transition hover:border-[#EAB308] hover:text-[#FACC15]"
+                        title="Duplicar plano como cópia independente"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        Duplicar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const planClient = isDraft
+                            ? null
+                            : clients.find((c) => c.id === plan.clientId) || effectiveClient;
+                          const ok = openWorkoutPlanPdfReport({
+                            plan,
+                            items,
+                            client: planClient,
+                          });
+                          if (!ok) {
+                            onBanner('Permite pop-ups no browser para gerar a ficha PDF do plano.');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#323238] bg-[#242429] px-2.5 py-1 text-xs font-semibold text-[#F4F4F5] transition hover:border-[#EAB308] hover:text-[#FACC15]"
+                        title="Gerar ficha em PDF / imprimir"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const planClient = isDraft
+                            ? null
+                            : clients.find((c) => c.id === plan.clientId) || effectiveClient;
+                          const text = formatWorkoutPlanWhatsAppText(
+                            plan,
+                            items,
+                            planClient?.name
+                          );
+                          onOpenWhatsApp(planClient?.phone || null, text);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#22C55E]/40 bg-[#143521]/80 px-2.5 py-1 text-xs font-semibold text-[#4ADE80] transition hover:border-[#22C55E] hover:bg-[#19452A]"
+                        title="Enviar plano de treino por WhatsApp"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        WhatsApp
+                      </button>
                     </div>
 
                     {isExpanded && (
@@ -496,7 +900,8 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                                             </p>
                                             <p className="text-xs font-medium text-[#EAB308]">
                                               {item.sets} séries × {item.reps}
-                                              {item.loadKg ? ` · ${item.loadKg}` : ''} ·{' '}
+                                              {item.loadKg ? ` · ${item.loadKg}` : ''}
+                                              {item.lastRepsDone ? ` · Feitas: ${item.lastRepsDone} reps` : ''} ·{' '}
                                               {isNonLast
                                                 ? 'Sem descanso → passa ao seguinte'
                                                 : isLast
@@ -517,6 +922,15 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                                             )}
                                             {item.notes && (
                                               <p className="text-xs text-[#A1A1AA]">{item.notes}</p>
+                                            )}
+                                            {!isDraft && (
+                                              <PtPlanExerciseLogInputs
+                                                uid={uid}
+                                                clientId={plan.clientId}
+                                                planId={plan.id}
+                                                item={item}
+                                                onBanner={onBanner}
+                                              />
                                             )}
                                           </div>
                                           <button
@@ -576,7 +990,8 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                                     </p>
                                     <p className="text-xs font-medium text-[#EAB308]">
                                       {item.sets} séries × {item.reps}
-                                      {item.loadKg ? ` · ${item.loadKg}` : ''} · Descanso{' '}
+                                      {item.loadKg ? ` · ${item.loadKg}` : ''}
+                                      {item.lastRepsDone ? ` · Feitas: ${item.lastRepsDone} reps` : ''} · Descanso{' '}
                                       {item.restSeconds}s
                                     </p>
                                     {!isDraft && (
@@ -593,6 +1008,15 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                                     )}
                                     {item.notes && (
                                       <p className="text-xs text-[#A1A1AA]">{item.notes}</p>
+                                    )}
+                                    {!isDraft && (
+                                      <PtPlanExerciseLogInputs
+                                        uid={uid}
+                                        clientId={plan.clientId}
+                                        planId={plan.id}
+                                        item={item}
+                                        onBanner={onBanner}
+                                      />
                                     )}
                                   </div>
                                   <button
@@ -655,6 +1079,7 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               }}
             />
           )}
+          </div>
 
           {showNewPlan && (
             <NewPlanModal
@@ -723,6 +1148,45 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                     ? `Plano atribuído a 1 aluno${schedSuffix}!`
                     : `Plano atribuído a ${count} alunos${schedSuffix}!`
                 );
+              }}
+            />
+          )}
+
+          {duplicatePlan && (
+            <DuplicatePlanModal
+              plan={duplicatePlan}
+              clients={activeClients}
+              itemCount={workoutPlanItems.filter((i) => i.planId === duplicatePlan.id).length}
+              onClose={() => setDuplicatePlan(null)}
+              onDuplicate={async ({
+                targetClientId,
+                title,
+                splitLabel,
+                availableFromDate,
+                activeUntilDate,
+                includeLoads,
+              }) => {
+                await repo.duplicateWorkoutPlan(
+                  uid,
+                  duplicatePlan,
+                  workoutPlanItems,
+                  targetClientId,
+                  title,
+                  splitLabel,
+                  availableFromDate,
+                  activeUntilDate,
+                  includeLoads
+                );
+                setDuplicatePlan(null);
+                if (!targetClientId) {
+                  setPlansViewMode('drafts');
+                  onBanner(`Cópia "${title}" guardada em "Sem Aluno / Modelos"!`);
+                } else {
+                  setPlansViewMode('client');
+                  setSelectedClientId(targetClientId);
+                  const destName = activeClients.find((c) => c.id === targetClientId)?.name || 'aluno';
+                  onBanner(`Plano duplicado para ${destName}: "${title}"!`);
+                }
               }}
             />
           )}
@@ -1631,6 +2095,151 @@ const SchedulePlanModal: React.FC<{
             }}
           >
             {saving ? 'A guardar...' : 'Guardar prazo'}
+          </GoldButton>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+const DuplicatePlanModal: React.FC<{
+  plan: WorkoutPlanRecord;
+  clients: ClientRecord[];
+  itemCount: number;
+  onClose: () => void;
+  onDuplicate: (input: {
+    targetClientId: string;
+    title: string;
+    splitLabel: string;
+    availableFromDate: string;
+    activeUntilDate: string;
+    includeLoads: boolean;
+  }) => Promise<void>;
+}> = ({ plan, clients, itemCount, onClose, onDuplicate }) => {
+  const initialClientId = (plan.clientId || '').trim();
+  const [title, setTitle] = useState(() => buildDuplicatePlanTitle(plan.title));
+  const [splitLabel, setSplitLabel] = useState(plan.splitLabel || '');
+  const [targetClientId, setTargetClientId] = useState(initialClientId);
+  const [includeLoads, setIncludeLoads] = useState(Boolean(initialClientId));
+  const [isScheduled, setIsScheduled] = useState(false);
+  const [scheduledDate, setScheduledDate] = useState(() => addDaysIsoDate(1));
+  const [hasActiveLimit, setHasActiveLimit] = useState(false);
+  const [activeUntilDate, setActiveUntilDate] = useState(() => addDaysIsoDate(28));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleTargetChange = (nextClientId: string) => {
+    setTargetClientId(nextClientId);
+    setIncludeLoads(Boolean(nextClientId) && nextClientId === initialClientId);
+  };
+
+  return (
+    <Modal
+      open
+      title="Duplicar plano de treino"
+      subtitle={`Cópia independente · ${itemCount} exercício(s)`}
+      onClose={onClose}
+    >
+      <div className="space-y-3">
+        <p className="text-xs text-[#A1A1AA]">
+          Cria uma cópia independente deste plano (com os exercícios, séries, repetições, descanso,
+          notas e agrupamentos). Apagar ou editar a cópia não afeta o plano original.
+        </p>
+
+        <div>
+          <FieldLabel>Nome da cópia</FieldLabel>
+          <Input
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value.slice(0, 120));
+              if (error) setError('');
+            }}
+            placeholder="Ex.: Treino A (Cópia)"
+          />
+        </div>
+
+        <div>
+          <FieldLabel>Etiqueta / divisão (opcional)</FieldLabel>
+          <Input
+            value={splitLabel}
+            onChange={(e) => setSplitLabel(e.target.value.slice(0, 120))}
+            placeholder="Ex.: Peito / Tríceps"
+          />
+        </div>
+
+        <div>
+          <FieldLabel>Destino da cópia</FieldLabel>
+          <select
+            value={targetClientId}
+            onChange={(e) => handleTargetChange(e.target.value)}
+            className="min-h-[42px] w-full rounded-xl border border-[#323238] bg-[#242429] px-3 text-sm font-medium text-[#F4F4F5] outline-none focus:border-[#EAB308]"
+          >
+            <option value="">Guardar como modelo (Sem aluno)</option>
+            {clients.map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.id === initialClientId ? `${client.name} (mesmo aluno)` : client.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#323238] bg-[#242429] px-3 py-2.5 text-xs font-medium text-[#F4F4F5]">
+          <input
+            type="checkbox"
+            checked={includeLoads}
+            onChange={(e) => setIncludeLoads(e.target.checked)}
+            className="h-4 w-4 rounded border-[#323238] accent-[#EAB308]"
+          />
+          <span>Manter pesos/cargas atuais nos exercícios</span>
+        </label>
+
+        {targetClientId && (
+          <AccessSchedulePicker
+            isScheduled={isScheduled}
+            onIsScheduledChange={setIsScheduled}
+            selectedDate={scheduledDate}
+            onSelectedDateChange={setScheduledDate}
+            hasActiveLimit={hasActiveLimit}
+            onHasActiveLimitChange={setHasActiveLimit}
+            activeUntilDate={activeUntilDate}
+            onActiveUntilDateChange={setActiveUntilDate}
+          />
+        )}
+
+        {error && <p className="text-xs font-semibold text-[#F87171]">{error}</p>}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <SecondaryButton type="button" onClick={onClose}>
+            Cancelar
+          </SecondaryButton>
+          <GoldButton
+            type="button"
+            disabled={saving || !title.trim()}
+            onClick={async () => {
+              if (!title.trim()) {
+                setError('Indica um nome para a cópia.');
+                return;
+              }
+              setSaving(true);
+              setError('');
+              try {
+                await onDuplicate({
+                  targetClientId,
+                  title: title.trim(),
+                  splitLabel: splitLabel.trim(),
+                  availableFromDate: targetClientId && isScheduled ? scheduledDate : '',
+                  activeUntilDate: targetClientId && hasActiveLimit ? activeUntilDate : '',
+                  includeLoads,
+                });
+              } catch (err) {
+                setError(err instanceof Error ? err.message : 'Erro ao duplicar plano.');
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <Copy className="h-4 w-4" />
+            {saving ? 'A duplicar...' : 'Criar cópia'}
           </GoldButton>
         </div>
       </div>

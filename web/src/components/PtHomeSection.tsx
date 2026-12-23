@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Award,
   Bell,
+  Cake,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -13,6 +14,7 @@ import {
   Dumbbell,
   Edit3,
   EyeOff,
+  Hourglass,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -25,6 +27,7 @@ import {
   CheckCheck,
   Clock,
   Link2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -50,6 +53,7 @@ import {
 } from '../types/studio';
 import { DayWorkoutTypesModal } from './DayWorkoutTypesModal';
 import { markConfirmationSent } from '../services/sentConfirmationsStore';
+import { computePtDashboardSnapshot } from '../services/ptDashboardStats';
 import {
   buildMessageFromTemplate,
   buildPtPortalLink,
@@ -177,6 +181,24 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
     scrollPageToTop(false);
   }, [subTab]);
 
+  // Display only already-loaded studio records; zero additional Firestore queries.
+  const day = new Date();
+  const dashboard = useMemo(
+    () =>
+      computePtDashboardSnapshot({
+        clients,
+        sessions,
+        bookings,
+        waitlistEntries,
+        ptNotifications,
+        fidelizacoes,
+        now: day,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [clients, sessions, bookings, waitlistEntries, ptNotifications, fidelizacoes, day.toDateString()]
+  );
+  const todayCount = dashboard.todaySessions.length;
+
   const openWa = (phone: string | null, message: string, lock: boolean) => {
     const url = buildWhatsAppUrl(phone, message, settings.whatsappWebMode);
     if (lock) onWhatsAppOpened();
@@ -185,6 +207,161 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
 
   return (
     <div className="space-y-4">
+      <section aria-label="Resumo do painel PT" className="hidden space-y-3 md:block">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <button type="button" onClick={() => setSubTab('marcacoes')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308]">
+            <Calendar aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{todayCount}</span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Sessões de hoje</span>
+            <span className="block text-xs text-[#A1A1AA]">
+              {dashboard.todayCapacityTotal > 0
+                ? `${dashboard.todayBookedTotal}/${dashboard.todayCapacityTotal} vagas ocupadas`
+                : 'Na agenda carregada'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('confirm')}
+            className={`min-w-0 rounded-2xl border p-4 text-left transition hover:border-[#EAB308] ${
+              pendingQueue.length > 0
+                ? 'border-[#EAB308]/60 bg-[#252013]'
+                : 'border-[#323238] bg-[#1B1B1E]'
+            }`}
+          >
+            <Clock aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{pendingQueue.length}</span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Por confirmar</span>
+            <span className="block text-xs text-[#A1A1AA]">Ver pedidos</span>
+          </button>
+          <button type="button" onClick={() => setSubTab('marcacoes')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308]">
+            <Hourglass aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{dashboard.waitlistCount}</span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Lista de espera</span>
+            <span className="block text-xs text-[#A1A1AA]">Na janela ativa</span>
+          </button>
+          <div className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4">
+            <Users aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">{dashboard.activeClientsCount}</span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Alunos ativos</span>
+            <span className="block text-xs text-[#A1A1AA]">
+              {dashboard.activeClientsWithoutUpcomingCount > 0
+                ? `${dashboard.activeClientsWithoutUpcomingCount} sem marcação futura`
+                : 'Todos com treino marcado'}
+            </span>
+          </div>
+          <button type="button" onClick={() => setSubTab('confirm')} className="min-w-0 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 text-left transition hover:border-[#EAB308]">
+            <Bell aria-hidden="true" className="mb-2 h-5 w-5 text-[#FACC15]" />
+            <span className="block text-3xl font-extrabold tabular-nums text-[#F4F4F5]">
+              {dashboard.unreadNotificationsCount + dashboard.upcomingBirthdays.length}
+            </span>
+            <span className="block text-sm font-semibold text-[#F4F4F5]">Alertas & novidades</span>
+            <span className="block text-xs text-[#A1A1AA]">
+              {dashboard.unreadNotificationsCount} aviso(s) · {dashboard.upcomingBirthdays.length} aniv.
+            </span>
+          </button>
+        </div>
+
+        {/* Tablet & Desktop 2-column executive overview strip (zero extra reads) */}
+        {subTab === 'confirm' && (
+          <div className="hidden gap-3 md:grid md:grid-cols-2">
+            <div className="rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#F4F4F5]">Agenda de hoje</h3>
+                <button
+                  type="button"
+                  onClick={() => setSubTab('marcacoes')}
+                  className="text-xs font-bold text-[#FACC15] hover:underline"
+                >
+                  Abrir marcações →
+                </button>
+              </div>
+              {dashboard.todaySessions.length === 0 ? (
+                <p className="text-xs text-[#A1A1AA]">Sem sessões marcadas para hoje na agenda carregada.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {dashboard.todaySessions.slice(0, 4).map((ses) => {
+                    const occupied = ses.bookedCount ?? bookings.filter((b) => b.sessionId === ses.id && b.status === 'CONFIRMED').length;
+                    const cap = Math.max(1, ses.capacity || 1);
+                    const pct = Math.min(100, Math.round((occupied / cap) * 100));
+                    return (
+                      <div key={ses.id} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate font-semibold text-[#F4F4F5]">
+                            <span className="mr-1.5 font-extrabold text-[#FACC15]">{ses.timeLabel.replace(':', 'h')}</span>
+                            {ses.note?.trim() || (isPtOnlyPersonalSession(ses) ? 'Personalizado' : 'Sessão')}
+                          </span>
+                          <span className="shrink-0 tabular-nums font-bold text-[#A1A1AA]">
+                            {occupied}/{ses.capacity}
+                          </span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-[#242429]">
+                          <div
+                            className="h-full rounded-full bg-[#EAB308] transition-all"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[#323238] bg-[#1B1B1E] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#F4F4F5]">Atenção imediata</h3>
+                {dashboard.expiringFidelizacoes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={onJumpToFidelizacoes}
+                    className="text-xs font-bold text-[#FACC15] hover:underline"
+                  >
+                    Ver fidelizações →
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2 text-xs">
+                {dashboard.recentNotifications.slice(0, 2).map((n) => (
+                  <div key={n.id} className="flex items-start gap-2 rounded-xl border border-[#323238] bg-[#242429] px-3 py-2">
+                    <Bell className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[#F4F4F5]">{n.clientName || 'Estúdio'}</p>
+                      <p className="line-clamp-1 text-[#A1A1AA]">{n.summary}</p>
+                    </div>
+                  </div>
+                ))}
+                {dashboard.upcomingBirthdays.slice(0, 2).map((b) => (
+                  <div key={b.clientId} className="flex items-center justify-between gap-2 rounded-xl border border-[#323238] bg-[#242429] px-3 py-2">
+                    <span className="flex min-w-0 items-center gap-2 truncate font-semibold text-[#F4F4F5]">
+                      <Cake className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
+                      <span className="truncate">{b.name}</span>
+                    </span>
+                    <span className="shrink-0 font-bold text-[#FACC15]">
+                      {b.daysUntil === 0 ? 'Hoje' : `em ${b.daysUntil}d`} ({b.dayMonth})
+                    </span>
+                  </div>
+                ))}
+                {dashboard.expiringFidelizacoes.slice(0, 1).map((f) => (
+                  <div key={f.id} className="flex items-center justify-between gap-2 rounded-xl border border-[#EAB308]/40 bg-[#3D3314]/40 px-3 py-2">
+                    <span className="flex min-w-0 items-center gap-2 truncate font-semibold text-[#FDE68A]">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
+                      <span className="truncate">{f.clientName} · {f.durationMonths}m</span>
+                    </span>
+                    <span className="shrink-0 font-bold text-[#FACC15]">
+                      {f.daysUntil === 0 ? 'Termina hoje' : `termina em ${f.daysUntil}d`}
+                    </span>
+                  </div>
+                ))}
+                {dashboard.recentNotifications.length === 0 &&
+                  dashboard.upcomingBirthdays.length === 0 &&
+                  dashboard.expiringFidelizacoes.length === 0 && (
+                    <p className="text-xs text-[#A1A1AA]">Sem alertas urgentes, aniversários próximos ou fidelizações a expirar.</p>
+                  )}
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
       {/* Sub-navigation: Por confirmar / Marcações / Semanas / Respostas / Mensagens / Definições */}
       <div className="flex gap-1.5 overflow-x-auto rounded-2xl border border-[#323238] bg-[#1B1B1E] p-1.5">
         {[
@@ -316,6 +493,7 @@ export const PtHomeSection: React.FC<PtHomeSectionProps> = ({
         <PtSettingsView
           uid={uid}
           settings={settings}
+          templates={templates}
           onBanner={onBanner}
         />
       )}
@@ -584,19 +762,12 @@ const PorConfirmarView: React.FC<{
       <UpcomingBirthdaysCard
         clients={clients}
         whatsappWebMode={settings.whatsappWebMode}
+        templates={templates}
         reminderUntilMillis={settings.birthDateReminderUntilMillis ?? 0}
         onRenewReminder={async () => {
           await repo.setBirthDateReminderWindow(uid, 30);
           onBanner('Lembrete de data de nascimento renovado por 30 dias!');
         }}
-      />
-
-      <PortalLinksCard
-        uid={uid}
-        settings={settings}
-        showRegenerate
-        onOpenWhatsApp={onOpenWhatsApp}
-        onBanner={onBanner}
       />
 
       {activeWeek && (
@@ -722,6 +893,15 @@ const PorConfirmarView: React.FC<{
           ))}
         </div>
       )}
+
+      <PortalLinksCard
+        uid={uid}
+        settings={settings}
+        templates={templates}
+        showRegenerate
+        onOpenWhatsApp={onOpenWhatsApp}
+        onBanner={onBanner}
+      />
 
       {isSuperAdmin && (
         <Suspense
@@ -1686,7 +1866,7 @@ const SemanasView: React.FC<{
           }}
           onPromoteWaitlist={async (entry) => {
             const client = clients.find((c) => c.id === entry.clientId);
-            const msg = buildWaitlistPromotedMessage(client?.name || '', detailSession);
+            const msg = buildWaitlistPromotedMessage(client?.name || '', detailSession, templates);
             const waUrl = buildWhatsAppUrl(client?.phone || null, msg, settings.whatsappWebMode);
             const popup = window.open('', '_blank');
             try {
@@ -2463,6 +2643,7 @@ const MensagensView: React.FC<{
       <PortalLinksCard
         uid={uid}
         settings={settings}
+        templates={templates}
         showRegenerate
         onOpenWhatsApp={(phone, msg) => {
           const url = buildWhatsAppUrl(phone, msg, settings.whatsappWebMode);
@@ -2472,14 +2653,17 @@ const MensagensView: React.FC<{
       />
 
       <div>
-        <h2 className="text-xl font-bold text-[#F4F4F5]">Mensagens WhatsApp</h2>
+        <h2 className="text-xl font-bold text-[#F4F4F5]">
+          Mensagens WhatsApp ({templates.length})
+        </h2>
         <p className="text-xs text-[#A1A1AA]">
-          Edita os textos enviados aos clientes. Usa {'{nome}'}, {'{treinos}'}, {'{link}'} e{' '}
-          {'{semana}'}.
+          Edita todas as mensagens enviadas pelo PT no WhatsApp. Variáveis disponíveis:{' '}
+          {'{nome}'}, {'{treinos}'}, {'{link}'}, {'{semana}'}, {'{mes}'}, {'{valor}'},{' '}
+          {'{duracao}'}, {'{data}'}, {'{dias}'} e {'{idade}'}.
         </p>
       </div>
 
-      <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
         {templates.map((tpl) => (
           <TemplateEditorCard
             key={tpl.templateKey}
@@ -2506,8 +2690,9 @@ const MensagensView: React.FC<{
 const PtSettingsView: React.FC<{
   uid: string;
   settings: StudioSettingsRecord;
+  templates?: MessageTemplateRecord[];
   onBanner: (msg: string) => void;
-}> = ({ uid, settings, onBanner }) => {
+}> = ({ uid, settings, templates = [], onBanner }) => {
   const [clientsCanEdit, setClientsCanEdit] = useState(settings.clientsCanEdit);
   const [cutoffMinutes, setCutoffMinutes] = useState(
     String(getEffectiveCutoffMinutes(settings))
@@ -2810,6 +2995,7 @@ const PtSettingsView: React.FC<{
       <PortalLinksCard
         uid={uid}
         settings={settings}
+        templates={templates}
         showRegenerate
         onOpenWhatsApp={(phone, msg) => {
           const url = buildWhatsAppUrl(phone, msg, settings.whatsappWebMode);
@@ -2824,10 +3010,11 @@ const PtSettingsView: React.FC<{
 const PortalLinksCard: React.FC<{
   uid: string;
   settings: StudioSettingsRecord;
+  templates?: MessageTemplateRecord[];
   showRegenerate?: boolean;
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
-}> = ({ uid, settings, showRegenerate = false, onOpenWhatsApp, onBanner }) => {
+}> = ({ uid, settings, templates = [], showRegenerate = false, onOpenWhatsApp, onBanner }) => {
   const [regenerating, setRegenerating] = useState(false);
   const [confirmRegenOpen, setConfirmRegenOpen] = useState(false);
   const [syncingDomain, setSyncingDomain] = useState(false);
@@ -2837,7 +3024,18 @@ const PortalLinksCard: React.FC<{
     uid,
     settings.studentPortalCode
   );
-  const studentInviteText = `Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n${studentLink}\n\nEntras apenas com o teu número de telemóvel!`;
+  const studentInviteText = buildMessageFromTemplate(
+    templates,
+    'CONVITE_PORTAL_ALUNO',
+    settings.siteBaseUrl,
+    {
+      ptUid: uid,
+      studentPortalCode: settings.studentPortalCode,
+    }
+  ).replace(
+    /\/aluno\?[^\s]+/,
+    studentLink.replace(/^https?:\/\/[^/]+/, '')
+  );
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const currentHost = typeof window !== 'undefined' ? window.location.host : '';
   const normalizedSavedBase = settings.siteBaseUrl.trim().replace(/\/+$/, '');
@@ -3013,6 +3211,27 @@ const TemplateEditorCard: React.FC<{
 }> = ({ template, uid, settings, activeWeekLabel, onSave, onReset }) => {
   const [body, setBody] = useState(template.body);
 
+  useEffect(() => {
+    setBody(template.body);
+  }, [template.body]);
+
+  const allTags = [
+    '{nome}',
+    '{treinos}',
+    '{link}',
+    '{semana}',
+    '{mes}',
+    '{valor}',
+    '{duracao}',
+    '{data}',
+    '{dias}',
+    '{idade}',
+  ];
+  const relevantTags = allTags.filter(
+    (tag) => template.defaultBody.includes(tag) || template.description.includes(tag)
+  );
+  const visibleTags = relevantTags.length > 0 ? relevantTags : ['{nome}', '{treinos}', '{link}', '{semana}'];
+
   const preview = body
     .replaceAll('{nome}', 'Ana')
     .replaceAll('{treinos}', '• Segunda, 16 Nov – 18h00\n• Quarta, 18 Nov – 19h00')
@@ -3020,17 +3239,23 @@ const TemplateEditorCard: React.FC<{
       '{link}',
       buildStudentPortalLink(settings.siteBaseUrl, uid, settings.studentPortalCode, '2026-w47')
     )
-    .replaceAll('{semana}', activeWeekLabel);
+    .replaceAll('{semana}', activeWeekLabel)
+    .replaceAll('{mes}', 'Dez 2026')
+    .replaceAll('{valor}', ' (€65)')
+    .replaceAll('{duracao}', '6 meses')
+    .replaceAll('{data}', '15/01/2027')
+    .replaceAll('{dias}', '10')
+    .replaceAll('{idade}', '32');
 
   return (
     <BrandCard>
       <h3 className="text-sm font-bold text-[#FACC15]">{template.title}</h3>
       <p className="text-xs text-[#A1A1AA]">{template.description}</p>
       <div className="mt-3">
-        <Textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+        <Textarea rows={template.defaultBody.length > 260 ? 6 : 3} value={body} onChange={(e) => setBody(e.target.value)} />
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        {['{nome}', '{treinos}', '{link}', '{semana}'].map((tag) => (
+        {visibleTags.map((tag) => (
           <button
             key={tag}
             type="button"

@@ -60,8 +60,97 @@ object SeedCatalog {
             description = "Resposta quando o cliente desmarca todos os treinos.",
             body = "Olá {nome}, recebemos o teu cancelamento para a semana {semana}. Quando quiseres reagendar usa o link: {link} 💪 New Shape",
             defaultBody = "Olá {nome}, recebemos o teu cancelamento para a semana {semana}. Quando quiseres reagendar usa o link: {link} 💪 New Shape"
+        ),
+        MessageTemplateRecord(
+            id = "LISTA_ESPERA",
+            templateKey = "LISTA_ESPERA",
+            title = "Lista de espera (vaga)",
+            description = "Enviado quando promoves um aluno da lista de espera. Usa {nome} e {treinos}.",
+            body = "Olá {nome}! ✅ Boas notícias: surgiu uma vaga na lista de espera e o teu treino ficou marcado!\n{treinos}\nAté já! 💪 New Shape",
+            defaultBody = "Olá {nome}! ✅ Boas notícias: surgiu uma vaga na lista de espera e o teu treino ficou marcado!\n{treinos}\nAté já! 💪 New Shape"
+        ),
+        MessageTemplateRecord(
+            id = "MENSALIDADE_PENDENTE",
+            templateKey = "MENSALIDADE_PENDENTE",
+            title = "Mensalidade pendente",
+            description = "Lembrete simpático de pagamento mensal. Usa {nome}, {mes} e {valor}.",
+            body = "Olá {nome}! 👋 Lembrete simpático da New Shape relativo à mensalidade de {mes}{valor}. Quando puderes regularizar, avisa-me. Obrigado e bons treinos! 💪",
+            defaultBody = "Olá {nome}! 👋 Lembrete simpático da New Shape relativo à mensalidade de {mes}{valor}. Quando puderes regularizar, avisa-me. Obrigado e bons treinos! 💪"
+        ),
+        MessageTemplateRecord(
+            id = "FIDELIZACAO_RENOVACAO",
+            templateKey = "FIDELIZACAO_RENOVACAO",
+            title = "Fidelização a terminar",
+            description = "Aviso de renovação antes do fim. Usa {nome}, {duracao}, {data} e {dias}.",
+            body = "Olá {nome}! A tua fidelização de {duracao} na New Shape termina em {data} (faltam {dias} dias). Vamos combinar a renovação para manteres o teu ritmo? 💪",
+            defaultBody = "Olá {nome}! A tua fidelização de {duracao} na New Shape termina em {data} (faltam {dias} dias). Vamos combinar a renovação para manteres o teu ritmo? 💪"
+        ),
+        MessageTemplateRecord(
+            id = "FIDELIZACAO_EXPIRADA",
+            templateKey = "FIDELIZACAO_EXPIRADA",
+            title = "Fidelização terminada",
+            description = "Aviso de renovação após término. Usa {nome}, {duracao} e {data}.",
+            body = "Olá {nome}! A tua fidelização de {duracao} na New Shape terminou em {data}. Vamos combinar a renovação para continuares a evoluir connosco? 💪",
+            defaultBody = "Olá {nome}! A tua fidelização de {duracao} na New Shape terminou em {data}. Vamos combinar a renovação para continuares a evoluir connosco? 💪"
+        ),
+        MessageTemplateRecord(
+            id = "ANIVERSARIO_HOJE",
+            templateKey = "ANIVERSARIO_HOJE",
+            title = "Aniversário (hoje)",
+            description = "Enviado no dia de aniversário do aluno. Usa {nome} e {idade}.",
+            body = "Parabéns {nome}! 🎉🎂 Toda a equipa New Shape deseja-te um excelente {idade}º aniversário, cheio de saúde, energia e grandes treinos! 💪",
+            defaultBody = "Parabéns {nome}! 🎉🎂 Toda a equipa New Shape deseja-te um excelente {idade}º aniversário, cheio de saúde, energia e grandes treinos! 💪"
+        ),
+        MessageTemplateRecord(
+            id = "ANIVERSARIO_ANTECIPADO",
+            templateKey = "ANIVERSARIO_ANTECIPADO",
+            title = "Aniversário (antecipado)",
+            description = "Enviado antes do dia de aniversário. Usa {nome}, {idade} e {data}.",
+            body = "Olá {nome}! 🎂 Vimos que o teu {idade}º aniversário está quase a chegar ({data}). Muitos parabéns antecipados da equipa New Shape! 💪",
+            defaultBody = "Olá {nome}! 🎂 Vimos que o teu {idade}º aniversário está quase a chegar ({data}). Muitos parabéns antecipados da equipa New Shape! 💪"
+        ),
+        MessageTemplateRecord(
+            id = "INATIVIDADE_DIAS",
+            templateKey = "INATIVIDADE_DIAS",
+            title = "Check-in de ausência (com dias)",
+            description = "Acompanhamento de aluno sem treinar há vários dias. Usa {nome} e {dias}.",
+            body = "Olá {nome}! Já faz {dias} dias desde o teu último treino na New Shape 💪 Está tudo bem contigo? Quando voltamos a treinar?",
+            defaultBody = "Olá {nome}! Já faz {dias} dias desde o teu último treino na New Shape 💪 Está tudo bem contigo? Quando voltamos a treinar?"
+        ),
+        MessageTemplateRecord(
+            id = "INATIVIDADE_GERAL",
+            templateKey = "INATIVIDADE_GERAL",
+            title = "Check-in de ausência (geral)",
+            description = "Acompanhamento quando não há treinos recentes registados. Usa {nome}.",
+            body = "Olá {nome}! Sentimos a tua falta na New Shape 💪 Vamos agendar o teu próximo treino esta semana?",
+            defaultBody = "Olá {nome}! Sentimos a tua falta na New Shape 💪 Vamos agendar o teu próximo treino esta semana?"
+        ),
+        MessageTemplateRecord(
+            id = "CONVITE_PORTAL_ALUNO",
+            templateKey = "CONVITE_PORTAL_ALUNO",
+            title = "Convite para o Portal do Aluno",
+            description = "Enviado ao partilhar o link pessoal de acesso. Usa {link}.",
+            body = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n{link}\n\nEntras apenas com o teu número de telemóvel!",
+            defaultBody = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n{link}\n\nEntras apenas com o teu número de telemóvel!"
+        ),
+        MessageTemplateRecord(
+            id = "GUIA_APP_ALUNO",
+            templateKey = "GUIA_APP_ALUNO",
+            title = "Guia de instalação da App",
+            description = "Enviado com os passos para adicionar a App ao telemóvel. Usa {link}.",
+            body = "Olá! 📲 Aqui tens o link para colocares a App *New Shape* no ecrã principal do teu telemóvel:\n{link}\n\n🍏 *iPhone (Safari):*\n1. Abre o link no *Safari*\n2. Toca no botão *Partilhar* (quadrado com seta para cima)\n3. Escolhe *\"Adicionar ao ecrã principal\"* e toca em *Adicionar*\n\n🤖 *Android (Chrome):*\n1. Abre o link no *Google Chrome*\n2. Toca nos *3 pontinhos* no canto superior direito\n3. Escolhe *\"Instalar aplicação\"* (ou *\"Adicionar ao ecrã principal\"*)\n\nDepois entra só com o teu número de telemóvel! 💪 New Shape",
+            defaultBody = "Olá! 📲 Aqui tens o link para colocares a App *New Shape* no ecrã principal do teu telemóvel:\n{link}\n\n🍏 *iPhone (Safari):*\n1. Abre o link no *Safari*\n2. Toca no botão *Partilhar* (quadrado com seta para cima)\n3. Escolhe *\"Adicionar ao ecrã principal\"* e toca em *Adicionar*\n\n🤖 *Android (Chrome):*\n1. Abre o link no *Google Chrome*\n2. Toca nos *3 pontinhos* no canto superior direito\n3. Escolhe *\"Instalar aplicação\"* (ou *\"Adicionar ao ecrã principal\"*)\n\nDepois entra só com o teu número de telemóvel! 💪 New Shape"
         )
     )
+
+    fun mergeMessageTemplates(remote: List<MessageTemplateRecord>): List<MessageTemplateRecord> {
+        val byKey = remote.associateBy { it.templateKey }.toMutableMap()
+        val merged = defaultTemplates.map { def ->
+            val existing = byKey.remove(def.templateKey)
+            if (existing != null) existing.copy(defaultBody = def.defaultBody) else def
+        }
+        return merged + byKey.values
+    }
 
     fun createSession(
         userId: String,
@@ -529,7 +618,8 @@ object SeedCatalog {
 
     fun buildWaitlistPromotedMessage(
         clientName: String,
-        session: TrainingSessionRecord
+        session: TrainingSessionRecord,
+        templates: List<MessageTemplateRecord> = defaultTemplates
     ): String {
         val firstName = clientName.trim()
             .split(Regex("\\s+"))
@@ -540,6 +630,15 @@ object SeedCatalog {
         val slotLine = listOf(session.dateLabel.trim(), timeFormatted.trim())
             .filter { it.isNotBlank() }
             .joinToString(" – ")
+        val templateBody = (templates.find { it.templateKey == "LISTA_ESPERA" }
+            ?: defaultTemplates.find { it.templateKey == "LISTA_ESPERA" })?.body.orEmpty()
+        if (templateBody.isNotBlank()) {
+            return templateBody
+                .replace("{nome}", firstName)
+                .replace("{treinos}", if (slotLine.isNotBlank()) "• $slotLine" else "")
+                .replace(Regex("\\n{3,}"), "\n\n")
+                .trim()
+        }
         return buildString {
             append("Olá $firstName! ✅ Boas notícias: surgiu uma vaga na lista de espera e o teu treino ficou marcado!")
             if (slotLine.isNotBlank()) {

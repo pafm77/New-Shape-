@@ -518,6 +518,17 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
+    suspend fun deletePtAccount(ptUid: String): Result<Unit> = try {
+        requireUserId()
+        db.collection("pt_accounts").document(ptUid).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.DELETE, "pt_accounts/$ptUid")
+        Result.failure(e)
+    }
+
     suspend fun createPtNotification(
         clientId: String,
         clientName: String,
@@ -2962,6 +2973,70 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
+    suspend fun duplicateWorkoutPlan(
+        sourcePlan: WorkoutPlanRecord,
+        sourceItems: List<WorkoutPlanItemRecord>,
+        targetClientId: String,
+        title: String,
+        splitLabel: String,
+        availableFromDate: String = "",
+        activeUntilDate: String = "",
+        includeLoads: Boolean = true
+    ): Result<String> = try {
+        val uid = requireUserId()
+        val cleanTitle = title.trim().take(120)
+        require(cleanTitle.isNotEmpty()) { "Indica um nome para a cópia do plano." }
+        val cleanClientId = targetClientId.trim()
+        val cleanDate = if (cleanClientId.isNotEmpty()) normalizeAvailableFromDate(availableFromDate) else ""
+        val cleanUntil = if (cleanClientId.isNotEmpty()) normalizeAvailableFromDate(activeUntilDate) else ""
+        val sortedItems = sourceItems.filter { it.planId == sourcePlan.id }.sortedBy { it.orderIndex }
+        val now = System.currentTimeMillis()
+        val writes = mutableListOf<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>()
+        val newPlanRef = userDoc(uid).collection("workout_plans").document()
+        writes += newPlanRef to mapOf(
+            "userId" to uid,
+            "clientId" to cleanClientId,
+            "title" to cleanTitle,
+            "splitLabel" to splitLabel.trim().take(120),
+            "availableFromDate" to cleanDate,
+            "activeUntilDate" to cleanUntil,
+            "sourcePlanId" to "",
+            "createdAtMillis" to now,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        sortedItems.forEachIndexed { idx, item ->
+            val itemRef = userDoc(uid).collection("workout_plan_items").document()
+            writes += itemRef to mapOf(
+                "userId" to uid,
+                "planId" to newPlanRef.id,
+                "exerciseId" to item.exerciseId,
+                "exerciseName" to item.exerciseName.take(120),
+                "muscleGroup" to item.muscleGroup.take(40),
+                "sets" to item.sets.coerceIn(1, 30),
+                "reps" to item.reps.trim().ifBlank { "10-12" }.take(40),
+                "loadKg" to if (includeLoads) item.loadKg.trim().take(40) else "",
+                "restSeconds" to item.restSeconds.coerceIn(0, 600),
+                "notes" to item.notes.trim().take(300),
+                "orderIndex" to idx.coerceIn(0, 200),
+                "supersetGroup" to item.supersetGroup.trim().take(40),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        }
+        writes.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { (ref, payload) -> batch.set(ref, payload) }
+            batch.commit().await()
+        }
+        Result.success(newPlanRef.id)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        handleFirestoreError(e, OperationType.WRITE, "users/$uidOrUnknown/workout_plans")
+        Result.failure(e)
+    }
+
     suspend fun assignWorkoutPlansToClient(
         sourcePlans: List<WorkoutPlanRecord>,
         allPlanItems: List<WorkoutPlanItemRecord>,
@@ -3488,12 +3563,32 @@ class FirestoreStudioRepository(
     // --- Templates & Settings ---
     suspend fun saveTemplate(template: MessageTemplateRecord): Result<Unit> = try {
         val uid = requireUserId()
-        userDoc(uid).collection("templates").document(template.templateKey).update(
-            mapOf(
-                "body" to template.body.take(1500),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+        val cleanBody = template.body.trim().take(1500)
+        require(cleanBody.isNotEmpty()) { "A mensagem não pode ficar vazia." }
+        val ref = userDoc(uid).collection("templates").document(template.templateKey)
+        val snap = ref.get().await()
+        if (snap.exists()) {
+            ref.update(
+                mapOf(
+                    "body" to cleanBody,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } else {
+            val def = SeedCatalog.defaultTemplates.find { it.templateKey == template.templateKey }
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "templateKey" to template.templateKey,
+                    "title" to (def?.title ?: template.title).ifBlank { template.templateKey }.take(80),
+                    "description" to (def?.description ?: template.description).take(200),
+                    "body" to cleanBody,
+                    "defaultBody" to (def?.defaultBody ?: template.defaultBody).ifBlank { cleanBody }.take(1500),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -3592,7 +3687,8 @@ class FirestoreStudioRepository(
         clientName: String = "",
         sessions: List<TrainingSessionRecord> = emptyList(),
         week: TrainingWeekRecord? = null,
-        settings: StudioSettingsRecord = StudioSettingsRecord()
+        settings: StudioSettingsRecord = StudioSettingsRecord(),
+        extraVars: Map<String, String> = emptyMap()
     ): String {
         val firstName = clientName.trim().split(" ").firstOrNull().orEmpty()
         val sessionsList = sessions.joinToString("\n") { "• ${it.dateLabel} – ${it.timeLabel.replace(":", "h")}" }
@@ -3601,11 +3697,15 @@ class FirestoreStudioRepository(
         } else {
             buildStudentPortalLink(settings)
         }
-        return templateBody
+        var out = templateBody
             .replace("{nome}", firstName)
             .replace("{treinos}", sessionsList)
             .replace("{link}", weekLink)
             .replace("{semana}", week?.label.orEmpty())
+        extraVars.forEach { (key, value) ->
+            out = out.replace("{$key}", value)
+        }
+        return out
     }
 
     suspend fun setBirthDateReminderWindow(durationDays: Int = 30): Result<Long> = try {

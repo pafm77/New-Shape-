@@ -129,9 +129,11 @@ private fun WorkoutPlansBuilderSection(
     var clientMenuExpanded by remember { mutableStateOf(false) }
     var viewMode by remember { mutableStateOf("CLIENT") } // "CLIENT" | "DRAFTS"
 
+    val context = LocalContext.current
     var showNewPlanDialog by remember { mutableStateOf(false) }
     var targetPlanForExercise by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
     var targetPlanToAssign by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
+    var targetPlanToDuplicate by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
     var targetPlanToSchedule by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
     var targetPlanToDelete by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
     var historyTargetItem by remember { mutableStateOf<WorkoutPlanItemRecord?>(null) }
@@ -491,6 +493,62 @@ private fun WorkoutPlansBuilderSection(
                         }
                     }
 
+                    Row(
+                        modifier = Modifier.padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { targetPlanToDuplicate = plan },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("duplicate_plan_${plan.id}")
+                        ) {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = "Duplicar plano",
+                                tint = TextPrimaryDark,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                "Duplicar",
+                                color = TextPrimaryDark,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                val planClient = if (isDraft) {
+                                    null
+                                } else {
+                                    state.clients.find { it.id == plan.clientId } ?: selectedClient
+                                }
+                                val msg = formatWorkoutPlanWhatsAppText(plan, items, planClient?.name)
+                                openWhatsApp(
+                                    context = context,
+                                    phone9Digits = planClient?.phone?.ifBlank { null },
+                                    message = msg,
+                                    useWeb = state.settings.whatsappWebMode
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("whatsapp_plan_${plan.id}")
+                        ) {
+                            Icon(
+                                Icons.Default.Share,
+                                contentDescription = "Enviar plano por WhatsApp",
+                                tint = ConfirmedGreen,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                "WhatsApp",
+                                color = ConfirmedGreen,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+
                     AnimatedVisibility(visible = isExpanded) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                     Spacer(Modifier.height(10.dp))
@@ -565,6 +623,15 @@ private fun WorkoutPlansBuilderSection(
                                                 isSupersetNonLast = isNonLast,
                                                 isSupersetLast = isLast,
                                                 onOpenHistory = if (isDraft) null else ({ historyTargetItem = exItem }),
+                                                onSaveLoad = if (isDraft) null else { newLoad, newReps ->
+                                                    val prevForStorage = if (newLoad != exItem.loadKg.trim()) exItem.loadKg else exItem.lastLoadKg.ifBlank { newLoad }
+                                                    viewModel.updateWorkoutPlanItemLoad(
+                                                        itemId = exItem.id,
+                                                        loadKg = newLoad,
+                                                        previousLoadKg = prevForStorage,
+                                                        repsDone = newReps
+                                                    )
+                                                },
                                                 onRemove = { viewModel.removeExerciseFromPlan(exItem.id) }
                                             )
                                             if (isNonLast) {
@@ -629,6 +696,15 @@ private fun WorkoutPlansBuilderSection(
                                     workoutLoadLogs = state.workoutLoadLogs,
                                     labelPrefix = block.itemLabel(0),
                                     onOpenHistory = if (isDraft) null else ({ historyTargetItem = exItem }),
+                                    onSaveLoad = if (isDraft) null else { newLoad, newReps ->
+                                        val prevForStorage = if (newLoad != exItem.loadKg.trim()) exItem.loadKg else exItem.lastLoadKg.ifBlank { newLoad }
+                                        viewModel.updateWorkoutPlanItemLoad(
+                                            itemId = exItem.id,
+                                            loadKg = newLoad,
+                                            previousLoadKg = prevForStorage,
+                                            repsDone = newReps
+                                        )
+                                    },
                                     onRemove = { viewModel.removeExerciseFromPlan(exItem.id) }
                                 )
                                 flatIdx += 1
@@ -719,6 +795,33 @@ private fun WorkoutPlansBuilderSection(
             onAssign = { targetIds, availableFromDate, activeUntilDate ->
                 viewModel.assignWorkoutPlanToClients(plan, targetIds, availableFromDate, activeUntilDate)
                 targetPlanToAssign = null
+            }
+        )
+    }
+
+    targetPlanToDuplicate?.let { plan ->
+        DuplicateWorkoutPlanDialog(
+            plan = plan,
+            clients = activeClients,
+            exerciseCount = state.workoutPlanItems.count { it.planId == plan.id },
+            onDismiss = { targetPlanToDuplicate = null },
+            onDuplicate = { targetClientId, title, splitLabel, availableFromDate, activeUntilDate, includeLoads ->
+                viewModel.duplicateWorkoutPlan(
+                    sourcePlan = plan,
+                    targetClientId = targetClientId,
+                    title = title,
+                    splitLabel = splitLabel,
+                    availableFromDate = availableFromDate,
+                    activeUntilDate = activeUntilDate,
+                    includeLoads = includeLoads
+                )
+                if (targetClientId.isBlank()) {
+                    viewMode = "DRAFTS"
+                } else {
+                    viewMode = "CLIENT"
+                    onSelectClient(targetClientId)
+                }
+                targetPlanToDuplicate = null
             }
         )
     }
@@ -842,50 +945,140 @@ fun WorkoutPlanExerciseRow(
     isSupersetNonLast: Boolean = false,
     isSupersetLast: Boolean = false,
     onOpenHistory: (() -> Unit)? = null,
+    onSaveLoad: ((String, String) -> Unit)? = null,
     onRemove: (() -> Unit)? = null
 ) {
-    Row(
+    var showLogEditor by remember(item.id) { mutableStateOf(false) }
+    var loadInput by remember(item.id, item.loadKg) { mutableStateOf(item.loadKg) }
+    var repsInput by remember(item.id, item.lastRepsDone) { mutableStateOf(item.lastRepsDone) }
+    val trimmedLoad = loadInput.trim().take(40)
+    val formattedLoad = if (trimmedLoad.matches(Regex("^\\d+([.,]\\d+)?$"))) {
+        "${trimmedLoad.replace(',', '.')} kg"
+    } else {
+        trimmedLoad
+    }
+    val normalizedReps = repsInput.trim().take(40)
+    val hasChanges = formattedLoad != item.loadKg.trim() || normalizedReps != item.lastRepsDone.trim()
+    val hasAnyValue = formattedLoad.isNotBlank() || normalizedReps.isNotBlank()
+
+    Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "${labelPrefix ?: index.toString()}. ${item.exerciseName}",
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimaryDark
-            )
-            val loadPart = if (item.loadKg.isNotBlank()) " · ${item.loadKg}" else ""
-            val restPart = when {
-                isSupersetNonLast -> "Sem descanso → passa ao seguinte"
-                isSupersetLast -> "Descanso após bloco: ${item.restSeconds}s"
-                else -> "Descanso ${item.restSeconds}s"
-            }
-            Text(
-                text = "${item.sets} séries × ${item.reps}$loadPart · $restPart",
-                style = MaterialTheme.typography.bodySmall,
-                color = NewShapeGold
-            )
-            if (clientId.isNotBlank()) {
-                ExerciseLastLoadBadge(
-                    item = item,
-                    clientId = clientId,
-                    workoutPlans = workoutPlans,
-                    workoutPlanItems = workoutPlanItems,
-                    workoutLoadLogs = workoutLoadLogs,
-                    onOpenHistory = onOpenHistory
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "${labelPrefix ?: index.toString()}. ${item.exerciseName}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = TextPrimaryDark
                 )
+                val loadPart = if (item.loadKg.isNotBlank()) " · ${item.loadKg}" else ""
+                val repsDonePart = if (item.lastRepsDone.isNotBlank()) " · Feitas: ${item.lastRepsDone} reps" else ""
+                val restPart = when {
+                    isSupersetNonLast -> "Sem descanso → passa ao seguinte"
+                    isSupersetLast -> "Descanso após bloco: ${item.restSeconds}s"
+                    else -> "Descanso ${item.restSeconds}s"
+                }
+                Text(
+                    text = "${item.sets} séries × ${item.reps}$loadPart$repsDonePart · $restPart",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NewShapeGold
+                )
+                if (clientId.isNotBlank()) {
+                    ExerciseLastLoadBadge(
+                        item = item,
+                        clientId = clientId,
+                        workoutPlans = workoutPlans,
+                        workoutPlanItems = workoutPlanItems,
+                        workoutLoadLogs = workoutLoadLogs,
+                        onOpenHistory = onOpenHistory
+                    )
+                }
+                if (item.notes.isNotBlank()) {
+                    Text(item.notes, style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+                }
+                if (onSaveLoad != null && !showLogEditor) {
+                    TextButton(
+                        onClick = { showLogEditor = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .testTag("pt_toggle_load_${item.id}")
+                    ) {
+                        Text(
+                            text = "Peso / Reps",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NewShapeGoldBright
+                        )
+                    }
+                }
             }
-            if (item.notes.isNotBlank()) {
-                Text(item.notes, style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+            if (onRemove != null) {
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Default.Close, contentDescription = "Remover exercício", tint = DangerRed, modifier = Modifier.size(18.dp))
+                }
             }
         }
-        if (onRemove != null) {
-            IconButton(onClick = onRemove) {
-                Icon(Icons.Default.Close, contentDescription = "Remover exercício", tint = DangerRed, modifier = Modifier.size(18.dp))
+        if (onSaveLoad != null && showLogEditor) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = loadInput,
+                    onValueChange = { loadInput = it.take(40) },
+                    label = { Text("Peso (kg)") },
+                    placeholder = { Text("ex: 40 kg") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pt_load_input_${item.id}"),
+                    colors = darkFieldColors()
+                )
+                OutlinedTextField(
+                    value = repsInput,
+                    onValueChange = { repsInput = it.take(40) },
+                    label = { Text("Repetições") },
+                    placeholder = { Text(if (item.reps.isNotBlank()) "ex: ${item.reps}" else "ex: 12") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pt_reps_input_${item.id}"),
+                    colors = darkFieldColors()
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = {
+                        loadInput = item.loadKg
+                        repsInput = item.lastRepsDone
+                        showLogEditor = false
+                    }
+                ) {
+                    Text("Fechar", color = TextSecondaryDark)
+                }
+                Spacer(Modifier.width(8.dp))
+                GoldPrimaryButton(
+                    text = "Guardar",
+                    enabled = hasChanges && hasAnyValue,
+                    onClick = {
+                        onSaveLoad(formattedLoad, normalizedReps)
+                        showLogEditor = false
+                    },
+                    testTag = "pt_save_load_${item.id}"
+                )
             }
         }
     }
@@ -2126,3 +2319,236 @@ private fun AddCustomExerciseDialog(
         }
     )
 }
+
+private fun buildDuplicatePlanTitle(originalTitle: String): String {
+    val clean = originalTitle.trim().ifBlank { "Plano de treino" }
+    val suffix = " (Cópia)"
+    if (clean.lowercase(Locale.getDefault()).endsWith("(cópia)")) {
+        return clean.take(120)
+    }
+    val maxBase = (120 - suffix.length).coerceAtLeast(1)
+    return clean.take(maxBase) + suffix
+}
+
+private fun formatWorkoutPlanWhatsAppText(
+    plan: WorkoutPlanRecord,
+    items: List<WorkoutPlanItemRecord>,
+    clientName: String? = null
+): String {
+    val lines = mutableListOf<String>()
+    val cleanName = clientName.orEmpty().trim()
+    if (cleanName.isNotEmpty()) {
+        lines += "Olá $cleanName! Segue o teu plano de treino New Shape 💪"
+        lines += ""
+    }
+    lines += "*${plan.title.trim()}*"
+    if (plan.splitLabel.isNotBlank()) {
+        lines += "_${plan.splitLabel.trim()}_"
+    }
+    val validity = buildList {
+        if (plan.availableFromDate.isNotBlank()) add("Início: ${formatIsoDatePt(plan.availableFromDate)}")
+        if (plan.activeUntilDate.isNotBlank()) add("Até: ${formatIsoDatePt(plan.activeUntilDate)}")
+    }.joinToString(" · ")
+    if (validity.isNotEmpty()) {
+        lines += "📅 $validity"
+    }
+    val sorted = items.sortedBy { it.orderIndex }
+    if (sorted.isEmpty()) {
+        lines += ""
+        lines += "Ainda sem exercícios neste plano."
+        return lines.joinToString("\n")
+    }
+    val blocks = groupWorkoutPlanItems(sorted)
+    lines += ""
+    blocks.forEach { block ->
+        if (block.isGrouped) {
+            lines += "⚡ *${block.groupLabel}*"
+        }
+        block.items.forEachIndexed { inIdx, item ->
+            val isNonLast = block.isGrouped && inIdx < block.items.lastIndex
+            val isLastInGroup = block.isGrouped && inIdx == block.items.lastIndex
+            val details = buildList {
+                add("${item.sets}×${item.reps}")
+                if (item.loadKg.isNotBlank()) add(item.loadKg.trim())
+                when {
+                    isNonLast -> add("sem descanso")
+                    isLastInGroup -> add("descanso ${item.restSeconds}s após bloco")
+                    else -> add("descanso ${item.restSeconds}s")
+                }
+            }
+            lines += "*${block.itemLabel(inIdx)}.* ${item.exerciseName.trim()}"
+            lines += "   ${details.joinToString(" · ")}"
+            if (item.notes.isNotBlank()) {
+                lines += "   _Nota: ${item.notes.trim()}_"
+            }
+        }
+        lines += ""
+    }
+    lines += "Bom treino! 🔥"
+    return lines.joinToString("\n").trim()
+}
+
+@Composable
+private fun DuplicateWorkoutPlanDialog(
+    plan: WorkoutPlanRecord,
+    clients: List<ClientRecord>,
+    exerciseCount: Int,
+    onDismiss: () -> Unit,
+    onDuplicate: (
+        targetClientId: String,
+        title: String,
+        splitLabel: String,
+        availableFromDate: String,
+        activeUntilDate: String,
+        includeLoads: Boolean
+    ) -> Unit
+) {
+    val initialClientId = plan.clientId.trim()
+    var title by remember(plan.id) { mutableStateOf(buildDuplicatePlanTitle(plan.title)) }
+    var splitLabel by remember(plan.id) { mutableStateOf(plan.splitLabel) }
+    var targetClientId by remember(plan.id) { mutableStateOf(initialClientId) }
+    var includeLoads by remember(plan.id) { mutableStateOf(initialClientId.isNotEmpty()) }
+    var clientPickerExpanded by remember { mutableStateOf(false) }
+
+    val targetLabel = remember(targetClientId, clients) {
+        if (targetClientId.isBlank()) {
+            "Guardar como modelo (Sem aluno)"
+        } else {
+            val found = clients.find { it.id == targetClientId }
+            when {
+                found == null -> "Selecionar aluno"
+                found.id == initialClientId -> "${found.name} (mesmo aluno)"
+                else -> found.name
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CharcoalSurface,
+        title = {
+            Text(
+                "Duplicar plano de treino",
+                color = TextPrimaryDark,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Cópia independente ($exerciseCount exercício(s)). Editar ou apagar a cópia não afeta o plano original.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryDark
+                )
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it.take(120) },
+                    label = { Text("Nome da cópia") },
+                    singleLine = true,
+                    colors = darkFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = splitLabel,
+                    onValueChange = { splitLabel = it.take(120) },
+                    label = { Text("Etiqueta / divisão (opcional)") },
+                    singleLine = true,
+                    colors = darkFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { clientPickerExpanded = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, HairlineBorder)
+                    ) {
+                        Text(
+                            targetLabel,
+                            color = TextPrimaryDark,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            Icons.Default.ArrowDropDown,
+                            contentDescription = "Escolher destino",
+                            tint = NewShapeGoldBright
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = clientPickerExpanded,
+                        onDismissRequest = { clientPickerExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Guardar como modelo (Sem aluno)") },
+                            onClick = {
+                                targetClientId = ""
+                                includeLoads = false
+                                clientPickerExpanded = false
+                            }
+                        )
+                        clients.forEach { client ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (client.id == initialClientId) "${client.name} (mesmo aluno)" else client.name
+                                    )
+                                },
+                                onClick = {
+                                    targetClientId = client.id
+                                    includeLoads = client.id == initialClientId
+                                    clientPickerExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { includeLoads = !includeLoads }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = includeLoads,
+                        onCheckedChange = { includeLoads = it },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = NewShapeGold,
+                            checkmarkColor = TextOnGold
+                        )
+                    )
+                    Text(
+                        "Manter pesos/cargas atuais nos exercícios",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimaryDark
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            GoldPrimaryButton(
+                text = "Criar cópia",
+                icon = Icons.Default.ContentCopy,
+                enabled = title.isNotBlank(),
+                onClick = {
+                    onDuplicate(
+                        targetClientId,
+                        title.trim(),
+                        splitLabel.trim(),
+                        "",
+                        "",
+                        includeLoads
+                    )
+                },
+                testTag = "confirm_duplicate_plan_btn"
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar", color = TextSecondaryDark) }
+        }
+    )
+}
+

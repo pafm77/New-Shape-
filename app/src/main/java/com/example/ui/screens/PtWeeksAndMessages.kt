@@ -648,7 +648,7 @@ fun SemanasSection(
             onRemoveBooking = { bookingId -> viewModel.removeBooking(bookingId) },
             onPromoteWaitlist = { entry ->
                 val client = state.clients.find { it.id == entry.clientId }
-                val msg = SeedCatalog.buildWaitlistPromotedMessage(client?.name.orEmpty(), freshSession)
+                val msg = SeedCatalog.buildWaitlistPromotedMessage(client?.name.orEmpty(), freshSession, state.messageTemplates)
                 viewModel.promoteWaitlistEntry(entry) {
                     openWhatsApp(context, client?.phone?.ifBlank { null }, msg, state.settings.whatsappWebMode)
                 }
@@ -1464,7 +1464,12 @@ fun MensagensOnlySection(
         else if (ptUid.isNotBlank()) "$cleanBaseUrl/aluno?pt=$ptUid"
         else "$cleanBaseUrl/aluno"
     }
-    val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
+    val studentInviteText = remember(studentLink, state.messageTemplates) {
+        val raw = (state.messageTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" }
+            ?: SeedCatalog.defaultTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" })
+            ?.body.orEmpty()
+        raw.replace("{link}", studentLink)
+    }
 
     ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1482,16 +1487,19 @@ fun MensagensOnlySection(
         }
 
         item {
-            Text("Mensagens WhatsApp", style = MaterialTheme.typography.headlineMedium, color = TextPrimaryDark)
+            Text("Mensagens WhatsApp (${state.messageTemplates.size})", style = MaterialTheme.typography.headlineMedium, color = TextPrimaryDark)
             Text(
-                "Edita os textos enviados aos clientes. Usa {nome}, {treinos}, {link} e {semana}.",
+                "Edita todas as mensagens enviadas pelo PT no WhatsApp. Variáveis: {nome}, {treinos}, {link}, {semana}, {mes}, {valor}, {duracao}, {data}, {dias} e {idade}.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondaryDark
             )
         }
 
         items(state.messageTemplates, key = { it.templateKey }) { template ->
-            var bodyText by remember(template.body) { mutableStateOf(template.body) }
+            var bodyText by remember(template.templateKey, template.body) { mutableStateOf(template.body) }
+            val allTags = listOf("{nome}", "{treinos}", "{link}", "{semana}", "{mes}", "{valor}", "{duracao}", "{data}", "{dias}", "{idade}")
+            val relevantTags = allTags.filter { template.defaultBody.contains(it) || template.description.contains(it) }
+            val visibleTags = if (relevantTags.isNotEmpty()) relevantTags else listOf("{nome}", "{treinos}", "{link}", "{semana}")
             BrandCard {
                 Text(template.title, style = MaterialTheme.typography.titleMedium, color = NewShapeGoldBright)
                 Text(template.description, style = MaterialTheme.typography.bodySmall, color = TextSecondaryDark)
@@ -1499,13 +1507,14 @@ fun MensagensOnlySection(
                 OutlinedTextField(
                     value = bodyText,
                     onValueChange = { bodyText = it },
-                    minLines = 3,
+                    minLines = if (template.defaultBody.length > 260) 6 else 3,
                     modifier = Modifier.fillMaxWidth(),
                     colors = darkFieldColors()
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("{nome}", "{treinos}", "{link}", "{semana}").forEach { tag ->
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(visibleTags.size) { tagIdx ->
+                        val tag = visibleTags[tagIdx]
                         AssistChip(
                             onClick = { bodyText += " $tag" },
                             label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
@@ -1530,6 +1539,12 @@ fun MensagensOnlySection(
                         .replace("{treinos}", "• Segunda, 16 Nov – 18h00\n• Quarta, 18 Nov – 19h00")
                         .replace("{link}", previewLink)
                         .replace("{semana}", state.activeWeek?.label ?: "16–22 Nov")
+                        .replace("{mes}", "Dez 2026")
+                        .replace("{valor}", " (€65)")
+                        .replace("{duracao}", "6 meses")
+                        .replace("{data}", "15/01/2027")
+                        .replace("{dias}", "10")
+                        .replace("{idade}", "32")
                     Text(samplePreview, style = MaterialTheme.typography.bodySmall, color = TextPrimaryDark, modifier = Modifier.padding(10.dp))
                 }
                 Spacer(Modifier.height(10.dp))
@@ -1582,7 +1597,12 @@ fun PtSettingsSection(
         else if (ptUid.isNotBlank()) "$cleanBaseUrl/aluno?pt=$ptUid"
         else "$cleanBaseUrl/aluno"
     }
-    val studentInviteText = "Olá! 💪 Já podes aceder ao teu Portal de Aluno New Shape (marcações, treinos e avaliações) através deste link:\n$studentLink\n\nEntras apenas com o teu número de telemóvel!"
+    val studentInviteText = remember(studentLink, state.messageTemplates) {
+        val raw = (state.messageTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" }
+            ?: SeedCatalog.defaultTemplates.find { it.templateKey == "CONVITE_PORTAL_ALUNO" })
+            ?.body.orEmpty()
+        raw.replace("{link}", studentLink)
+    }
 
     ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),

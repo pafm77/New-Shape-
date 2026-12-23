@@ -276,6 +276,11 @@ fun AuthRoleScreen(
                         enabled = !isProcessingPin && lockoutRemainingSec == 0 && pinInput.length == 4,
                         onClick = {
                             val target = pendingClient
+                            if (!target.active) {
+                                resetToPhoneStep()
+                                studentError = "A tua conta está temporariamente desativada. Fala com o teu Personal Trainer para a reativar."
+                                return@GoldPrimaryButton
+                            }
                             if (target.loginPinHash.isBlank()) {
                                 onEnterStudent(target.id)
                                 return@GoldPrimaryButton
@@ -655,6 +660,10 @@ fun AuthRoleScreen(
                                 }
                                 val existing = clients.find { it.phone == clean }
                                 if (existing != null) {
+                                    if (!existing.active) {
+                                        studentError = "A tua conta está temporariamente desativada. Fala com o teu Personal Trainer para a reativar."
+                                        return@GoldPrimaryButton
+                                    }
                                     pendingClientId = existing.id
                                     pinInput = ""
                                     pinConfirmInput = ""
@@ -703,6 +712,10 @@ fun AuthRoleScreen(
                                 }
                                 val existing = clients.find { it.phone == clean }
                                 if (existing != null) {
+                                    if (!existing.active) {
+                                        studentError = "A tua conta está temporariamente desativada. Fala com o teu Personal Trainer para a reativar."
+                                        return@GoldPrimaryButton
+                                    }
                                     isRegisterMode = false
                                     pendingClientId = existing.id
                                     pinInput = ""

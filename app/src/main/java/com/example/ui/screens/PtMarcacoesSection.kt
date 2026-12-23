@@ -1023,7 +1023,7 @@ fun PtMarcacoesSection(
                                                 }
                                                 Button(
                                                     onClick = {
-                                                        val msg = SeedCatalog.buildWaitlistPromotedMessage(c.name, session)
+                                                        val msg = SeedCatalog.buildWaitlistPromotedMessage(c.name, session, state.messageTemplates)
                                                         viewModel.promoteWaitlistEntry(w) {
                                                             val existingClientSesIds = weekBookings
                                                                 .filter { it.clientId == w.clientId && it.status == BookingStatus.CONFIRMED.name }

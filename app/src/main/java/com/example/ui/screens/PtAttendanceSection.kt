@@ -168,11 +168,13 @@ fun PtAttendanceSection(state: StudioUiState) {
 
     fun checkInMessage(row: StudentAttendanceRow): String {
         val firstName = row.client.name.trim().split(" ").firstOrNull().orEmpty().ifBlank { row.client.name }
-        return if (row.daysSinceLastWorkout != null) {
-            "Olá $firstName! Já faz ${row.daysSinceLastWorkout} dias desde o teu último treino na New Shape 💪 Está tudo bem contigo? Quando voltamos a treinar?"
-        } else {
-            "Olá $firstName! Sentimos a tua falta na New Shape 💪 Vamos agendar o teu próximo treino esta semana?"
-        }
+        val key = if (row.daysSinceLastWorkout != null) "INATIVIDADE_DIAS" else "INATIVIDADE_GERAL"
+        val body = (state.messageTemplates.find { it.templateKey == key }
+            ?: com.example.data.SeedCatalog.defaultTemplates.find { it.templateKey == key })
+            ?.body.orEmpty()
+        return body
+            .replace("{nome}", firstName)
+            .replace("{dias}", row.daysSinceLastWorkout?.toString().orEmpty())
     }
 
     ScrollToTopLazyColumn(

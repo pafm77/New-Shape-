@@ -154,7 +154,6 @@ private fun FinancesSection(
     var showAddPaymentChooser by remember { mutableStateOf(false) }
     var chosenClient by remember { mutableStateOf<ClientRecord?>(null) }
     var splitTargetPayment by remember { mutableStateOf<PaymentRecord?>(null) }
-    var methodFilter by remember { mutableStateOf("ALL") }
     var trainingFilter by remember { mutableStateOf("ALL") }
     var periodScope by remember { mutableStateOf("REALIZED") }
 
@@ -254,24 +253,8 @@ private fun FinancesSection(
     val (persTotal, persMonth, persAvg) = remember(personalizadoPayments, state.currentMonthYear) { statsFor(personalizadoPayments) }
     val (grpTotal, grpMonth, grpAvg) = remember(grupoPayments, state.currentMonthYear) { statsFor(grupoPayments) }
 
-    val groupedByMethod = remember(paidPayments) {
-        val groups = linkedMapOf(
-            "MbWay" to mutableListOf<PaymentRecord>(),
-            "Dinheiro" to mutableListOf<PaymentRecord>(),
-            "João" to mutableListOf<PaymentRecord>()
-        )
-        val other = mutableListOf<PaymentRecord>()
-        paidPayments.forEach { p ->
-            val m = SeedCatalog.normalizePaymentMethod(p.note)
-            if (m != null) groups[m]?.add(p) else other.add(p)
-        }
-        groups to other
-    }
-    val methodGroups = groupedByMethod.first
-    val otherMethodPayments = groupedByMethod.second
-
-    val visibleMethods = remember(methodFilter) {
-        if (methodFilter == "ALL") SeedCatalog.PAYMENT_METHODS else listOf(methodFilter)
+    val sortedPaidPayments = remember(paidPayments) {
+        paidPayments.sortedWith(compareByDescending<PaymentRecord> { it.paidAtMillis }.thenByDescending { it.monthYear })
     }
 
     ScrollToTopLazyColumn(
@@ -540,69 +523,30 @@ private fun FinancesSection(
             }
         }
 
-        // Summary by Method & Filter Chips
+        // Unified payment history (payment method hidden on screen — shown only in Excel/CSV export)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Faturação por Método", style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    SeedCatalog.PAYMENT_METHODS.forEach { method ->
-                        val list = methodGroups[method].orEmpty()
-                        val subtotal = list.sumOf { it.amountEur }
-                        val selected = methodFilter == method
-                        Surface(
-                            color = if (selected) NewShapeGoldMuted else CharcoalSurface,
-                            shape = MaterialTheme.shapes.medium,
-                            border = BorderStroke(1.dp, if (selected) NewShapeGold else HairlineBorder),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(MaterialTheme.shapes.medium)
-                                .clickable { methodFilter = if (selected) "ALL" else method }
-                                .testTag("finance_method_summary_$method")
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(method, style = MaterialTheme.typography.labelMedium, color = TextSecondaryDark)
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    "€${String.format("%.0f", subtotal)}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = NewShapeGoldBright
-                                )
-                                Text(
-                                    "${list.size} reg.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondaryDark
-                                )
-                            }
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    FilterChip(
-                        selected = methodFilter == "ALL",
-                        onClick = { methodFilter = "ALL" },
-                        label = { Text("Todas (${paidPayments.size})") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = NewShapeGold,
-                            selectedLabelColor = TextOnGold
-                        )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Histórico de Pagamentos", style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
+                    Text(
+                        "${sortedPaidPayments.size} registo(s) · método apenas no Excel/CSV exportado",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryDark
                     )
-                    SeedCatalog.PAYMENT_METHODS.forEach { method ->
-                        FilterChip(
-                            selected = methodFilter == method,
-                            onClick = { methodFilter = method },
-                            label = { Text("$method (${methodGroups[method]?.size ?: 0})") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NewShapeGold,
-                                selectedLabelColor = TextOnGold
-                            )
-                        )
-                    }
                 }
+                StatusPill(
+                    text = "€${String.format("%.2f", sortedPaidPayments.sumOf { it.amountEur })}",
+                    textColor = NewShapeGoldBright,
+                    containerColor = NewShapeGoldMuted
+                )
             }
         }
 
-        if (paidPayments.isEmpty()) {
+        if (sortedPaidPayments.isEmpty()) {
             item {
                 EmptyStateBox(
                     icon = Icons.Default.AccountBalanceWallet,
@@ -611,105 +555,33 @@ private fun FinancesSection(
                 )
             }
         } else {
-            visibleMethods.forEach { methodName ->
-                val methodList = methodGroups[methodName].orEmpty()
-                val subtotal = methodList.sumOf { it.amountEur }
-                val listTitle = if (methodName == "Dinheiro") {
-                    "Pagamentos em Dinheiro"
-                } else {
-                    "Pagamentos por $methodName"
-                }
-
-                item(key = "header_$methodName") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(listTitle, style = MaterialTheme.typography.titleMedium, color = TextPrimaryDark)
-                            Text(
-                                "${methodList.size} mensalidade(s) registada(s)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondaryDark
-                            )
-                        }
-                        StatusPill(
-                            text = "€${String.format("%.2f", subtotal)}",
-                            textColor = NewShapeGoldBright,
-                            containerColor = NewShapeGoldMuted
-                        )
-                    }
-                }
-
-                if (methodList.isEmpty()) {
-                    item(key = "empty_$methodName") {
-                        Surface(
-                            color = CharcoalSurface,
-                            shape = MaterialTheme.shapes.medium,
-                            border = BorderStroke(1.dp, HairlineBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Sem pagamentos registados por $methodName.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondaryDark,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
-                } else {
-                    items(methodList, key = { "${methodName}_${it.id}" }) { payment ->
-                        val clientObj = clientMap[payment.clientId]
-                        val isFuture = payment.monthYear > state.currentMonthYear
-                        val isFid = payment.note.contains("fideliza", ignoreCase = true)
-                        val category = SeedCatalog.getPaymentCategory(payment.note)
-                        val isExtra = category != "MENSALIDADE"
-                        val fidDetail = if (isFid) payment.note.split("·").drop(1).joinToString("·").trim().ifBlank { null } else null
-                        PaymentRowCard(
-                            clientName = clientObj?.name ?: "Aluno",
-                            trainingType = clientObj?.trainingType ?: "GRUPO",
-                            monthLabel = payment.monthLabel,
-                            paidAtMillis = payment.paidAtMillis,
-                            amountEur = payment.amountEur,
-                            isFuture = isFuture,
-                            category = category,
-                            fidelizacaoDetail = fidDetail,
-                            onSplit = if (!isFid && !isExtra && payment.amountEur > 0.0) { { splitTargetPayment = payment } } else null,
-                            onDelete = { viewModel.deletePayment(payment.id) }
-                        )
-                    }
-                }
-            }
-
-            if (methodFilter == "ALL" && otherMethodPayments.isNotEmpty()) {
-                item(key = "header_other") {
-                    Text(
-                        "Outros Registos (histórico antigo)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimaryDark,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-                items(otherMethodPayments, key = { "other_${it.id}" }) { payment ->
-                    val clientObj = clientMap[payment.clientId]
-                    val isFuture = payment.monthYear > state.currentMonthYear
-                    val isFid = payment.note.contains("fideliza", ignoreCase = true)
-                    val category = SeedCatalog.getPaymentCategory(payment.note)
-                    val isExtra = category != "MENSALIDADE"
-                    PaymentRowCard(
-                        clientName = clientObj?.name ?: "Aluno",
-                        trainingType = clientObj?.trainingType ?: "GRUPO",
-                        monthLabel = "${payment.monthLabel}${if (payment.note.isNotBlank()) " · ${payment.note}" else ""}",
-                        paidAtMillis = payment.paidAtMillis,
-                        amountEur = payment.amountEur,
-                        isFuture = isFuture,
-                        category = category,
-                        fidelizacaoDetail = null,
-                        onSplit = if (!isFid && !isExtra && payment.amountEur > 0.0) { { splitTargetPayment = payment } } else null,
-                        onDelete = { viewModel.deletePayment(payment.id) }
-                    )
-                }
+            items(sortedPaidPayments, key = { it.id }) { payment ->
+                val clientObj = clientMap[payment.clientId]
+                val isFuture = payment.monthYear > state.currentMonthYear
+                val isFid = payment.note.contains("fideliza", ignoreCase = true)
+                val category = SeedCatalog.getPaymentCategory(payment.note)
+                val isExtra = category != "MENSALIDADE"
+                val fidDetail = if (isFid) {
+                    payment.note
+                        .split("·")
+                        .drop(1)
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() && SeedCatalog.normalizePaymentMethod(it) == null }
+                        .joinToString(" · ")
+                        .ifBlank { null }
+                } else null
+                PaymentRowCard(
+                    clientName = clientObj?.name ?: "Aluno",
+                    trainingType = clientObj?.trainingType ?: "GRUPO",
+                    monthLabel = payment.monthLabel,
+                    paidAtMillis = payment.paidAtMillis,
+                    amountEur = payment.amountEur,
+                    isFuture = isFuture,
+                    category = category,
+                    fidelizacaoDetail = fidDetail,
+                    onSplit = if (!isFid && !isExtra && payment.amountEur > 0.0) { { splitTargetPayment = payment } } else null,
+                    onDelete = { viewModel.deletePayment(payment.id) }
+                )
             }
         }
     }
@@ -946,16 +818,19 @@ private fun FidelizacoesSection(
 
     fun renewalMessage(fid: FidelizacaoRecord, client: ClientRecord?): String {
         val rawName = client?.name ?: "aluno"
-        val firstName = rawName.trim().split(" ").firstOrNull().orEmpty().ifBlank { rawName }
         val endLabel = formatShortDate(fid.endDateMillis)
         val isExpired = fid.endDateMillis < now
         val daysLeft = ((fid.endDateMillis - now) / 86_400_000L).toInt()
         val durLabel = formatFidelizacaoDurationLower(fid.durationMonths)
-        return if (isExpired) {
-            "Olá $firstName! A tua fidelização de $durLabel na New Shape terminou em $endLabel. Vamos combinar a renovação para continuares a evoluir connosco? 💪"
-        } else {
-            "Olá $firstName! A tua fidelização de $durLabel na New Shape termina em $endLabel (faltam $daysLeft dias). Vamos combinar a renovação para manteres o teu ritmo? 💪"
-        }
+        return viewModel.buildMessage(
+            templateKey = if (isExpired) "FIDELIZACAO_EXPIRADA" else "FIDELIZACAO_RENOVACAO",
+            clientName = rawName,
+            extraVars = mapOf(
+                "duracao" to durLabel,
+                "data" to endLabel,
+                "dias" to daysLeft.toString()
+            )
+        )
     }
 
     val payingFidelizacoes = remember(state.fidelizacoes, clientMap) {
@@ -1432,6 +1307,7 @@ private fun PtTeamApprovalsSection(
 ) {
     val pendingAccounts = remember(state.allPtAccounts) { state.allPtAccounts.filter { it.status == "PENDING" } }
     val reviewedAccounts = remember(state.allPtAccounts) { state.allPtAccounts.filter { it.status != "PENDING" } }
+    var deleteTarget by remember { mutableStateOf<PtAccountRecord?>(null) }
 
     ScrollToTopLazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1477,7 +1353,8 @@ private fun PtTeamApprovalsSection(
                 PtAccountApprovalCard(
                     pt = pt,
                     onApprove = { viewModel.reviewPtAccount(pt.uid, "APPROVED") },
-                    onReject = { viewModel.reviewPtAccount(pt.uid, "REJECTED") }
+                    onReject = { viewModel.reviewPtAccount(pt.uid, "REJECTED") },
+                    onDelete = { deleteTarget = pt }
                 )
             }
         }
@@ -1495,10 +1372,43 @@ private fun PtTeamApprovalsSection(
                 PtAccountApprovalCard(
                     pt = pt,
                     onApprove = { viewModel.reviewPtAccount(pt.uid, "APPROVED") },
-                    onReject = { viewModel.reviewPtAccount(pt.uid, "REJECTED") }
+                    onReject = { viewModel.reviewPtAccount(pt.uid, "REJECTED") },
+                    onDelete = { deleteTarget = pt }
                 )
             }
         }
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = CharcoalSurface,
+            title = { Text("Eliminar perfil/pedido de PT?", color = TextPrimaryDark, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Esta ação remove o registo de ${target.email} da equipa PT. Apenas o Administrador pode executar esta eliminação.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryDark
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deletePtAccount(target.uid, target.displayName.ifBlank { target.email })
+                        deleteTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed, contentColor = TextPrimaryDark),
+                    modifier = Modifier.testTag("confirm_delete_pt_${target.uid}")
+                ) {
+                    Text("Eliminar definitivamente", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Cancelar", color = TextSecondaryDark)
+                }
+            }
+        )
     }
 }
 
@@ -1506,7 +1416,8 @@ private fun PtTeamApprovalsSection(
 private fun PtAccountApprovalCard(
     pt: PtAccountRecord,
     onApprove: () -> Unit,
-    onReject: () -> Unit
+    onReject: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val isPending = pt.status == "PENDING"
     val isApproved = pt.status == "APPROVED"
@@ -1574,6 +1485,15 @@ private fun PtAccountApprovalCard(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+            Spacer(Modifier.height(6.dp))
+            TextButton(
+                onClick = onDelete,
+                modifier = Modifier.testTag("delete_pt_${pt.uid}")
+            ) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Eliminar PT", tint = DangerRed, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Eliminar", color = DangerRed, fontWeight = FontWeight.Bold)
             }
         }
     }

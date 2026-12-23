@@ -361,7 +361,7 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.fetchTemplatesOnce(currentUserId)
                 .onSuccess { list ->
-                    if (list.isNotEmpty()) _messageTemplates.value = list
+                    _messageTemplates.value = SeedCatalog.mergeMessageTemplates(list)
                 }
                 .onFailure {
                     templatesFetched = false
@@ -653,6 +653,17 @@ class NewShapeViewModel(
             repository.reviewPtAccount(ptUid, status)
                 .onSuccess {
                     _statusBanner.value = if (status == "APPROVED") "Registo do PT aprovado!" else "Registo do PT recusado."
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
+    fun deletePtAccount(ptUid: String, label: String = "PT") {
+        if (!isSuperAdmin) return
+        viewModelScope.launch {
+            repository.deletePtAccount(ptUid)
+                .onSuccess {
+                    _statusBanner.value = "Perfil/pedido de $label eliminado."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
@@ -1700,6 +1711,42 @@ class NewShapeViewModel(
         }
     }
 
+    fun duplicateWorkoutPlan(
+        sourcePlan: WorkoutPlanRecord,
+        targetClientId: String,
+        title: String,
+        splitLabel: String,
+        availableFromDate: String = "",
+        activeUntilDate: String = "",
+        includeLoads: Boolean = true
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        val items = currentData?.workoutPlanItems?.filter { it.planId == sourcePlan.id }.orEmpty()
+        viewModelScope.launch {
+            repository.duplicateWorkoutPlan(
+                sourcePlan = sourcePlan,
+                sourceItems = items,
+                targetClientId = targetClientId,
+                title = cleanTitle,
+                splitLabel = splitLabel,
+                availableFromDate = availableFromDate,
+                activeUntilDate = activeUntilDate,
+                includeLoads = includeLoads
+            )
+                .onSuccess {
+                    ensureTrainingLoaded(force = true)
+                    if (targetClientId.isBlank()) {
+                        _statusBanner.value = "Cópia \"$cleanTitle\" guardada em \"Sem Aluno / Modelos\"!"
+                    } else {
+                        val destName = currentData?.clients?.find { it.id == targetClientId }?.name ?: "aluno"
+                        _statusBanner.value = "Plano duplicado para $destName: \"$cleanTitle\"!"
+                    }
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
     fun assignWorkoutPlansToClient(
         sourcePlans: List<WorkoutPlanRecord>,
         targetClientId: String,
@@ -2151,11 +2198,13 @@ class NewShapeViewModel(
         templateKey: String,
         clientName: String = "",
         sessions: List<TrainingSessionRecord> = emptyList(),
-        week: TrainingWeekRecord? = currentData?.activeWeek
+        week: TrainingWeekRecord? = currentData?.activeWeek,
+        extraVars: Map<String, String> = emptyMap()
     ): String {
         val data = currentData ?: return ""
         val template = data.messageTemplates.find { it.templateKey == templateKey }
-        return repository.formatMessage(template?.body.orEmpty(), clientName, sessions, week, data.settings)
+            ?: SeedCatalog.defaultTemplates.find { it.templateKey == templateKey }
+        return repository.formatMessage(template?.body.orEmpty(), clientName, sessions, week, data.settings, extraVars)
     }
 
     fun buildWeekCsv(week: TrainingWeekRecord): String {

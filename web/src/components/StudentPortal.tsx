@@ -2248,7 +2248,7 @@ const StudentExerciseLoadCard: React.FC<{
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div className="flex items-center gap-1.5">
             <label className="shrink-0 text-[11px] font-semibold text-[#A1A1AA]">
-              {isExecuting ? 'Carga (kg):' : 'Carga:'}
+              Peso (kg):
             </label>
             <input
               type="text"
@@ -2261,6 +2261,7 @@ const StudentExerciseLoadCard: React.FC<{
                 }
               }}
               placeholder="Ex: 40 kg"
+              aria-label={`Peso (kg) para ${item.exerciseName}`}
               className="min-w-0 flex-1 rounded-lg border border-[#323238] bg-[#18181B] px-2.5 py-1.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
             />
             {baseNum !== null && (
@@ -2275,7 +2276,7 @@ const StudentExerciseLoadCard: React.FC<{
           </div>
           <div className="flex items-center gap-1.5">
             <label className="shrink-0 text-[11px] font-semibold text-[#A1A1AA]">
-              Reps feitas:
+              Repetições:
             </label>
             <input
               type="text"
@@ -2287,7 +2288,8 @@ const StudentExerciseLoadCard: React.FC<{
                   handleSave();
                 }
               }}
-              placeholder={item.reps ? `Ex: ${item.reps}` : 'Ex: 12'}
+              placeholder={item.reps ? `Ex: ${item.reps}` : 'Ex: 12, 11, 10'}
+              aria-label={`Repetições para ${item.exerciseName}`}
               className="min-w-0 flex-1 rounded-lg border border-[#323238] bg-[#18181B] px-2.5 py-1.5 text-xs font-semibold text-[#F4F4F5] placeholder-[#71717A] outline-none focus:border-[#EAB308]"
             />
           </div>

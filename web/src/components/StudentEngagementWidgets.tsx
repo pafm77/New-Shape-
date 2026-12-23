@@ -25,6 +25,7 @@ import {
   BookingRecord,
   ClientRecord,
   FidelizacaoRecord,
+  MessageTemplateRecord,
   PaymentRecord,
   PhysicalAssessmentRecord,
   StudioAnnouncementRecord,
@@ -34,11 +35,13 @@ import {
   WorkoutLoadLogRecord,
 } from '../types/studio';
 import {
+  buildMessageFromTemplate,
   buildWhatsAppUrl,
   findActiveCurrentMonthPayment,
   formatShortDate,
   getClientFidelizacaoStatus,
 } from '../data/seedCatalog';
+import { dispatchLocalPushNotification } from '../services/notificationService';
 import { BrandCard, FieldLabel, GoldButton, Input, Modal, SecondaryButton, StatusPill, Textarea } from './UiPrimitives';
 
 // --- Date & Birthday Utilities ---
@@ -149,7 +152,7 @@ export function getUpcomingBirthdays(
   );
 }
 
-// --- 1. Student Portal: Active Studio Announcements Banner (only shown when active & unread) ---
+// --- 1. Student Portal: Mandatory Studio Announcements Pop-up (blocks until acknowledged) + local alert (0 €) ---
 export const StudioAnnouncementsBanner: React.FC<{
   announcements: StudioAnnouncementRecord[];
   reads: AnnouncementReadRecord[];
@@ -163,62 +166,86 @@ export const StudioAnnouncementsBanner: React.FC<{
     const readIds = new Set(
       reads.filter((r) => r.clientId === client.id).map((r) => r.announcementId)
     );
-    return announcements.filter(
-      (a) => a.active && a.expiresAtMillis > now && !readIds.has(a.id)
-    );
+    return announcements
+      .filter((a) => a.active && a.expiresAtMillis > now && !readIds.has(a.id))
+      .sort((a, b) => b.createdAtMillis - a.createdAtMillis);
   }, [announcements, reads, client.id, now]);
+
+  useEffect(() => {
+    if (unreadActive.length === 0) return;
+    unreadActive.forEach((ann) => {
+      const storageKey = `ns_ann_notified_${client.id}_${ann.id}`;
+      try {
+        if (localStorage.getItem(storageKey) === '1') return;
+        localStorage.setItem(storageKey, '1');
+      } catch {
+        // Ignore storage errors
+      }
+      void dispatchLocalPushNotification(
+        `Aviso New Shape: ${ann.title}`,
+        ann.message.slice(0, 140),
+        `studio-ann-${ann.id}`,
+        '/'
+      );
+    });
+  }, [unreadActive, client.id]);
 
   if (unreadActive.length === 0) return null;
 
+  const ann = unreadActive[0];
+  const daysLeft = Math.max(1, Math.ceil((ann.expiresAtMillis - now) / 86_400_000));
+
   return (
-    <div className="space-y-2.5">
-      {unreadActive.map((ann) => {
-        const daysLeft = Math.max(1, Math.ceil((ann.expiresAtMillis - now) / 86_400_000));
-        return (
-          <BrandCard
-            key={ann.id}
-            highlight
-            className="bg-gradient-to-br from-[#2A2311] via-[#1B1B1E] to-[#1B1B1E] border-[#EAB308]/75"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusPill tone="gold">
-                    <Megaphone className="h-3.5 w-3.5" />
-                    Aviso do Estúdio
-                  </StatusPill>
-                  <span className="text-[11px] text-[#A1A1AA]">
-                    Válido por mais {daysLeft} dia{daysLeft === 1 ? '' : 's'} · até{' '}
-                    {formatShortDate(ann.expiresAtMillis)}
-                  </span>
-                </div>
-                <h3 className="text-base font-extrabold text-[#F4F4F5]">{ann.title}</h3>
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-[#E4E4E7]">
-                  {ann.message}
-                </p>
-              </div>
-              <div className="shrink-0 pt-1">
-                <GoldButton
-                  type="button"
-                  disabled={busyId === ann.id}
-                  onClick={async () => {
-                    setBusyId(ann.id);
-                    try {
-                      await onMarkRead(ann.id);
-                    } finally {
-                      setBusyId(null);
-                    }
-                  }}
-                  className="w-full sm:w-auto"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  {busyId === ann.id ? 'A guardar...' : 'Lido'}
-                </GoldButton>
-              </div>
-            </div>
-          </BrandCard>
-        );
-      })}
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="mandatory_announcement_title"
+      data-testid="studio_announcement_mandatory_modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+    >
+      <div className="w-full max-w-md rounded-2xl border border-[#EAB308]/80 bg-gradient-to-b from-[#2A2311] via-[#1B1B1E] to-[#18181B] p-5 shadow-2xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <StatusPill tone="gold">
+            <Megaphone className="h-3.5 w-3.5" />
+            Aviso Obrigatório do Estúdio
+          </StatusPill>
+          {unreadActive.length > 1 && (
+            <span className="rounded-full border border-[#323238] bg-[#242429] px-2.5 py-0.5 text-[11px] font-bold text-[#FACC15]">
+              1 de {unreadActive.length}
+            </span>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <h3 id="mandatory_announcement_title" className="text-lg font-extrabold text-[#F4F4F5]">
+            {ann.title}
+          </h3>
+          <p className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[#323238] bg-[#161619] p-3 text-sm leading-relaxed text-[#E4E4E7]">
+            {ann.message}
+          </p>
+          <p className="text-[11px] text-[#A1A1AA]">
+            Válido por mais {daysLeft} dia{daysLeft === 1 ? '' : 's'} · até{' '}
+            {formatShortDate(ann.expiresAtMillis)}
+          </p>
+        </div>
+
+        <GoldButton
+          type="button"
+          fullWidth
+          disabled={busyId === ann.id}
+          onClick={async () => {
+            setBusyId(ann.id);
+            try {
+              await onMarkRead(ann.id);
+            } finally {
+              setBusyId(null);
+            }
+          }}
+        >
+          <CheckCircle2 className="h-4 w-4" />
+          {busyId === ann.id ? 'A confirmar leitura...' : 'Li e compreendi'}
+        </GoldButton>
+      </div>
     </div>
   );
 };
@@ -1031,9 +1058,10 @@ export const PostWorkoutFeedbackModal: React.FC<{
 export const UpcomingBirthdaysCard: React.FC<{
   clients: ClientRecord[];
   whatsappWebMode: boolean;
+  templates?: MessageTemplateRecord[];
   reminderUntilMillis?: number;
   onRenewReminder?: () => Promise<void>;
-}> = ({ clients, whatsappWebMode }) => {
+}> = ({ clients, whatsappWebMode, templates = [] }) => {
   const upcoming = useMemo(() => getUpcomingBirthdays(clients, 30), [clients]);
   const activeClients = useMemo(() => clients.filter((c) => c.active), [clients]);
   const missingBirthDateCount = useMemo(
@@ -1044,10 +1072,12 @@ export const UpcomingBirthdaysCard: React.FC<{
   if (upcoming.length === 0 && missingBirthDateCount === 0) return null;
 
   const sendBirthdayWhatsApp = (item: UpcomingBirthdayItem) => {
-    const firstName = item.client.name.trim().split(/\s+/)[0] || item.client.name;
-    const msg = item.isToday
-      ? `Parabéns ${firstName}! 🎉🎂 Toda a equipa New Shape deseja-te um excelente ${item.turningAge}º aniversário, cheio de saúde, energia e grandes treinos! 💪`
-      : `Olá ${firstName}! 🎂 Vimos que o teu ${item.turningAge}º aniversário está quase a chegar (${item.formattedDayMonth}). Muitos parabéns antecipados da equipa New Shape! 💪`;
+    const key = item.isToday ? 'ANIVERSARIO_HOJE' : 'ANIVERSARIO_ANTECIPADO';
+    const msg = buildMessageFromTemplate(templates, key, '', {
+      clientName: item.client.name,
+      ageYears: item.turningAge,
+      dateLabel: item.formattedDayMonth,
+    });
     const url = buildWhatsAppUrl(item.client.phone, msg, whatsappWebMode);
     window.open(url, '_blank', 'noopener,noreferrer');
   };

@@ -12,9 +12,10 @@ import {
 import {
   BookingRecord,
   ClientRecord,
+  MessageTemplateRecord,
   TrainingSessionRecord,
 } from '../types/studio';
-import { formatPhoneDisplay, formatShortDate } from '../data/seedCatalog';
+import { buildMessageFromTemplate, formatPhoneDisplay, formatShortDate } from '../data/seedCatalog';
 import {
   BrandCard,
   EmptyState,
@@ -26,6 +27,7 @@ interface PtAttendanceSubTabProps {
   clients: ClientRecord[];
   sessions: TrainingSessionRecord[];
   bookings: BookingRecord[];
+  templates?: MessageTemplateRecord[];
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
 }
 
@@ -84,6 +86,7 @@ export const PtAttendanceSubTab: React.FC<PtAttendanceSubTabProps> = ({
   clients,
   sessions,
   bookings,
+  templates = [],
   onOpenWhatsApp,
 }) => {
   const [period, setPeriod] = useState<PeriodScope>('month');
@@ -221,11 +224,15 @@ export const PtAttendanceSubTab: React.FC<PtAttendanceSubTabProps> = ({
   }, [rows, filterMode, searchQuery]);
 
   const buildCheckInMessage = (row: StudentAttendanceRow) => {
-    const firstName = row.client.name.trim().split(' ')[0] || row.client.name;
     if (row.daysSinceLastWorkout != null) {
-      return `Olá ${firstName}! Já faz ${row.daysSinceLastWorkout} dias desde o teu último treino na New Shape 💪 Está tudo bem contigo? Quando voltamos a treinar?`;
+      return buildMessageFromTemplate(templates, 'INATIVIDADE_DIAS', '', {
+        clientName: row.client.name,
+        daysCount: row.daysSinceLastWorkout,
+      });
     }
-    return `Olá ${firstName}! Sentimos a tua falta na New Shape 💪 Vamos agendar o teu próximo treino esta semana?`;
+    return buildMessageFromTemplate(templates, 'INATIVIDADE_GERAL', '', {
+      clientName: row.client.name,
+    });
   };
 
   return (

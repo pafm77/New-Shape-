@@ -314,7 +314,7 @@ export const ChristmasDailyPopup: React.FC<{
           onClick={handleClose}
           aria-label="Fechar mensagem de Natal"
           data-testid="christmas_popup_close_btn"
-          className="absolute right-3.5 top-3.5 flex h-10 w-10 items-center justify-center rounded-full border border-[#323238] bg-[#242429]/80 text-[#A1A1AA] transition hover:border-[#EAB308]/60 hover:text-white"
+          className="absolute right-3.5 top-3.5 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-[#323238] bg-[#242429]/80 text-[#A1A1AA] transition hover:border-[#EAB308]/60 hover:text-white"
         >
           <X className="h-4 w-4" />
         </button>

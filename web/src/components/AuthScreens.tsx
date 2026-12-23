@@ -79,8 +79,8 @@ export const PtEmailSignInScreen: React.FC<{
   const displayError = localError || error;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-[#1A1811] via-[#121214] to-[#121214] px-4 py-10 flex items-center justify-center">
-      <div className="w-full max-w-md space-y-6">
+    <div className="min-h-screen bg-gradient-to-b from-[#1A1811] via-[#121214] to-[#121214] px-4 pt-6 pb-16 flex items-center justify-center">
+      <div className="w-full max-w-md space-y-4">
         <div className="h-1.5 w-24 rounded-full bg-[#EAB308]" />
         <NewShapeLogo />
         <p className="text-sm text-[#A1A1AA]">
@@ -393,6 +393,10 @@ export const AuthRoleScreen: React.FC<{
     try {
       const existing = await resolveClientByPhone(clean);
       if (existing) {
+        if (!existing.active) {
+          setError('A tua conta está temporariamente desativada. Fala com o teu Personal Trainer para a reativar.');
+          return;
+        }
         setPendingClientId(existing.id);
         setPinInput('');
         setPinConfirmInput('');
@@ -419,6 +423,11 @@ export const AuthRoleScreen: React.FC<{
     setError(null);
     if (!pendingClient) {
       resetToPhoneStep();
+      return;
+    }
+    if (!pendingClient.active) {
+      resetToPhoneStep();
+      setError('A tua conta está temporariamente desativada. Fala com o teu Personal Trainer para a reativar.');
       return;
     }
     if (!pendingClient.loginPinHash) {
