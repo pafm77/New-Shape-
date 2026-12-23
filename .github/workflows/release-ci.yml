@@ -40,4 +40,14 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sdkmanager "platforms;android-36.1"
+          # Ephemeral CI-only debug keystore & placeholder client id (never committed; real google-services.json stays local)
+          keytool -genkeypair -noprompt -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p app/src/debug/res/values
+          cat > app/src/debug/res/values/ci_google_services.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+            <string name="default_web_client_id" translatable="false">ci-placeholder-client-id.apps.googleusercontent.com</string>
+          </resources>
+          XML
+          trap 'rm -f debug.keystore app/src/debug/res/values/ci_google_services.xml' EXIT
           ./gradlew assembleDebug testDebugUnitTest --no-daemon
