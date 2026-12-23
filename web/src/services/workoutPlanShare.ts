@@ -417,6 +417,11 @@ export function openWorkoutPlanPdfReport(input: WorkoutPlanPdfInput): boolean {
   const html = buildWorkoutPlanPrintHtml(input);
   const win = window.open('', '_blank', 'width=900,height=980');
   if (!win) return false;
+  try {
+    win.opener = null;
+  } catch {
+    // Ignore read-only opener implementations in restricted webviews.
+  }
   win.document.open();
   win.document.write(html);
   win.document.close();

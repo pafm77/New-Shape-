@@ -24,6 +24,7 @@ import {
   Settings,
   Square,
   Timer,
+  Trophy,
   UserCheck,
   Users,
   Zap,
@@ -199,6 +200,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   paymentsLoaded = true,
 }) => {
   const [tab, setTab] = useState<StudentTab>('agenda');
+  const [homeSubTab, setHomeSubTab] = useState<'agenda' | 'conquistas'>('agenda');
   useEffect(() => {
     onTabChange?.(tab);
     scrollPageToTop(false);
@@ -847,6 +849,64 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
           />
           {tab === 'agenda' && (
             <div className="space-y-4">
+              <div
+                role="tablist"
+                aria-label="Secções da página inicial"
+                className="grid grid-cols-2 gap-1 rounded-2xl border border-[#323238] bg-[#1B1B1E] p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={homeSubTab === 'agenda'}
+                  onClick={() => setHomeSubTab('agenda')}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                    homeSubTab === 'agenda'
+                      ? 'bg-[#EAB308] text-[#121214]'
+                      : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
+                  }`}
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                  Agenda
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={homeSubTab === 'conquistas'}
+                  onClick={() => setHomeSubTab('conquistas')}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                    homeSubTab === 'conquistas'
+                      ? 'bg-[#EAB308] text-[#121214]'
+                      : 'text-[#A1A1AA] hover:text-[#F4F4F5]'
+                  }`}
+                >
+                  <Trophy className="h-3.5 w-3.5" />
+                  Conquistas
+                </button>
+              </div>
+              {homeSubTab === 'conquistas' ? (
+                <div className="space-y-3">
+                  <Suspense
+                    fallback={
+                      <div className="flex items-center justify-center rounded-2xl border border-[#323238] bg-[#1B1B1E] p-8 text-xs text-[#A1A1AA]">
+                        A carregar conquistas…
+                      </div>
+                    }
+                  >
+                    <StudentAchievementsCard
+                      client={client}
+                      bookings={visibleBookings}
+                      sessions={visibleSessions}
+                      workoutLoadLogs={workoutLoadLogs}
+                      assessments={assessments}
+                      feedbackItems={workoutFeedback}
+                    />
+                  </Suspense>
+                  <p className="text-center text-[11px] text-[#A1A1AA]">
+                    As conquistas são calculadas apenas com treinos já realizados, sem leituras adicionais.
+                  </p>
+                </div>
+              ) : (
+                <>
               {isOtherNonPayingClient(client) ? (
                 <WeeklyGoalStreakCard
                   client={client}
@@ -903,6 +963,8 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 onBanner={onBanner}
                 onWhatsAppAlert={setWhatsAppAlertModal}
               />
+                </>
+              )}
             </div>
           )}
 

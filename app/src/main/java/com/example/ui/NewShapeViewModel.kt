@@ -235,11 +235,11 @@ class NewShapeViewModel(
     private val _studioAnnouncements = MutableStateFlow<List<StudioAnnouncementRecord>>(emptyList())
     private val _announcementReads = MutableStateFlow<List<AnnouncementReadRecord>>(emptyList())
 
-    private var paymentsFetched = !isSuperAdmin
-    private var trainingFetched = false
-    private var assessmentsFetched = false
-    private var templatesFetched = false
-    private var announcementsFetched = false
+    private val paymentsGate = SecondaryRefreshGate()
+    private val trainingGate = SecondaryRefreshGate()
+    private val assessmentsGate = SecondaryRefreshGate()
+    private val templatesGate = SecondaryRefreshGate()
+    private val announcementsGate = SecondaryRefreshGate()
     private var lastSyncedBookedCountSig = ""
 
     private var undoTimerJob: Job? = null
@@ -300,25 +300,29 @@ class NewShapeViewModel(
             _paymentsLoaded.value = true
             return
         }
-        if (paymentsFetched && !force) return
-        paymentsFetched = true
+        if (!paymentsGate.start(force)) return
         viewModelScope.launch {
-            repository.fetchPaymentsOnce(currentUserId)
-                .onSuccess {
-                    _payments.value = it
-                    _paymentsLoaded.value = true
-                }
-                .onFailure {
-                    paymentsFetched = false
-                    Log.w(TAG, "fetchPaymentsOnce failed", it)
-                }
+            var ok = false
+            try {
+                repository.fetchPaymentsOnce(currentUserId)
+                    .onSuccess {
+                        _payments.value = it
+                        _paymentsLoaded.value = true
+                        ok = true
+                    }
+                    .onFailure { Log.w(TAG, "fetchPaymentsOnce failed", it) }
+            } catch (e: CancellationException) {
+                paymentsGate.finish(false)
+                throw e
+            }
+            if (paymentsGate.finish(ok)) ensurePaymentsLoaded(force = true)
         }
     }
 
     fun ensureTrainingLoaded(force: Boolean = false) {
-        if (trainingFetched && !force) return
-        trainingFetched = true
+        if (!trainingGate.start(force)) return
         viewModelScope.launch {
+            var ok = false
             try {
                 coroutineScope {
                     val exDef = async { repository.fetchExercisesOnce(currentUserId) }
@@ -327,66 +331,80 @@ class NewShapeViewModel(
                     val logsDef = async { repository.fetchWorkoutLoadLogsOnce(currentUserId) }
                     val fbDef = async { repository.fetchWorkoutFeedbackOnce(currentUserId) }
 
-                    exDef.await().onSuccess { _exercises.value = it }
-                    plansDef.await().onSuccess { _workoutPlans.value = it }
-                    itemsDef.await().onSuccess { _workoutPlanItems.value = it }
-                    logsDef.await().onSuccess { _workoutLoadLogs.value = it }
-                    fbDef.await().onSuccess { _workoutFeedback.value = it }
+                    val exRes = exDef.await().onSuccess { _exercises.value = it }
+                    val plansRes = plansDef.await().onSuccess { _workoutPlans.value = it }
+                    val itemsRes = itemsDef.await().onSuccess { _workoutPlanItems.value = it }
+                    val logsRes = logsDef.await().onSuccess { _workoutLoadLogs.value = it }
+                    val fbRes = fbDef.await().onSuccess { _workoutFeedback.value = it }
+                    ok = exRes.isSuccess && plansRes.isSuccess && itemsRes.isSuccess && logsRes.isSuccess && fbRes.isSuccess
                 }
             } catch (e: CancellationException) {
+                trainingGate.finish(false)
                 throw e
             } catch (e: Exception) {
-                trainingFetched = false
                 Log.w(TAG, "ensureTrainingLoaded failed", e)
             }
+            if (trainingGate.finish(ok)) ensureTrainingLoaded(force = true)
         }
     }
 
     fun ensureAssessmentsLoaded(force: Boolean = false) {
-        if (assessmentsFetched && !force) return
-        assessmentsFetched = true
+        if (!assessmentsGate.start(force)) return
         viewModelScope.launch {
-            repository.fetchPhysicalAssessmentsOnce(currentUserId)
-                .onSuccess { _physicalAssessments.value = it }
-                .onFailure {
-                    assessmentsFetched = false
-                    Log.w(TAG, "fetchPhysicalAssessmentsOnce failed", it)
-                }
+            var ok = false
+            try {
+                repository.fetchPhysicalAssessmentsOnce(currentUserId)
+                    .onSuccess {
+                        _physicalAssessments.value = it
+                        ok = true
+                    }
+                    .onFailure { Log.w(TAG, "fetchPhysicalAssessmentsOnce failed", it) }
+            } catch (e: CancellationException) {
+                assessmentsGate.finish(false)
+                throw e
+            }
+            if (assessmentsGate.finish(ok)) ensureAssessmentsLoaded(force = true)
         }
     }
 
     fun ensureTemplatesLoaded(force: Boolean = false) {
-        if (templatesFetched && !force) return
-        templatesFetched = true
+        if (!templatesGate.start(force)) return
         viewModelScope.launch {
-            repository.fetchTemplatesOnce(currentUserId)
-                .onSuccess { list ->
-                    _messageTemplates.value = SeedCatalog.mergeMessageTemplates(list)
-                }
-                .onFailure {
-                    templatesFetched = false
-                    Log.w(TAG, "fetchTemplatesOnce failed", it)
-                }
+            var ok = false
+            try {
+                repository.fetchTemplatesOnce(currentUserId)
+                    .onSuccess { list ->
+                        _messageTemplates.value = SeedCatalog.mergeMessageTemplates(list)
+                        ok = true
+                    }
+                    .onFailure { Log.w(TAG, "fetchTemplatesOnce failed", it) }
+            } catch (e: CancellationException) {
+                templatesGate.finish(false)
+                throw e
+            }
+            if (templatesGate.finish(ok)) ensureTemplatesLoaded(force = true)
         }
     }
 
     fun ensureAnnouncementsLoaded(force: Boolean = false) {
-        if (announcementsFetched && !force) return
-        announcementsFetched = true
+        if (!announcementsGate.start(force)) return
         viewModelScope.launch {
+            var ok = false
             try {
                 coroutineScope {
                     val annDef = async { repository.fetchStudioAnnouncementsOnce(currentUserId) }
                     val readsDef = async { repository.fetchAnnouncementReadsOnce(currentUserId) }
-                    annDef.await().onSuccess { _studioAnnouncements.value = it }
-                    readsDef.await().onSuccess { _announcementReads.value = it }
+                    val annRes = annDef.await().onSuccess { _studioAnnouncements.value = it }
+                    val readsRes = readsDef.await().onSuccess { _announcementReads.value = it }
+                    ok = annRes.isSuccess && readsRes.isSuccess
                 }
             } catch (e: CancellationException) {
+                announcementsGate.finish(false)
                 throw e
             } catch (e: Exception) {
-                announcementsFetched = false
                 Log.w(TAG, "ensureAnnouncementsLoaded failed", e)
             }
+            if (announcementsGate.finish(ok)) ensureAnnouncementsLoaded(force = true)
         }
     }
 
@@ -612,10 +630,10 @@ class NewShapeViewModel(
                     if (_activeStudentId.value == client.id) {
                         _activeStudentId.value = null
                     }
-                    if (paymentsFetched) ensurePaymentsLoaded(force = true)
-                    if (trainingFetched) ensureTrainingLoaded(force = true)
-                    if (assessmentsFetched) ensureAssessmentsLoaded(force = true)
-                    if (announcementsFetched) ensureAnnouncementsLoaded(force = true)
+                    if (paymentsGate.hasStartedOrLoaded) ensurePaymentsLoaded(force = true)
+                    if (trainingGate.hasStartedOrLoaded) ensureTrainingLoaded(force = true)
+                    if (assessmentsGate.hasStartedOrLoaded) ensureAssessmentsLoaded(force = true)
+                    if (announcementsGate.hasStartedOrLoaded) ensureAnnouncementsLoaded(force = true)
                     _statusBanner.value = "Conta de ${client.name} eliminada permanentemente."
                     onDone(true)
                 }
@@ -1636,7 +1654,13 @@ class NewShapeViewModel(
     fun deleteExercise(id: String) {
         viewModelScope.launch {
             repository.deleteExercise(id)
-                .onSuccess { ensureTrainingLoaded(force = true) }
+                .onSuccess {
+                    if (trainingGate.isLoaded) {
+                        _exercises.value = SecondaryBundlePatch.deleteExercise(_exercises.value, id)
+                    } else {
+                        ensureTrainingLoaded(force = true)
+                    }
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -1786,7 +1810,16 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.updateWorkoutPlanSchedule(planId, availableFromDate, activeUntilDate)
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    if (trainingGate.isLoaded) {
+                        _workoutPlans.value = SecondaryBundlePatch.updatePlanSchedule(
+                            _workoutPlans.value,
+                            planId,
+                            availableFromDate,
+                            activeUntilDate
+                        )
+                    } else {
+                        ensureTrainingLoaded(force = true)
+                    }
                     val today = currentLocalIsoDate()
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > today) {
@@ -1811,7 +1844,13 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.deleteWorkoutPlan(planId, items)
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                    if (trainingGate.isLoaded) {
+                        val ids = setOf(planId)
+                        _workoutPlans.value = SecondaryBundlePatch.deletePlans(_workoutPlans.value, ids)
+                        _workoutPlanItems.value = SecondaryBundlePatch.deletePlanItems(_workoutPlanItems.value, ids)
+                    } else {
+                        ensureTrainingLoaded(force = true)
+                    }
                     _statusBanner.value = "Plano removido deste aluno."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1936,7 +1975,13 @@ class NewShapeViewModel(
         val allItems = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
             repository.removeExerciseFromPlan(itemId, allItems)
-                .onSuccess { ensureTrainingLoaded(force = true) }
+                .onSuccess {
+                    if (trainingGate.isLoaded) {
+                        _workoutPlanItems.value = SecondaryBundlePatch.removePlanItem(_workoutPlanItems.value, itemId)
+                    } else {
+                        ensureTrainingLoaded(force = true)
+                    }
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }
@@ -2048,7 +2093,11 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.deletePhysicalAssessment(assessmentId)
                 .onSuccess {
-                    ensureAssessmentsLoaded(force = true)
+                    if (assessmentsGate.isLoaded) {
+                        _physicalAssessments.value = SecondaryBundlePatch.deleteAssessment(_physicalAssessments.value, assessmentId)
+                    } else {
+                        ensureAssessmentsLoaded(force = true)
+                    }
                     _statusBanner.value = "Avaliação removida."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -2060,7 +2109,10 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.saveTemplate(template)
                 .onSuccess {
-                    ensureTemplatesLoaded(force = true)
+                    val cleanBody = template.body.trim().take(1500)
+                    _messageTemplates.value = _messageTemplates.value.map {
+                        if (it.templateKey == template.templateKey) it.copy(body = cleanBody) else it
+                    }
                     _statusBanner.value = "Mensagem \"${template.title}\" guardada."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -2071,7 +2123,9 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.resetTemplate(template)
                 .onSuccess {
-                    ensureTemplatesLoaded(force = true)
+                    _messageTemplates.value = _messageTemplates.value.map {
+                        if (it.templateKey == template.templateKey) it.copy(body = template.defaultBody) else it
+                    }
                     _statusBanner.value = "Mensagem reposta ao original."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -2129,7 +2183,13 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.closeStudioAnnouncement(announcementId)
                 .onSuccess {
-                    ensureAnnouncementsLoaded(force = true)
+                    if (announcementsGate.isLoaded) {
+                        _studioAnnouncements.value = _studioAnnouncements.value.map {
+                            if (it.id == announcementId) it.copy(active = false) else it
+                        }
+                    } else {
+                        ensureAnnouncementsLoaded(force = true)
+                    }
                     _statusBanner.value = "Aviso encerrado."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -2140,7 +2200,12 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.deleteStudioAnnouncement(announcementId)
                 .onSuccess {
-                    ensureAnnouncementsLoaded(force = true)
+                    if (announcementsGate.isLoaded) {
+                        _studioAnnouncements.value = _studioAnnouncements.value.filterNot { it.id == announcementId }
+                        _announcementReads.value = _announcementReads.value.filterNot { it.announcementId == announcementId }
+                    } else {
+                        ensureAnnouncementsLoaded(force = true)
+                    }
                     _statusBanner.value = "Aviso removido."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -2188,7 +2253,13 @@ class NewShapeViewModel(
     fun deleteWorkoutFeedback(feedbackId: String) {
         viewModelScope.launch {
             repository.deleteWorkoutFeedback(feedbackId)
-                .onSuccess { ensureTrainingLoaded(force = true) }
+                .onSuccess {
+                    if (trainingGate.isLoaded) {
+                        _workoutFeedback.value = SecondaryBundlePatch.deleteFeedback(_workoutFeedback.value, feedbackId)
+                    } else {
+                        ensureTrainingLoaded(force = true)
+                    }
+                }
                 .onFailure { _statusBanner.value = it.localizedMessage }
         }
     }

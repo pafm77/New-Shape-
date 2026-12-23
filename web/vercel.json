@@ -4,5 +4,10 @@
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "development/new-shape-2.0.1": false
+    }
+  }
 }

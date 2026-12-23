@@ -4,6 +4,7 @@ import {
   buildDuplicatePlanTitle,
   buildWorkoutPlanPrintHtml,
   formatWorkoutPlanWhatsAppText,
+  openWorkoutPlanPdfReport,
 } from '../src/services/workoutPlanShare.ts';
 
 test('buildDuplicatePlanTitle appends (Cópia), respects max 120 chars, and avoids doubling', () => {
@@ -137,4 +138,71 @@ test('buildWorkoutPlanPrintHtml escapes untrusted HTML and renders branded table
   assert.ok(html.includes('Agachamento &lt;b&gt;livre&lt;/b&gt;'));
   assert.ok(html.includes('22/12/2026'));
   assert.ok(html.includes('window.print()'));
+});
+
+test('openWorkoutPlanPdfReport severs window.opener before writing print HTML', () => {
+  const originalWindow = globalThis.window;
+  let capturedHtml = '';
+  let opened = false;
+  let closed = false;
+  const fakeWin = {
+    opener: { secret: true },
+    document: {
+      open() { opened = true; },
+      write(html) {
+        assert.equal(fakeWin.opener, null, 'opener must be cleared before document.write');
+        capturedHtml = html;
+      },
+      close() { closed = true; },
+    },
+  };
+  globalThis.window = { open: () => fakeWin };
+  try {
+    const ok = openWorkoutPlanPdfReport({
+      plan: {
+        id: 'p1',
+        userId: 'u1',
+        clientId: 'c1',
+        title: 'Plano Seguro',
+        splitLabel: '',
+        availableFromDate: '',
+        activeUntilDate: '',
+        createdAtMillis: 0,
+      },
+      items: [],
+      client: null,
+      generatedDate: '23/12/2026',
+    });
+    assert.equal(ok, true);
+    assert.equal(opened, true);
+    assert.equal(closed, true);
+    assert.equal(fakeWin.opener, null);
+    assert.ok(capturedHtml.includes('Plano Seguro'));
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+test('openWorkoutPlanPdfReport returns false when popup is blocked', () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = { open: () => null };
+  try {
+    const ok = openWorkoutPlanPdfReport({
+      plan: {
+        id: 'p1',
+        userId: 'u1',
+        clientId: 'c1',
+        title: 'Plano Bloqueado',
+        splitLabel: '',
+        availableFromDate: '',
+        activeUntilDate: '',
+        createdAtMillis: 0,
+      },
+      items: [],
+      client: null,
+    });
+    assert.equal(ok, false);
+  } finally {
+    globalThis.window = originalWindow;
+  }
 });

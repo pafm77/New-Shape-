@@ -21,6 +21,11 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  AchievementBadgeId,
+  AchievementBadgeResult,
+  computeStudentAchievements,
+} from '../services/achievementUtils';
+import {
   AnnouncementReadRecord,
   BookingRecord,
   ClientRecord,
@@ -706,13 +711,76 @@ export const StudentMonthlyFeeCard: React.FC<{
 };
 
 // --- 3B. Student Portal: Streaks & Achievements (Conquistas & Medalhas) Card ---
-interface StudentBadgeItem {
-  id: string;
-  title: string;
-  subtitle: string;
-  icon: React.ReactNode;
-  unlocked: boolean;
-  progressText: string;
+function renderBadgeIcon(id: AchievementBadgeId): React.ReactNode {
+  switch (id) {
+    case 'first_workout':
+      return <Footprints className="h-4 w-4" />;
+    case 'ten_workouts':
+      return <Flame className="h-4 w-4" />;
+    case 'twentyfive_workouts':
+      return <Dumbbell className="h-4 w-4" />;
+    case 'fifty_workouts':
+      return <Trophy className="h-4 w-4" />;
+    case 'streak_2w':
+      return <Zap className="h-4 w-4" />;
+    case 'streak_4w':
+      return <Award className="h-4 w-4" />;
+    case 'pr_breaker':
+      return <TrendingUp className="h-4 w-4" />;
+    case 'tracker':
+      return <Star className="h-4 w-4" />;
+  }
+}
+
+function BadgeTile({ badge }: { badge: AchievementBadgeResult }) {
+  const progressPct = Math.round(badge.progressRatio * 100);
+  return (
+    <div
+      data-testid={`student-badge-${badge.id}`}
+      className={`flex items-center gap-2.5 rounded-xl border p-2.5 transition ${
+        badge.unlocked
+          ? 'border-[#EAB308]/70 bg-[#3D3314]/40'
+          : 'border-[#323238] bg-[#242429]/75 opacity-90'
+      }`}
+    >
+      <div
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+          badge.unlocked
+            ? 'bg-[#EAB308] text-[#121214]'
+            : 'bg-[#18181B] text-[#71717A]'
+        }`}
+      >
+        {renderBadgeIcon(badge.id)}
+      </div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex items-center justify-between gap-1">
+          <p
+            className={`truncate text-xs font-extrabold ${
+              badge.unlocked ? 'text-[#FACC15]' : 'text-[#D4D4D8]'
+            }`}
+          >
+            {badge.title}
+          </p>
+          <span
+            className={`shrink-0 text-[10px] font-bold ${
+              badge.unlocked ? 'text-[#22C55E]' : 'text-[#A1A1AA]'
+            }`}
+          >
+            {badge.unlocked ? 'Desbloqueada ✓' : badge.progressText}
+          </span>
+        </div>
+        <p className="truncate text-[11px] text-[#A1A1AA]">{badge.subtitle}</p>
+        {!badge.unlocked && (
+          <div className="h-1 w-full overflow-hidden rounded-full bg-[#18181B]">
+            <div
+              className="h-full rounded-full bg-[#EAB308]/80 transition-all duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export const StudentAchievementsCard: React.FC<{
@@ -723,143 +791,25 @@ export const StudentAchievementsCard: React.FC<{
   assessments: PhysicalAssessmentRecord[];
   feedbackItems?: WorkoutFeedbackRecord[];
 }> = ({ client, bookings, sessions, workoutLoadLogs, assessments, feedbackItems = [] }) => {
-  const goal = useMemo(() => {
-    if (client.weeklyGoalSessions && client.weeklyGoalSessions > 0) return client.weeklyGoalSessions;
-    if (client.weeklySessionLimit && client.weeklySessionLimit > 0) return client.weeklySessionLimit;
-    return 2;
-  }, [client.weeklyGoalSessions, client.weeklySessionLimit]);
+  const summary = useMemo(
+    () =>
+      computeStudentAchievements({
+        client,
+        bookings,
+        sessions,
+        workoutLoadLogs,
+        assessments,
+        feedbackItems,
+      }),
+    [client, bookings, sessions, workoutLoadLogs, assessments, feedbackItems]
+  );
 
-  const badges = useMemo<StudentBadgeItem[]>(() => {
-    const now = Date.now();
-    const sessionMap = new Map(sessions.map((s) => [s.id, s]));
-    let totalWorkouts = 0;
-    const countByWeek = new Map<number, number>();
-
-    bookings.forEach((b) => {
-      if (b.clientId !== client.id) return;
-      if (b.status !== 'CONFIRMED') return;
-      if (b.attendanceStatus === 'ABSENT') return;
-      const s = sessionMap.get(b.sessionId);
-      if (!s || !s.startMillis) return;
-      if (s.startMillis <= now) totalWorkouts += 1;
-      const wk = getMondayMidnight(new Date(s.startMillis));
-      countByWeek.set(wk, (countByWeek.get(wk) ?? 0) + 1);
-    });
-
-    const WEEK_MS = 7 * 86_400_000;
-    const metWeeks = Array.from(countByWeek.entries())
-      .filter(([, c]) => c >= goal)
-      .map(([wk]) => wk)
-      .sort((a, b) => a - b);
-    let bestStreak = 0;
-    let run = 0;
-    let prev = -1;
-    metWeeks.forEach((wk) => {
-      if (prev >= 0 && Math.abs(wk - prev - WEEK_MS) < 4 * 3_600_000) run += 1;
-      else run = 1;
-      if (run > bestStreak) bestStreak = run;
-      prev = wk;
-    });
-
-    const clientLogs = workoutLoadLogs.filter((l) => l.clientId === client.id && l.numericKg > 0);
-    const logsByEx = new Map<string, WorkoutLoadLogRecord[]>();
-    clientLogs.forEach((l) => {
-      const k = l.exerciseName.trim().toLowerCase();
-      if (!k) return;
-      const arr = logsByEx.get(k) ?? [];
-      arr.push(l);
-      logsByEx.set(k, arr);
-    });
-    let prProgressionCount = 0;
-    logsByEx.forEach((list) => {
-      const sorted = [...list].sort((a, b) => a.loggedAtMillis - b.loggedAtMillis);
-      if (sorted.length >= 2) {
-        const maxKg = Math.max(...sorted.map((x) => x.numericKg));
-        if (maxKg > sorted[0].numericKg + 0.05) prProgressionCount += 1;
-      }
-    });
-    const loggedExercisesCount = logsByEx.size;
-    const prMetric = Math.max(prProgressionCount, loggedExercisesCount >= 3 ? 1 : 0);
-    const assessCount = assessments.filter((a) => a.clientId === client.id).length;
-    const fbCount = feedbackItems.filter((f) => f.clientId === client.id).length;
-    const trackingUnlocked = assessCount >= 2 || fbCount >= 3;
-
-    return [
-      {
-        id: 'first_workout',
-        title: 'Primeiro Passo',
-        subtitle: '1º treino concluído',
-        icon: <Footprints className="h-4 w-4" />,
-        unlocked: totalWorkouts >= 1,
-        progressText: `${Math.min(totalWorkouts, 1)}/1`,
-      },
-      {
-        id: 'ten_workouts',
-        title: 'Em Ritmo',
-        subtitle: '10 treinos feitos',
-        icon: <Flame className="h-4 w-4" />,
-        unlocked: totalWorkouts >= 10,
-        progressText: `${Math.min(totalWorkouts, 10)}/10`,
-      },
-      {
-        id: 'twentyfive_workouts',
-        title: 'Dedicação Total',
-        subtitle: '25 treinos feitos',
-        icon: <Dumbbell className="h-4 w-4" />,
-        unlocked: totalWorkouts >= 25,
-        progressText: `${Math.min(totalWorkouts, 25)}/25`,
-      },
-      {
-        id: 'fifty_workouts',
-        title: 'Lenda New Shape',
-        subtitle: '50 treinos feitos',
-        icon: <Trophy className="h-4 w-4" />,
-        unlocked: totalWorkouts >= 50,
-        progressText: `${Math.min(totalWorkouts, 50)}/50`,
-      },
-      {
-        id: 'streak_2w',
-        title: 'Ritmo Certo',
-        subtitle: '2 semanas seguidas',
-        icon: <Zap className="h-4 w-4" />,
-        unlocked: bestStreak >= 2,
-        progressText: `${Math.min(bestStreak, 2)}/2 sem.`,
-      },
-      {
-        id: 'streak_4w',
-        title: 'Mês Perfeito',
-        subtitle: '4 semanas seguidas',
-        icon: <Award className="h-4 w-4" />,
-        unlocked: bestStreak >= 4,
-        progressText: `${Math.min(bestStreak, 4)}/4 sem.`,
-      },
-      {
-        id: 'pr_breaker',
-        title: 'Quebra-Recordes',
-        subtitle: 'Subiu carga / PR',
-        icon: <TrendingUp className="h-4 w-4" />,
-        unlocked: prMetric >= 1,
-        progressText:
-          prProgressionCount > 0
-            ? `${prProgressionCount} PR(s)`
-            : `${Math.min(loggedExercisesCount, 3)}/3 ex.`,
-      },
-      {
-        id: 'tracker',
-        title: 'Foco & Evolução',
-        subtitle: '2 avaliações ou 3 feedbacks',
-        icon: <Star className="h-4 w-4" />,
-        unlocked: trackingUnlocked,
-        progressText: trackingUnlocked ? 'Ativo ✓' : `${assessCount}/2 aval.`,
-      },
-    ];
-  }, [client.id, bookings, sessions, workoutLoadLogs, assessments, feedbackItems, goal]);
-
-  const unlockedCount = badges.filter((b) => b.unlocked).length;
-  const pct = Math.round((unlockedCount / Math.max(1, badges.length)) * 100);
+  const pct = Math.round(summary.overallRatio * 100);
+  const unlockedBadges = summary.badges.filter((b) => b.unlocked);
+  const lockedBadges = summary.badges.filter((b) => !b.unlocked);
 
   return (
-    <BrandCard highlight={unlockedCount >= 4} className="space-y-3">
+    <BrandCard highlight={summary.unlockedCount >= 4} className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#3D3314] text-[#FACC15]">
@@ -868,63 +818,81 @@ export const StudentAchievementsCard: React.FC<{
           <div>
             <h3 className="text-sm font-extrabold text-[#F4F4F5]">Conquistas & Medalhas</h3>
             <p className="text-[11px] text-[#A1A1AA]">
-              Desbloqueia medalhas com a tua consistência e recordes
+              Apenas treinos realizados · meta semanal: {summary.goal} treino(s)
             </p>
           </div>
         </div>
         <StatusPill tone="gold">
-          {unlockedCount}/{badges.length}
+          {summary.unlockedCount}/{summary.badges.length}
         </StatusPill>
       </div>
 
-      <div className="h-2 w-full overflow-hidden rounded-full bg-[#242429]">
-        <div
-          className="h-full rounded-full bg-[#EAB308] transition-all duration-500"
-          style={{ width: `${pct}%` }}
-        />
+      <div className="space-y-1">
+        <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
+          <span>{summary.totalWorkouts} treino(s) concluído(s)</span>
+          <span>Melhor sequência: {summary.bestStreak} sem.</span>
+        </div>
+        <div className="h-2 w-full overflow-hidden rounded-full bg-[#242429]">
+          <div
+            className="h-full rounded-full bg-[#EAB308] transition-all duration-500"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {badges.map((badge) => (
-          <div
-            key={badge.id}
-            className={`flex items-center gap-2.5 rounded-xl border p-2.5 transition ${
-              badge.unlocked
-                ? 'border-[#EAB308]/70 bg-[#3D3314]/40'
-                : 'border-[#323238] bg-[#242429]/75 opacity-80'
-            }`}
-          >
-            <div
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                badge.unlocked
-                  ? 'bg-[#EAB308] text-[#121214]'
-                  : 'bg-[#18181B] text-[#71717A]'
-              }`}
-            >
-              {badge.icon}
+      {summary.nextBadge ? (
+        <div className="rounded-xl border border-[#EAB308]/40 bg-[#3D3314]/25 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#FACC15]">
+                Próxima conquista
+              </p>
+              <p className="truncate text-xs font-extrabold text-[#F4F4F5]">
+                {summary.nextBadge.title} · {summary.nextBadge.subtitle}
+              </p>
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-1">
-                <p
-                  className={`truncate text-xs font-extrabold ${
-                    badge.unlocked ? 'text-[#FACC15]' : 'text-[#D4D4D8]'
-                  }`}
-                >
-                  {badge.title}
-                </p>
-                <span
-                  className={`shrink-0 text-[10px] font-bold ${
-                    badge.unlocked ? 'text-[#22C55E]' : 'text-[#A1A1AA]'
-                  }`}
-                >
-                  {badge.unlocked ? '✓' : badge.progressText}
-                </span>
-              </div>
-              <p className="truncate text-[11px] text-[#A1A1AA]">{badge.subtitle}</p>
-            </div>
+            <span className="shrink-0 text-xs font-extrabold text-[#FACC15]">
+              {summary.nextBadge.progressText}
+            </span>
           </div>
-        ))}
-      </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#18181B]">
+            <div
+              className="h-full rounded-full bg-[#EAB308] transition-all duration-500"
+              style={{ width: `${Math.round(summary.nextBadge.progressRatio * 100)}%` }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-[#22C55E]/40 bg-[#14532D]/25 p-2.5 text-center text-xs font-bold text-[#86EFAC]">
+          Parabéns! Desbloqueaste todas as conquistas disponíveis 🏆
+        </div>
+      )}
+
+      {unlockedBadges.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#FACC15]">
+            Desbloqueadas ({unlockedBadges.length})
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {unlockedBadges.map((badge) => (
+              <BadgeTile key={badge.id} badge={badge} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {lockedBadges.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#A1A1AA]">
+            Por desbloquear ({lockedBadges.length})
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {lockedBadges.map((badge) => (
+              <BadgeTile key={badge.id} badge={badge} />
+            ))}
+          </div>
+        </div>
+      )}
     </BrandCard>
   );
 };

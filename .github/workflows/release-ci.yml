@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release/new-shape-2.0
+      - development/new-shape-2.0.1
 
 permissions:
   contents: read
@@ -20,13 +21,47 @@ jobs:
         with:
           node-version: '22'
       - name: Run web unit tests
-        run: node --experimental-strip-types --test web/tests/rep-average.test.mjs web/tests/pt-dashboard-stats.test.mjs web/tests/live-coaching.test.mjs web/tests/message-templates.test.mjs web/tests/workout-plan-share.test.mjs web/tests/secondary-bundle-patch.test.mjs
+        run: node --experimental-strip-types --test web/tests/rep-average.test.mjs web/tests/pt-dashboard-stats.test.mjs web/tests/live-coaching.test.mjs web/tests/message-templates.test.mjs web/tests/workout-plan-share.test.mjs web/tests/secondary-bundle-patch.test.mjs web/tests/achievements.test.mjs
       - name: Install web dependencies
         run: npm ci --no-audit --no-fund
         working-directory: web
       - name: Build production web bundle (no deploy)
         run: npm run build
         working-directory: web
+
+  firestore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install ephemeral emulator tooling
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ns-tools" --no-audit --no-fund --save-exact firebase-tools@14.27.0 firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
+      - name: Run Firestore rules unit tests (isolated demo-new-shape)
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          cat > "$RUNNER_TEMP/ns-ci-firebase.json" <<'JSON'
+          {
+            "firestore": { "rules": "firestore.rules" },
+            "emulators": {
+              "firestore": { "host": "127.0.0.1", "port": 8085 },
+              "ui": { "enabled": false }
+            }
+          }
+          JSON
+          env -u GOOGLE_APPLICATION_CREDENTIALS -u FIREBASE_TOKEN -u GOOGLE_OAUTH_ACCESS_TOKEN \
+            NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules" \
+            "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec \
+            --config "$RUNNER_TEMP/ns-ci-firebase.json" \
+            --project demo-new-shape \
+            --only firestore \
+            "node --test firestore.test.js"
 
   android:
     runs-on: ubuntu-latest

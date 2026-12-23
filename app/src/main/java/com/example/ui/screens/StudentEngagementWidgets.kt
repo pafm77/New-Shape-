@@ -31,6 +31,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.SeedCatalog
 import com.example.data.model.*
+import com.example.ui.AchievementBadgeState
+import com.example.ui.computeStudentAchievements
 import com.example.ui.components.BrandCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.formatShortDate
@@ -946,14 +948,84 @@ fun StudentMonthlyFeeCard(
     }
 }
 
-private data class StudentBadgeItem(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-    val unlocked: Boolean,
-    val progressText: String
-)
+private fun badgeIconForId(id: String): ImageVector = when (id) {
+    "first_workout" -> Icons.Default.DirectionsRun
+    "ten_workouts" -> Icons.Default.LocalFireDepartment
+    "twentyfive_workouts" -> Icons.Default.FitnessCenter
+    "fifty_workouts" -> Icons.Default.EmojiEvents
+    "streak_2w" -> Icons.Default.Bolt
+    "streak_4w" -> Icons.Default.WorkspacePremium
+    "pr_breaker" -> Icons.Default.TrendingUp
+    else -> Icons.Default.Star
+}
+
+@Composable
+private fun StudentBadgeTile(badge: AchievementBadgeState, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (badge.unlocked) NewShapeGoldMuted.copy(alpha = 0.5f) else ElevatedCharcoal,
+        border = BorderStroke(
+            1.dp,
+            if (badge.unlocked) NewShapeGold.copy(alpha = 0.7f) else HairlineBorder
+        ),
+        modifier = modifier.testTag("student_badge_${badge.id}")
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (badge.unlocked) NewShapeGold else CharcoalSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = badgeIconForId(badge.id),
+                    contentDescription = badge.title,
+                    tint = if (badge.unlocked) TextOnGold else TextSecondaryDark.copy(alpha = 0.6f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = badge.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (badge.unlocked) NewShapeGoldBright else TextSecondaryDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = badge.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondaryDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (badge.unlocked) "Desbloqueada ✓" else badge.progressText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (badge.unlocked) ConfirmedGreen else TextSecondaryDark.copy(alpha = 0.85f)
+                )
+                if (!badge.unlocked) {
+                    LinearProgressIndicator(
+                        progress = { badge.progressRatio },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = NewShapeGold,
+                        trackColor = CharcoalSurface
+                    )
+                }
+            }
+        }
+    }
+}
 
 // --- 3B. Student Portal: Streaks & Achievements (Conquistas) Card ---
 @Composable
@@ -965,128 +1037,21 @@ fun StudentAchievementsCard(
     assessments: List<PhysicalAssessmentRecord>,
     feedbackItems: List<WorkoutFeedbackRecord>
 ) {
-    val goal = remember(client.weeklyGoalSessions, client.weeklySessionLimit) {
-        when {
-            client.weeklyGoalSessions > 0 -> client.weeklyGoalSessions
-            client.weeklySessionLimit > 0 -> client.weeklySessionLimit
-            else -> 2
-        }
-    }
-
-    val badges = remember(client.id, bookings, sessions, workoutLoadLogs, assessments, feedbackItems, goal) {
-        val now = System.currentTimeMillis()
-        val sessionMap = sessions.associateBy { it.id }
-        var totalWorkouts = 0
-        val countByWeek = mutableMapOf<Long, Int>()
-
-        bookings.forEach { b ->
-            if (b.clientId != client.id) return@forEach
-            if (b.status != BookingStatus.CONFIRMED.name) return@forEach
-            if (b.attendanceStatus == "ABSENT") return@forEach
-            val s = sessionMap[b.sessionId] ?: return@forEach
-            if (s.startMillis <= 0L) return@forEach
-            if (s.startMillis <= now) totalWorkouts++
-            val wk = getMondayMidnightMillis(s.startMillis)
-            countByWeek[wk] = (countByWeek[wk] ?: 0) + 1
-        }
-
-        val weekMs = 7L * 86_400_000L
-        val metWeeks = countByWeek.filterValues { it >= goal }.keys.sorted()
-        var bestStreak = 0
-        var run = 0
-        var prev = -1L
-        metWeeks.forEach { wk ->
-            if (prev >= 0L && abs((wk - prev) - weekMs) < 4L * 3_600_000L) run++ else run = 1
-            if (run > bestStreak) bestStreak = run
-            prev = wk
-        }
-
-        val clientLogs = workoutLoadLogs.filter { it.clientId == client.id && it.numericKg > 0.0 }
-        val prProgressionCount = clientLogs
-            .groupBy { it.exerciseName.trim().lowercase() }
-            .values
-            .count { list ->
-                val sorted = list.sortedBy { it.loggedAtMillis }
-                sorted.size >= 2 && sorted.maxOf { it.numericKg } > sorted.first().numericKg + 0.05
-            }
-        val loggedExercisesCount = clientLogs.map { it.exerciseName.trim().lowercase() }.distinct().size
-        val prMetric = maxOf(prProgressionCount, if (loggedExercisesCount >= 3) 1 else 0)
-        val assessCount = assessments.count { it.clientId == client.id }
-        val fbCount = feedbackItems.count { it.clientId == client.id }
-        val trackingUnlocked = assessCount >= 2 || fbCount >= 3
-
-        listOf(
-            StudentBadgeItem(
-                id = "first_workout",
-                title = "Primeiro Passo",
-                subtitle = "1º treino concluído",
-                icon = Icons.Default.DirectionsRun,
-                unlocked = totalWorkouts >= 1,
-                progressText = "${totalWorkouts.coerceAtMost(1)}/1"
-            ),
-            StudentBadgeItem(
-                id = "ten_workouts",
-                title = "Em Ritmo",
-                subtitle = "10 treinos feitos",
-                icon = Icons.Default.LocalFireDepartment,
-                unlocked = totalWorkouts >= 10,
-                progressText = "${totalWorkouts.coerceAtMost(10)}/10"
-            ),
-            StudentBadgeItem(
-                id = "twentyfive_workouts",
-                title = "Dedicação Total",
-                subtitle = "25 treinos feitos",
-                icon = Icons.Default.FitnessCenter,
-                unlocked = totalWorkouts >= 25,
-                progressText = "${totalWorkouts.coerceAtMost(25)}/25"
-            ),
-            StudentBadgeItem(
-                id = "fifty_workouts",
-                title = "Lenda New Shape",
-                subtitle = "50 treinos feitos",
-                icon = Icons.Default.EmojiEvents,
-                unlocked = totalWorkouts >= 50,
-                progressText = "${totalWorkouts.coerceAtMost(50)}/50"
-            ),
-            StudentBadgeItem(
-                id = "streak_2w",
-                title = "Ritmo Certo",
-                subtitle = "2 semanas seguidas",
-                icon = Icons.Default.Bolt,
-                unlocked = bestStreak >= 2,
-                progressText = "${bestStreak.coerceAtMost(2)}/2 sem."
-            ),
-            StudentBadgeItem(
-                id = "streak_4w",
-                title = "Mês Perfeito",
-                subtitle = "4 semanas seguidas",
-                icon = Icons.Default.WorkspacePremium,
-                unlocked = bestStreak >= 4,
-                progressText = "${bestStreak.coerceAtMost(4)}/4 sem."
-            ),
-            StudentBadgeItem(
-                id = "pr_breaker",
-                title = "Quebra-Recordes",
-                subtitle = "Subiu carga / PR",
-                icon = Icons.Default.TrendingUp,
-                unlocked = prMetric >= 1,
-                progressText = if (prProgressionCount > 0) "$prProgressionCount PR(s)" else "${loggedExercisesCount.coerceAtMost(3)}/3 ex."
-            ),
-            StudentBadgeItem(
-                id = "tracker",
-                title = "Foco & Evolução",
-                subtitle = "2 avaliações ou 3 feedbacks",
-                icon = Icons.Default.Star,
-                unlocked = trackingUnlocked,
-                progressText = if (trackingUnlocked) "Ativo ✓" else "${assessCount}/2 aval."
-            )
+    val summary = remember(client.id, client.weeklyGoalSessions, client.weeklySessionLimit, bookings, sessions, workoutLoadLogs, assessments, feedbackItems) {
+        computeStudentAchievements(
+            client = client,
+            bookings = bookings,
+            sessions = sessions,
+            workoutLoadLogs = workoutLoadLogs,
+            assessments = assessments,
+            feedbackItems = feedbackItems
         )
     }
 
-    val unlockedCount = badges.count { it.unlocked }
-    val pct = unlockedCount.toFloat() / badges.size.coerceAtLeast(1).toFloat()
+    val unlockedBadges = summary.badges.filter { it.unlocked }
+    val lockedBadges = summary.badges.filter { !it.unlocked }
 
-    BrandCard(highlightBorder = unlockedCount >= 4) {
+    BrandCard(highlightBorder = summary.unlockedCount >= 4) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1096,19 +1061,24 @@ fun StudentAchievementsCard(
                 Icon(Icons.Default.EmojiEvents, contentDescription = "Conquistas", tint = NewShapeGoldBright, modifier = Modifier.size(20.dp))
                 Column {
                     Text("Conquistas & Medalhas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = TextPrimaryDark)
-                    Text("Desbloqueia medalhas com a tua consistência e recordes", style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+                    Text("Apenas treinos realizados · meta: ${summary.goal}/sem.", style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
                 }
             }
             StatusPill(
-                text = "$unlockedCount/${badges.size}",
+                text = "${summary.unlockedCount}/${summary.badges.size}",
                 textColor = TextOnGold,
                 containerColor = NewShapeGold
             )
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("${summary.totalWorkouts} treino(s) concluído(s)", style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+            Text("Melhor sequência: ${summary.bestStreak} sem.", style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
+        }
+        Spacer(Modifier.height(4.dp))
         LinearProgressIndicator(
-            progress = { pct },
+            progress = { summary.overallRatio },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
@@ -1117,70 +1087,69 @@ fun StudentAchievementsCard(
             trackColor = ElevatedCharcoal
         )
 
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            badges.chunked(2).forEach { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    pair.forEach { badge ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (badge.unlocked) NewShapeGoldMuted.copy(alpha = 0.5f) else ElevatedCharcoal,
-                            border = BorderStroke(
-                                1.dp,
-                                if (badge.unlocked) NewShapeGold.copy(alpha = 0.7f) else HairlineBorder
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("student_badge_${badge.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(if (badge.unlocked) NewShapeGold else CharcoalSurface),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = badge.icon,
-                                        contentDescription = badge.title,
-                                        tint = if (badge.unlocked) TextOnGold else TextSecondaryDark.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = badge.title,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (badge.unlocked) NewShapeGoldBright else TextSecondaryDark,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = badge.subtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextSecondaryDark,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = if (badge.unlocked) "Desbloqueada ✓" else badge.progressText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (badge.unlocked) ConfirmedGreen else TextSecondaryDark.copy(alpha = 0.8f)
-                                    )
-                                }
-                            }
+        Spacer(Modifier.height(10.dp))
+        summary.nextBadge?.let { next ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = NewShapeGoldMuted.copy(alpha = 0.35f),
+                border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("PRÓXIMA CONQUISTA", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = NewShapeGoldBright)
+                            Text("${next.title} · ${next.subtitle}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = TextPrimaryDark, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        Text(next.progressText, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = NewShapeGoldBright)
                     }
-                    if (pair.size == 1) {
-                        Spacer(Modifier.weight(1f))
+                    LinearProgressIndicator(
+                        progress = { next.progressRatio },
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
+                        color = NewShapeGold,
+                        trackColor = CharcoalSurface
+                    )
+                }
+            }
+        } ?: Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = ConfirmedGreen.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, ConfirmedGreen.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                "Parabéns! Desbloqueaste todas as conquistas disponíveis",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = ConfirmedGreen,
+                modifier = Modifier.padding(10.dp),
+                textAlign = TextAlign.Center
+            )
+        }
+
+        if (unlockedBadges.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("DESBLOQUEADAS (${unlockedBadges.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = NewShapeGoldBright)
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                unlockedBadges.chunked(2).forEach { pair ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { badge -> StudentBadgeTile(badge = badge, modifier = Modifier.weight(1f)) }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
+        if (lockedBadges.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("POR DESBLOQUEAR (${lockedBadges.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = TextSecondaryDark)
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                lockedBadges.chunked(2).forEach { pair ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { badge -> StudentBadgeTile(badge = badge, modifier = Modifier.weight(1f)) }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }

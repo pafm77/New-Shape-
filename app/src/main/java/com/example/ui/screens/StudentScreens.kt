@@ -922,13 +922,93 @@ private fun StudentBookingScreen(
     onOpenBilling: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    var homeSubTab by remember { mutableIntStateOf(0) } // 0 = Agenda, 1 = Conquistas
 
-    StudentAgendaSection(
-        student = student,
-        state = state,
-        viewModel = viewModel,
-        onOpenBilling = onOpenBilling
-    )
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(CharcoalSurface)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            listOf(
+                Triple(0, "Agenda", Icons.Default.CalendarMonth),
+                Triple(1, "Conquistas", Icons.Default.EmojiEvents)
+            ).forEach { (idx, label, icon) ->
+                val selected = homeSubTab == idx
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) NewShapeGold else Color.Transparent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(if (idx == 0) "student_home_subtab_agenda" else "student_home_subtab_conquistas")
+                        .clickable { homeSubTab = idx }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (selected) TextOnGold else TextSecondaryDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) TextOnGold else TextSecondaryDark
+                        )
+                    }
+                }
+            }
+        }
+
+        if (homeSubTab == 0) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                StudentAgendaSection(
+                    student = student,
+                    state = state,
+                    viewModel = viewModel,
+                    onOpenBilling = onOpenBilling
+                )
+            }
+        } else {
+            val visibleSessions = remember(state.sessions) {
+                state.sessions.filter { !it.isPtOnlyPersonalSession() }
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                StudentAchievementsCard(
+                    client = student,
+                    bookings = state.bookings,
+                    sessions = visibleSessions,
+                    workoutLoadLogs = state.workoutLoadLogs,
+                    assessments = state.physicalAssessments,
+                    feedbackItems = state.workoutFeedback
+                )
+                Text(
+                    text = "As conquistas são calculadas apenas com treinos já realizados, sem leituras adicionais.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondaryDark,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                )
+            }
+        }
+    }
 
     // Mandatory WhatsApp Handoff Modal when Student Cancels or Modifies Schedule
     state.pendingWhatsAppPrompt?.let { prompt ->
