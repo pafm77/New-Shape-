@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(studio) { return signedIn() && request.auth.uid == studio; }
+    function grantPath(studio) {
+      return /databases/$(database)/documents/users/$(studio)/student_access/$(request.auth.uid);
+    }
+    function currentBinding(grant, profile) {
+      let required = profile.get('accessVersion', 0);
+      let issued = grant.get('accessVersion', 0);
+      return grant.active == true && grant.get('locked', false) == false && profile.active == true &&
+        required is int && required >= 0 && required <= 2147483647 &&
+        issued is int && issued == required;
+    }
+    function student(studio, client) {
+      return signedIn() && client is string && client.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+        exists(grantPath(studio)) &&
+        get(grantPath(studio)).data.clientId == client &&
+        currentBinding(get(grantPath(studio)).data,
+          get(/databases/$(database)/documents/users/$(studio)/clients/$(client)).data);
+    }
+    function planPath(studio, plan) {
+      return /databases/$(database)/documents/users/$(studio)/workout_plans/$(plan);
+    }
+    function studentPlan(studio, plan) {
+      return signedIn() && plan is string && plan.size() > 0 &&
+        exists(planPath(studio, plan)) &&
+        student(studio, get(planPath(studio, plan)).data.clientId);
+    }
+    match /users/{studio}/student_access/{member} {
+      // Only a trusted provisioning service can assign or revoke this binding.
+      allow get: if owner(studio) || (signedIn() && request.auth.uid == member);
+      allow list: if owner(studio);
+      allow write: if false;
+    }
+    // Emulator prototype only. The only permitted write is new feedback
+    // for an assigned plan. Do not infer identity from display names.
+    function ownFeedback(studio, data) {
+      return data.keys().hasOnly(['userId', 'clientId', 'clientName', 'planId', 'planTitle',
+                                  'rpe', 'feeling', 'note', 'timestampMillis', 'createdAt', 'updatedAt']) &&
+        data.userId == studio && student(studio, data.clientId) &&
+        data.planId is string && data.planId.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+        get(planPath(studio, data.planId)).data.clientId == data.clientId &&
+        data.planTitle is string && data.planTitle.size() > 0 && data.planTitle.size() <= 120 &&
+        get(planPath(studio, data.planId)).data.title == data.planTitle &&
+        data.clientName is string && data.clientName.size() > 0 && data.clientName.size() <= 100 &&
+        get(/databases/$(database)/documents/users/$(studio)/clients/$(data.clientId)).data.name == data.clientName &&
+        data.rpe is int && data.rpe >= 1 && data.rpe <= 10 &&
+        data.feeling in ['LEVE', 'IDEAL', 'PESADO'] && data.note is string && data.note.size() <= 400 &&
+        data.timestampMillis is int && data.timestampMillis >= 0 &&
+        data.createdAt == request.time && data.updatedAt == request.time;
+    }
+    match /users/{studio}/payments/{record} {
+      allow read: if (owner(studio) && request.auth.token.get('billingAdmin', false) == true) || student(studio, resource.data.clientId);
+    }
+    match /users/{studio}/physical_assessments/{record} {
+      allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
+    match /users/{studio}/workout_plans/{record} {
+      allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
+    match /users/{studio}/workout_plan_items/{record} {
+      allow read: if owner(studio) || studentPlan(studio, resource.data.planId);
+    }
+    match /users/{studio}/workout_load_logs/{record} {
+      allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
+    match /users/{studio}/workout_feedback/{record} {
+      allow create: if record.matches('^[a-zA-Z0-9_-]{1,128}$') && ownFeedback(studio, request.resource.data);
+      allow read: if owner(studio) || student(studio, resource.data.clientId);
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
