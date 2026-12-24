@@ -30,12 +30,10 @@
 
 ## 3. Tarefas pendentes / bloqueadas (dependem do Pedro Machado)
 
-1. **Decisão P0 (autenticação verificada no servidor):** escolher entre
-   - **Opção A — Cloudflare Workers Free + `student_access`** (preserva telemóvel + PIN 4 dígitos; falta **teste real de CPU de 10 ms** num Worker Free de staging antes de aprovar); ou
-   - **Opção B — Firebase Auth individual (email/password)** (0 €, sem limite de CPU nem terceiro, mas muda a experiência de login).
-2. **Alojamento web comercial:** os termos do Vercel Hobby restringem uso comercial (`https://vercel.com/legal/terms`); decisão separada fora do âmbito desta atualização.
-3. **Publicação das regras Firebase** (incluindo `repsDone`, e futuramente `student-read-policy.rules` quando a Opção A ou B estiver ativa).
-4. **APK assinado 2.0.1:** a chave original (`my-upload-key.jks`), `app/google-services.json` e senhas **não existem na VM** (e nunca devem ser enviadas por chat/GitHub). Confirmar também o `versionCode` instalado nos telemóveis de teste antes de compilar localmente.
+1. **Decisão P0 (autenticação verificada no servidor):** Pedro escolheu avançar com a **Opção A — Cloudflare Workers Free + `student_access`** (23/12/2026). O benchmark real num Worker Free descartável (`PBKDF2 50 000`, hash fictício, sem Firebase) deu **`9 ms` CPU Time** e **0 erros** em 55 invocações — margem curta (~1 ms) para o limite de 10 ms; falta confirmar p99 em `Metrics` e testar o fluxo completo (JSON + RS256 ID token + assinatura JWT periódica) em staging antes de aprovar produção. Fallback a 0 € continua a ser a **Opção B** (Firebase Auth individual email/password).
+2. **Alojamento web comercial:** os termos do Vercel Hobby restringem uso comercial (`https://vercel.com/legal/terms`); decisão separada (recomendado migrar o site estático para Cloudflare Pages após a 2.0.1).
+3. **Publicação das regras Firebase** (incluindo `repsDone`, e futuramente `student-read-policy.rules` apenas quando a Opção A ou B estiver ativa).
+4. **APK assinado 2.0.1:** a chave original (`my-upload-key.jks`), `app/google-services.json` e senhas **não existem na VM** (e nunca devem ser enviadas por chat/GitHub). No telemóvel de teste do Pedro (print de 23/12/2026), a app instalada como **`versão 1`** é o atalho web/WebAPK instalado pelo Chrome — **não** a app Android nativa (`com.aistudio.newshape.kxmpzq`). Aguardar a auditoria de 26/12 e a validação da Opção A antes de gerar o APK final.
 5. **Backup integral em produção:** o plano Spark não tem export gerido do Firestore; o backup Auth exige credenciais/`auth:export` local.
 
 ## 4. Ficheiros adicionados neste ciclo (sobre `4cba483`)
@@ -68,7 +66,8 @@ Todos em emuladores locais descartáveis, exclusivamente com dados fictícios.
 
 ### Medições sintéticas (distinguir de consumo real!)
 
-- **PBKDF2-SHA256 (50 000 iterações) na VM de teste (Xeon 2.0 GHz, Node):** mediana **30,0–30,7 ms CPU** (limite Cloudflare Workers Free = **10 ms CPU** por pedido). É obrigatório medir num Worker real de staging antes de escolher a Opção A.
+- **PBKDF2-SHA256 (50 000 iterações) na VM de teste (Xeon 2.0 GHz, Node):** mediana **30,0–30,7 ms CPU** (limite Cloudflare Workers Free = **10 ms CPU** por pedido).
+- **PBKDF2-SHA256 (50 000 iterações) em Cloudflare Worker Free REAL (24/12/2026, hash fictício, sem Firebase/segredos):** cartão resumo Overview mostrou **55 invocações**, **`9 ms` CPU Time**, **`0` erros**. Nos 50 pedidos automáticos (30 sequenciais + 20 em paralelo): **50/50 `HTTP 200`**, **30/30 validações exatas**, latência total (com rede) mediana **56,2 ms** (mín. 41,2 ms, p95 89,7 ms, máx. 121,7 ms). **Margem curta (~1 ms):** confirmar p99 na página `Metrics` e medir o fluxo completo (`worker.mjs`) em staging antes de ativar em produção.
 - **Benchmark sintético NS-AG-006** (não é consumo real em produção):
   - `student_6_exercise_workout`: 21→3 queries, 273→36 docs devolvidos (−86,8 %), escritas iguais (12→12)
   - `pt_6_exercise_logging`: 28→4 queries, 3087→438 docs (−85,8 %), escritas iguais (12→12)
