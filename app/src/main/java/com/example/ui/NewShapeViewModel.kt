@@ -1802,6 +1802,33 @@ class NewShapeViewModel(
         }
     }
 
+    fun assignWorkoutPlansToClients(
+        sourcePlans: List<WorkoutPlanRecord>,
+        targetClientIds: List<String>,
+        availableFromDate: String = "",
+        activeUntilDate: String = ""
+    ) {
+        if (sourcePlans.isEmpty() || targetClientIds.isEmpty()) return
+        val allItems = currentData?.workoutPlanItems.orEmpty()
+        viewModelScope.launch {
+            repository.assignWorkoutPlansToClients(sourcePlans, allItems, targetClientIds, availableFromDate, activeUntilDate)
+                .onSuccess { (planCopies, clientCount) ->
+                    ensureTrainingLoaded(force = true)
+                    val parts = buildList {
+                        if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
+                            add("início ${formatIsoDatePt(availableFromDate)}")
+                        }
+                        if (activeUntilDate.isNotBlank()) {
+                            add("ativo até ${formatIsoDatePt(activeUntilDate)}")
+                        }
+                    }
+                    val schedSuffix = if (parts.isNotEmpty()) " · ${parts.joinToString(" · ")}" else ""
+                    _statusBanner.value = "$planCopies plano(s) atribuído(s) a $clientCount aluno(s)$schedSuffix!"
+                }
+                .onFailure { _statusBanner.value = it.localizedMessage }
+        }
+    }
+
     fun updateWorkoutPlanSchedule(
         planId: String,
         availableFromDate: String,

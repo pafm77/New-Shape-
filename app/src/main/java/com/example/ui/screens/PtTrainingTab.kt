@@ -131,6 +131,8 @@ private fun WorkoutPlansBuilderSection(
 
     val context = LocalContext.current
     var showNewPlanDialog by remember { mutableStateOf(false) }
+    var showAssignExistingForClient by remember { mutableStateOf(false) }
+    var showBulkAssignModels by remember { mutableStateOf(false) }
     var targetPlanForExercise by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
     var targetPlanToAssign by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
     var targetPlanToDuplicate by remember { mutableStateOf<WorkoutPlanRecord?>(null) }
@@ -146,6 +148,13 @@ private fun WorkoutPlansBuilderSection(
     val clientPlans = remember(state.workoutPlans, selectedClient?.id) {
         if (selectedClient == null) emptyList()
         else state.workoutPlans.filter { it.clientId == selectedClient.id }
+    }
+    val itemCountByPlanId = remember(state.workoutPlanItems) {
+        state.workoutPlanItems.groupingBy { it.planId }.eachCount()
+    }
+    val assignablePlansForClient = remember(state.workoutPlans, selectedClient?.id) {
+        if (selectedClient == null) emptyList()
+        else state.workoutPlans.filter { it.clientId != selectedClient.id }
     }
     val displayedPlans = if (viewMode == "DRAFTS") unassignedPlans else clientPlans
     val clientFeedback = remember(state.workoutFeedback, selectedClient?.id) {
@@ -192,7 +201,7 @@ private fun WorkoutPlansBuilderSection(
                             .testTag("plans_mode_drafts"),
                         label = {
                             Text(
-                                "Sem Aluno (${unassignedPlans.size})",
+                                "Modelos (${unassignedPlans.size})",
                                 maxLines = 1,
                                 fontWeight = FontWeight.Bold
                             )
@@ -240,7 +249,7 @@ private fun WorkoutPlansBuilderSection(
                     }
                 } else {
                     Text(
-                        "Cria planos e modelos de treino sem aluno associado. Quando estiverem prontos, atribui-os aos alunos e escolhe o dia em que ficam visíveis.",
+                        "Cria planos e modelos de treino sem aluno associado. Quando estiverem prontos, atribui ou agenda um ou mais modelos para um ou vários alunos.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondaryDark
                     )
@@ -255,6 +264,37 @@ private fun WorkoutPlansBuilderSection(
                     modifier = Modifier.fillMaxWidth(),
                     testTag = "create_workout_plan_btn"
                 )
+                if (viewMode == "CLIENT" && selectedClient != null && assignablePlansForClient.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showAssignExistingForClient = true },
+                        modifier = Modifier.fillMaxWidth().testTag("assign_existing_plans_pt_btn"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            "Adicionar Planos ao Aluno",
+                            color = NewShapeGoldBright,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                } else if (viewMode == "DRAFTS" && unassignedPlans.isNotEmpty() && activeClients.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showBulkAssignModels = true },
+                        modifier = Modifier.fillMaxWidth().testTag("bulk_assign_models_btn"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, NewShapeGold.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            "Atribuir / Agendar Vários",
+                            color = NewShapeGoldBright,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             }
         }
 
@@ -795,6 +835,45 @@ private fun WorkoutPlansBuilderSection(
             onAssign = { targetIds, availableFromDate, activeUntilDate ->
                 viewModel.assignWorkoutPlanToClients(plan, targetIds, availableFromDate, activeUntilDate)
                 targetPlanToAssign = null
+            }
+        )
+    }
+
+    if (showAssignExistingForClient && selectedClient != null) {
+        AssignExistingPlansDialog(
+            client = selectedClient,
+            allClients = state.clients,
+            clientPlans = clientPlans,
+            assignablePlans = assignablePlansForClient,
+            itemCountByPlanId = itemCountByPlanId,
+            onDismiss = { showAssignExistingForClient = false },
+            onConfirm = { selectedPlans, availableFromDate, activeUntilDate ->
+                viewModel.assignWorkoutPlansToClient(
+                    sourcePlans = selectedPlans,
+                    targetClientId = selectedClient.id,
+                    availableFromDate = availableFromDate,
+                    activeUntilDate = activeUntilDate
+                )
+                showAssignExistingForClient = false
+            }
+        )
+    }
+
+    if (showBulkAssignModels) {
+        AssignMultiplePlansToClientsDialog(
+            plans = unassignedPlans,
+            candidates = activeClients,
+            allPlans = state.workoutPlans,
+            itemCountByPlanId = itemCountByPlanId,
+            onDismiss = { showBulkAssignModels = false },
+            onAssign = { selectedPlans, targetIds, availableFromDate, activeUntilDate ->
+                viewModel.assignWorkoutPlansToClients(
+                    sourcePlans = selectedPlans,
+                    targetClientIds = targetIds,
+                    availableFromDate = availableFromDate,
+                    activeUntilDate = activeUntilDate
+                )
+                showBulkAssignModels = false
             }
         )
     }
@@ -1966,6 +2045,229 @@ private fun AssignWorkoutPlanDialog(
                     onAssign(selectedIds.toList(), dateToSave, untilToSave)
                 },
                 testTag = "confirm_assign_plan_btn"
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar", color = TextSecondaryDark) }
+        }
+    )
+}
+
+@Composable
+private fun AssignMultiplePlansToClientsDialog(
+    plans: List<WorkoutPlanRecord>,
+    candidates: List<ClientRecord>,
+    allPlans: List<WorkoutPlanRecord>,
+    itemCountByPlanId: Map<String, Int>,
+    onDismiss: () -> Unit,
+    onAssign: (List<WorkoutPlanRecord>, List<String>, String, String) -> Unit
+) {
+    var selectedPlanIds by remember { mutableStateOf(emptySet<String>()) }
+    var selectedClientIds by remember { mutableStateOf(emptySet<String>()) }
+    var isScheduled by remember { mutableStateOf(false) }
+    var scheduledDate by remember { mutableStateOf(addDaysLocalIso(1)) }
+    var hasActiveLimit by remember { mutableStateOf(false) }
+    var activeUntilDate by remember { mutableStateOf(addDaysLocalIso(28)) }
+
+    val sortedPlans = remember(plans) { plans.sortedBy { it.title.lowercase() } }
+    val allPlansSelected = sortedPlans.isNotEmpty() && selectedPlanIds.size == sortedPlans.size
+    val allClientsSelected = candidates.isNotEmpty() && selectedClientIds.size == candidates.size
+    val selectedPlans = remember(sortedPlans, selectedPlanIds) {
+        sortedPlans.filter { it.id in selectedPlanIds }
+    }
+    val alreadyHasSelectedCount = remember(allPlans, selectedPlans, selectedClientIds) {
+        if (selectedPlans.isEmpty() || selectedClientIds.isEmpty()) 0
+        else {
+            val lineages = selectedPlans.map { it.sourcePlanId.trim().ifBlank { it.id } }.toSet()
+            allPlans
+                .filter { p ->
+                    p.clientId.isNotBlank() &&
+                        p.clientId in selectedClientIds &&
+                        p.sourcePlanId.trim().ifBlank { p.id } in lineages
+                }
+                .map { it.clientId }
+                .distinct()
+                .size
+        }
+    }
+    val totalCopies = selectedPlanIds.size * selectedClientIds.size
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CharcoalSurface,
+        title = { Text("Atribuir / Agendar Modelos", color = TextPrimaryDark) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Seleciona 1 ou mais modelos e 1 ou mais alunos. Cada aluno recebe uma cópia independente.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryDark
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "1. Modelos (${selectedPlanIds.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NewShapeGoldBright
+                    )
+                    TextButton(
+                        onClick = {
+                            selectedPlanIds = if (allPlansSelected) emptySet() else sortedPlans.map { it.id }.toSet()
+                        }
+                    ) {
+                        Text(
+                            if (allPlansSelected) "Limpar" else "Selecionar todos",
+                            color = NewShapeGold,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+                Surface(
+                    color = ElevatedCharcoal,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp)
+                ) {
+                    LazyColumn {
+                        items(sortedPlans, key = { it.id }) { p ->
+                            val checked = p.id in selectedPlanIds
+                            val itemCount = itemCountByPlanId[p.id] ?: 0
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedPlanIds = if (checked) selectedPlanIds - p.id else selectedPlanIds + p.id
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        selectedPlanIds = if (checked) selectedPlanIds - p.id else selectedPlanIds + p.id
+                                    },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = NewShapeGold,
+                                        checkmarkColor = TextOnGold,
+                                        uncheckedColor = TextSecondaryDark
+                                    )
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(p.title, style = MaterialTheme.typography.bodySmall, color = TextPrimaryDark)
+                                    Text(
+                                        listOfNotNull(p.splitLabel.takeIf { it.isNotBlank() }, "$itemCount ex.").joinToString(" · "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondaryDark
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "2. Alunos (${selectedClientIds.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NewShapeGoldBright
+                    )
+                    TextButton(
+                        onClick = {
+                            selectedClientIds = if (allClientsSelected) emptySet() else candidates.map { it.id }.toSet()
+                        }
+                    ) {
+                        Text(
+                            if (allClientsSelected) "Limpar" else "Selecionar todos",
+                            color = NewShapeGold,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+                Surface(
+                    color = ElevatedCharcoal,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp)
+                ) {
+                    LazyColumn {
+                        items(candidates, key = { it.id }) { c ->
+                            val checked = c.id in selectedClientIds
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedClientIds = if (checked) selectedClientIds - c.id else selectedClientIds + c.id
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        selectedClientIds = if (checked) selectedClientIds - c.id else selectedClientIds + c.id
+                                    },
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = NewShapeGold,
+                                        checkmarkColor = TextOnGold,
+                                        uncheckedColor = TextSecondaryDark
+                                    )
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(c.name, style = MaterialTheme.typography.bodySmall, color = TextPrimaryDark)
+                                    Text(
+                                        com.example.data.model.trainingTypeShortLabel(c.trainingType),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (c.trainingType == "PERSONALIZADO") NewShapeGold else TextSecondaryDark
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (alreadyHasSelectedCount > 0) {
+                    Text(
+                        "Nota: $alreadyHasSelectedCount aluno(s) já têm uma cópia de pelo menos um destes modelos; será criada uma nova cópia independente.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NewShapeGoldBright
+                    )
+                }
+
+                PlanAccessScheduleSelector(
+                    isScheduled = isScheduled,
+                    onIsScheduledChange = { isScheduled = it },
+                    selectedIsoDate = scheduledDate,
+                    onSelectedIsoDateChange = { scheduledDate = it },
+                    hasActiveLimit = hasActiveLimit,
+                    onHasActiveLimitChange = { hasActiveLimit = it },
+                    activeUntilIsoDate = activeUntilDate,
+                    onActiveUntilIsoDateChange = { activeUntilDate = it }
+                )
+            }
+        },
+        confirmButton = {
+            GoldPrimaryButton(
+                text = when {
+                    isScheduled && totalCopies > 0 -> "Agendar ($totalCopies)"
+                    totalCopies > 0 -> "Atribuir ($totalCopies)"
+                    else -> "Atribuir"
+                },
+                enabled = totalCopies > 0,
+                onClick = {
+                    val dateToSave = if (isScheduled) scheduledDate else ""
+                    val untilToSave = if (hasActiveLimit) activeUntilDate else ""
+                    onAssign(selectedPlans, selectedClientIds.toList(), dateToSave, untilToSave)
+                },
+                testTag = "confirm_bulk_assign_models_btn"
             )
         },
         dismissButton = {

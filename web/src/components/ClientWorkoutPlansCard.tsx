@@ -435,7 +435,7 @@ const EditPlanDurationModal: React.FC<{
   );
 };
 
-const AssignExistingPlansModal: React.FC<{
+export const AssignExistingPlansModal: React.FC<{
   client: ClientRecord;
   allClients: ClientRecord[];
   clientPlans: WorkoutPlanRecord[];

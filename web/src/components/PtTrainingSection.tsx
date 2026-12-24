@@ -45,6 +45,7 @@ import { ExerciseLastLoadBadge } from './ExerciseLastLoadBadge';
 import { PtTrainingAgendaView } from './PtTrainingAgendaView';
 import { PtTrainingMarcacoesView } from './PtTrainingMarcacoesView';
 import { PtRecentFeedbackCard } from './StudentEngagementWidgets';
+import { AssignExistingPlansModal } from './ClientWorkoutPlansCard';
 
 const ExerciseProgressModal = lazy(() =>
   import('./ExerciseProgressModal').then((m) => ({ default: m.ExerciseProgressModal }))
@@ -264,6 +265,8 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
     scrollPageToTop(false);
   }, [subTab, plansViewMode, liveCoachingPlanId]);
   const [showNewPlan, setShowNewPlan] = useState(false);
+  const [showAssignExistingForClient, setShowAssignExistingForClient] = useState(false);
+  const [showBulkAssignModels, setShowBulkAssignModels] = useState(false);
   const [targetPlan, setTargetPlan] = useState<WorkoutPlanRecord | null>(null);
   const [assignPlan, setAssignPlan] = useState<WorkoutPlanRecord | null>(null);
   const [duplicatePlan, setDuplicatePlan] = useState<WorkoutPlanRecord | null>(null);
@@ -314,6 +317,22 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
     () =>
       effectiveClient
         ? workoutPlans.filter((p) => p.clientId === effectiveClient.id)
+        : [],
+    [workoutPlans, effectiveClient]
+  );
+
+  const itemCountByPlanId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of workoutPlanItems) {
+      map.set(item.planId, (map.get(item.planId) ?? 0) + 1);
+    }
+    return map;
+  }, [workoutPlanItems]);
+
+  const assignablePlansForClient = useMemo(
+    () =>
+      effectiveClient
+        ? workoutPlans.filter((p) => p.clientId !== effectiveClient.id)
         : [],
     [workoutPlans, effectiveClient]
   );
@@ -447,6 +466,20 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               Novo Plano de Treino
             </GoldButton>
 
+            {plansViewMode === 'client' && effectiveClient && assignablePlansForClient.length > 0 && (
+              <SecondaryButton fullWidth onClick={() => setShowAssignExistingForClient(true)}>
+                <Copy className="h-4 w-4" />
+                Adicionar Planos ao Aluno
+              </SecondaryButton>
+            )}
+
+            {plansViewMode === 'drafts' && unassignedPlans.length > 0 && activeClients.length > 0 && (
+              <SecondaryButton fullWidth onClick={() => setShowBulkAssignModels(true)}>
+                <Users className="h-4 w-4" />
+                Atribuir / Agendar Vários
+              </SecondaryButton>
+            )}
+
             {plansViewMode === 'client' ? (
               <>
                 <div className="relative">
@@ -565,10 +598,24 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                   atribui-os aos alunos quando quiseres, com data agendada se preferires.
                 </p>
               )}
-              <GoldButton onClick={() => setShowNewPlan(true)}>
-                <Plus className="h-4 w-4" />
-                Novo Plano de Treino
-              </GoldButton>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <GoldButton onClick={() => setShowNewPlan(true)}>
+                  <Plus className="h-4 w-4" />
+                  Novo Plano de Treino
+                </GoldButton>
+                {plansViewMode === 'client' && effectiveClient && assignablePlansForClient.length > 0 && (
+                  <SecondaryButton onClick={() => setShowAssignExistingForClient(true)}>
+                    <Copy className="h-4 w-4" />
+                    Adicionar Planos
+                  </SecondaryButton>
+                )}
+                {plansViewMode === 'drafts' && unassignedPlans.length > 0 && activeClients.length > 0 && (
+                  <SecondaryButton onClick={() => setShowBulkAssignModels(true)}>
+                    <Users className="h-4 w-4" />
+                    Atribuir / Agendar Vários
+                  </SecondaryButton>
+                )}
+              </div>
             </div>
           </BrandCard>
           </div>
@@ -1147,6 +1194,73 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                   count === 1
                     ? `Plano atribuído a 1 aluno${schedSuffix}!`
                     : `Plano atribuído a ${count} alunos${schedSuffix}!`
+                );
+              }}
+            />
+          )}
+
+          {showAssignExistingForClient && effectiveClient && (
+            <AssignExistingPlansModal
+              client={effectiveClient}
+              allClients={clients}
+              clientPlans={clientPlans}
+              assignablePlans={assignablePlansForClient}
+              itemCountByPlanId={itemCountByPlanId}
+              onClose={() => setShowAssignExistingForClient(false)}
+              onConfirm={async (selectedPlans, availableFromDate, activeUntilDate) => {
+                const count = await repo.assignWorkoutPlansToClient(
+                  uid,
+                  selectedPlans,
+                  workoutPlanItems,
+                  effectiveClient.id,
+                  availableFromDate,
+                  activeUntilDate
+                );
+                setShowAssignExistingForClient(false);
+                const parts: string[] = [];
+                if (availableFromDate && availableFromDate > todayIso) {
+                  parts.push(`acesso em ${formatIsoPt(availableFromDate)}`);
+                }
+                if (activeUntilDate) {
+                  parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
+                }
+                const schedSuffix = parts.length > 0 ? ` · ${parts.join(' · ')}` : '';
+                onBanner(
+                  count === 1
+                    ? `1 plano adicionado a ${effectiveClient.name}${schedSuffix} ✓`
+                    : `${count} planos adicionados a ${effectiveClient.name}${schedSuffix} ✓`
+                );
+              }}
+            />
+          )}
+
+          {showBulkAssignModels && (
+            <AssignMultiplePlansToClientsModal
+              plans={unassignedPlans}
+              clients={activeClients}
+              allPlans={workoutPlans}
+              itemCountByPlanId={itemCountByPlanId}
+              onClose={() => setShowBulkAssignModels(false)}
+              onAssign={async (selectedPlans, targetIds, availableFromDate, activeUntilDate) => {
+                const { planCopies, clientCount } = await repo.assignWorkoutPlansToClients(
+                  uid,
+                  selectedPlans,
+                  workoutPlanItems,
+                  targetIds,
+                  availableFromDate,
+                  activeUntilDate
+                );
+                setShowBulkAssignModels(false);
+                const parts: string[] = [];
+                if (availableFromDate && availableFromDate > todayIso) {
+                  parts.push(`início ${formatIsoPt(availableFromDate)}`);
+                }
+                if (activeUntilDate) {
+                  parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
+                }
+                const schedSuffix = parts.length > 0 ? ` (${parts.join(' · ')})` : '';
+                onBanner(
+                  `${planCopies} plano(s) atribuído(s) a ${clientCount} aluno(s)${schedSuffix} ✓`
                 );
               }}
             />
@@ -2032,6 +2146,279 @@ const AssignPlanToClientsModal: React.FC<{
             {saving
               ? 'A guardar...'
               : `${isDraft ? 'Atribuir' : 'Adicionar'} a ${selectedIds.length || ''} aluno(s)`}
+          </GoldButton>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+const AssignMultiplePlansToClientsModal: React.FC<{
+  plans: WorkoutPlanRecord[];
+  clients: ClientRecord[];
+  allPlans: WorkoutPlanRecord[];
+  itemCountByPlanId: Map<string, number>;
+  onClose: () => void;
+  onAssign: (
+    selectedPlans: WorkoutPlanRecord[],
+    targetClientIds: string[],
+    availableFromDate: string,
+    activeUntilDate: string
+  ) => Promise<void>;
+}> = ({ plans, clients, allPlans, itemCountByPlanId, onClose, onAssign }) => {
+  const [planSearch, setPlanSearch] = useState('');
+  const [clientSearch, setClientSearch] = useState('');
+  const [selectedPlanIds, setSelectedPlanIds] = useState<string[]>([]);
+  const [selectedClientIds, setSelectedClientIds] = useState<string[]>([]);
+  const [isScheduled, setIsScheduled] = useState(false);
+  const [scheduledDate, setScheduledDate] = useState(() => addDaysIsoDate(1));
+  const [hasActiveLimit, setHasActiveLimit] = useState(false);
+  const [activeUntilDate, setActiveUntilDate] = useState(() => addDaysIsoDate(28));
+  const [saving, setSaving] = useState(false);
+
+  const filteredPlans = useMemo(() => {
+    const q = planSearch.trim().toLowerCase();
+    const list = q
+      ? plans.filter(
+          (p) =>
+            p.title.toLowerCase().includes(q) ||
+            (p.splitLabel || '').toLowerCase().includes(q)
+        )
+      : plans;
+    return list.slice().sort((a, b) => a.title.localeCompare(b.title, 'pt'));
+  }, [plans, planSearch]);
+
+  const filteredClients = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    return q
+      ? clients.filter(
+          (c) => c.name.toLowerCase().includes(q) || (c.phone || '').includes(q)
+        )
+      : clients;
+  }, [clients, clientSearch]);
+
+  const toggleId = (
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+    id: string
+  ) => {
+    setter((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const selectedPlans = useMemo(
+    () => plans.filter((p) => selectedPlanIds.includes(p.id)),
+    [plans, selectedPlanIds]
+  );
+
+  const alreadyHasSelectedCount = useMemo(() => {
+    if (selectedPlans.length === 0 || selectedClientIds.length === 0) return 0;
+    const selectedLineages = new Set(
+      selectedPlans.map((p) => (p.sourcePlanId || '').trim() || p.id)
+    );
+    const affected = new Set<string>();
+    for (const p of allPlans) {
+      const cid = (p.clientId || '').trim();
+      if (!cid || !selectedClientIds.includes(cid)) continue;
+      const lineage = (p.sourcePlanId || '').trim() || p.id;
+      if (selectedLineages.has(lineage)) affected.add(cid);
+    }
+    return affected.size;
+  }, [allPlans, selectedPlans, selectedClientIds]);
+
+  const allFilteredPlansSelected =
+    filteredPlans.length > 0 &&
+    filteredPlans.every((p) => selectedPlanIds.includes(p.id));
+  const allFilteredClientsSelected =
+    filteredClients.length > 0 &&
+    filteredClients.every((c) => selectedClientIds.includes(c.id));
+  const totalCopies = selectedPlanIds.length * selectedClientIds.length;
+
+  return (
+    <Modal
+      open
+      title="Atribuir / Agendar Modelos"
+      subtitle="Seleciona 1 ou mais planos e 1 ou mais alunos"
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+    >
+      <div className="space-y-4">
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <FieldLabel>1. Modelos ({selectedPlanIds.length} selecionado(s))</FieldLabel>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedPlanIds((prev) =>
+                  allFilteredPlansSelected
+                    ? prev.filter((id) => !filteredPlans.some((p) => p.id === id))
+                    : Array.from(new Set([...prev, ...filteredPlans.map((p) => p.id)]))
+                )
+              }
+              className="text-xs font-bold text-[#FACC15] hover:underline"
+            >
+              {allFilteredPlansSelected ? 'Limpar visíveis' : 'Selecionar todos'}
+            </button>
+          </div>
+          {plans.length > 4 && (
+            <div className="relative mb-2">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A1A1AA]" />
+              <Input
+                value={planSearch}
+                onChange={(e) => setPlanSearch(e.target.value)}
+                placeholder="Filtrar modelos..."
+                className="pl-8 text-xs"
+              />
+            </div>
+          )}
+          <div className="max-h-40 overflow-y-auto rounded-xl border border-[#323238] bg-[#242429] divide-y divide-[#323238]/60">
+            {filteredPlans.length === 0 ? (
+              <p className="px-3 py-3 text-xs text-[#A1A1AA]">Sem modelos correspondentes.</p>
+            ) : (
+              filteredPlans.map((p) => {
+                const checked = selectedPlanIds.includes(p.id);
+                const itemCount = itemCountByPlanId.get(p.id) ?? 0;
+                return (
+                  <label
+                    key={p.id}
+                    className="flex cursor-pointer items-center justify-between gap-2.5 px-3 py-2 text-xs hover:bg-[#2E2E35]"
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleId(setSelectedPlanIds, p.id)}
+                        className="h-4 w-4 shrink-0 accent-[#EAB308]"
+                      />
+                      <span className="min-w-0">
+                        <span className="block truncate font-semibold text-[#F4F4F5]">
+                          {p.title}
+                        </span>
+                        {p.splitLabel && (
+                          <span className="block truncate text-[10px] text-[#A1A1AA]">
+                            {p.splitLabel}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    <span className="shrink-0 rounded-full border border-[#323238] bg-[#1B1B1E] px-2 py-0.5 text-[10px] font-semibold text-[#FACC15]">
+                      {itemCount} ex.
+                    </span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <FieldLabel>2. Alunos ({selectedClientIds.length} selecionado(s))</FieldLabel>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedClientIds((prev) =>
+                  allFilteredClientsSelected
+                    ? prev.filter((id) => !filteredClients.some((c) => c.id === id))
+                    : Array.from(new Set([...prev, ...filteredClients.map((c) => c.id)]))
+                )
+              }
+              className="text-xs font-bold text-[#FACC15] hover:underline"
+            >
+              {allFilteredClientsSelected ? 'Limpar visíveis' : 'Selecionar todos'}
+            </button>
+          </div>
+          {clients.length > 5 && (
+            <div className="relative mb-2">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A1A1AA]" />
+              <Input
+                value={clientSearch}
+                onChange={(e) => setClientSearch(e.target.value)}
+                placeholder="Filtrar aluno..."
+                className="pl-8 text-xs"
+              />
+            </div>
+          )}
+          <div className="max-h-40 overflow-y-auto rounded-xl border border-[#323238] bg-[#242429] divide-y divide-[#323238]/60">
+            {filteredClients.length === 0 ? (
+              <p className="px-3 py-3 text-xs text-[#A1A1AA]">Sem alunos correspondentes.</p>
+            ) : (
+              filteredClients.map((c) => (
+                <label
+                  key={c.id}
+                  className="flex cursor-pointer items-center justify-between gap-2.5 px-3 py-2 text-xs hover:bg-[#2E2E35]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={selectedClientIds.includes(c.id)}
+                      onChange={() => toggleId(setSelectedClientIds, c.id)}
+                      className="h-4 w-4 accent-[#EAB308]"
+                    />
+                    <span className="font-semibold text-[#F4F4F5]">{c.name}</span>
+                  </span>
+                  <StatusPill
+                    tone={
+                      normalizeTrainingType(c.trainingType) === 'PERSONALIZADO'
+                        ? 'gold'
+                        : normalizeTrainingType(c.trainingType) === 'OUTROS'
+                        ? 'neutral'
+                        : 'blue'
+                    }
+                  >
+                    {trainingTypeShortLabel(c.trainingType)}
+                  </StatusPill>
+                </label>
+              ))
+            )}
+          </div>
+          {alreadyHasSelectedCount > 0 && (
+            <p className="mt-1.5 text-[11px] text-[#FACC15]">
+              Nota: {alreadyHasSelectedCount} aluno(s) selecionado(s) já têm uma cópia de pelo menos
+              um destes modelos; será criada uma nova cópia independente.
+            </p>
+          )}
+        </div>
+
+        <AccessSchedulePicker
+          isScheduled={isScheduled}
+          onIsScheduledChange={setIsScheduled}
+          selectedDate={scheduledDate}
+          onSelectedDateChange={setScheduledDate}
+          hasActiveLimit={hasActiveLimit}
+          onHasActiveLimitChange={setHasActiveLimit}
+          activeUntilDate={activeUntilDate}
+          onActiveUntilDateChange={setActiveUntilDate}
+        />
+
+        <div className="flex justify-end gap-2 pt-2">
+          <SecondaryButton disabled={saving} onClick={onClose}>
+            Cancelar
+          </SecondaryButton>
+          <GoldButton
+            disabled={totalCopies === 0 || saving}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await onAssign(
+                  selectedPlans,
+                  selectedClientIds,
+                  isScheduled ? scheduledDate : '',
+                  hasActiveLimit ? activeUntilDate : ''
+                );
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            {saving
+              ? 'A guardar...'
+              : isScheduled
+              ? `Agendar (${totalCopies})`
+              : totalCopies > 0
+              ? `Atribuir ${selectedPlanIds.length} a ${selectedClientIds.length} aluno(s)`
+              : 'Atribuir'}
           </GoldButton>
         </div>
       </div>

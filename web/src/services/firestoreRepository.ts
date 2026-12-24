@@ -3253,6 +3253,102 @@ export async function assignWorkoutPlansToClient(
   return uniquePlans.length;
 }
 
+export async function assignWorkoutPlansToClients(
+  uid: string,
+  sourcePlans: WorkoutPlanRecord[],
+  allPlanItems: WorkoutPlanItemRecord[],
+  targetClientIds: string[],
+  availableFromDate = '',
+  activeUntilDate = ''
+): Promise<{ planCopies: number; clientCount: number }> {
+  const uniqueTargetIds = Array.from(
+    new Set(targetClientIds.map((id) => id.trim()).filter(Boolean))
+  );
+  if (uniqueTargetIds.length === 0) return { planCopies: 0, clientCount: 0 };
+
+  const uniquePlans: WorkoutPlanRecord[] = [];
+  const seenPlanIds = new Set<string>();
+  sourcePlans.forEach((plan) => {
+    if (!plan || !plan.id || seenPlanIds.has(plan.id)) return;
+    seenPlanIds.add(plan.id);
+    uniquePlans.push(plan);
+  });
+  if (uniquePlans.length === 0) return { planCopies: 0, clientCount: 0 };
+
+  const cleanFromDate = normalizeIsoDateOrEmpty(availableFromDate);
+  const cleanUntilDate = normalizeIsoDateOrEmpty(activeUntilDate);
+  const now = Date.now();
+  const itemsByPlan = new Map<string, WorkoutPlanItemRecord[]>();
+  allPlanItems.forEach((item) => {
+    if (!seenPlanIds.has(item.planId)) return;
+    const list = itemsByPlan.get(item.planId) || [];
+    list.push(item);
+    itemsByPlan.set(item.planId, list);
+  });
+
+  const writes: Array<[DocumentReference, Record<string, unknown>]> = [];
+  const affectedClients = new Set<string>();
+  let planCopies = 0;
+
+  uniqueTargetIds.forEach((targetClientId) => {
+    uniquePlans.forEach((sourcePlan) => {
+      if ((sourcePlan.clientId || '').trim() === targetClientId) return;
+      const newPlanRef = doc(subcol(uid, 'workout_plans'));
+      const lineageId = ((sourcePlan.sourcePlanId || '').trim() || sourcePlan.id).slice(0, 128);
+      writes.push([
+        newPlanRef,
+        {
+          userId: uid,
+          clientId: targetClientId,
+          title: sourcePlan.title.trim().slice(0, 120),
+          splitLabel: sourcePlan.splitLabel.trim().slice(0, 120),
+          availableFromDate: cleanFromDate,
+          activeUntilDate: cleanUntilDate,
+          sourcePlanId: lineageId,
+          createdAtMillis: now + planCopies,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      ]);
+
+      const sortedItems = (itemsByPlan.get(sourcePlan.id) || [])
+        .slice()
+        .sort((a, b) => a.orderIndex - b.orderIndex);
+
+      sortedItems.forEach((item, idx) => {
+        writes.push([
+          doc(subcol(uid, 'workout_plan_items')),
+          {
+            userId: uid,
+            planId: newPlanRef.id,
+            exerciseId: item.exerciseId,
+            exerciseName: item.exerciseName.slice(0, 120),
+            muscleGroup: item.muscleGroup.slice(0, 40),
+            sets: Math.max(1, Math.min(30, Math.round(item.sets))),
+            reps: item.reps.trim().slice(0, 40) || '10-12',
+            loadKg: item.loadKg.trim().slice(0, 40),
+            restSeconds: Math.max(0, Math.min(600, Math.round(item.restSeconds))),
+            notes: item.notes.trim().slice(0, 300),
+            orderIndex: idx,
+            supersetGroup: (item.supersetGroup || '').trim().slice(0, 40),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          },
+        ]);
+      });
+
+      affectedClients.add(targetClientId);
+      planCopies += 1;
+    });
+  });
+
+  if (planCopies === 0) return { planCopies: 0, clientCount: 0 };
+
+  await commitWrites(writes);
+  notifyBundleDirty('training');
+  return { planCopies, clientCount: affectedClients.size };
+}
+
 export async function updateWorkoutPlanSchedule(
   uid: string,
   planId: string,

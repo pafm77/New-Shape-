@@ -26,6 +26,7 @@
 | Segurança da partilha de planos / relatórios | P1 | ✅ Concluído | `win.opener = null` em `workoutPlanShare.ts` e `evolutionReportGenerator.ts` (incluído em `4cba483`) |
 | Sistema de conquistas (Web + Android) | P2 | ✅ Concluído | Subaba **Agenda \| Conquistas**, cálculo puro sem sessões futuras/canceladas/ausentes, DST-safe (incluído em `4cba483`) |
 | Versão Android 2.0.1 | P1 | ✅ Preparada (sem assinatura) | `versionCode = 2`, `versionName = "2.0.1"`, mesmo `applicationId` e `signingConfigs` (incluído em `4cba483`) |
+| Atribuição múltipla na aba Treino (PT, Web + Android) | Pedido do Pedro (24/12) | ✅ Implementado na branch isolada | **Por Aluno:** botão *Adicionar Planos ao Aluno* reutilizando `AssignExistingPlansModal`/`AssignExistingPlansDialog` (1 ou mais planos existentes → aluno). **Modelos:** botão *Atribuir / Agendar Vários* com seleção múltipla de modelos e alunos + agendamento opcional (`assignWorkoutPlansToClients`, lotes de 400). Sem alterações em regras Firebase nem em produção |
 | Documentação New Shape 2.1 (smartwatches) | Docs | ✅ Concluído (só docs) | `docs/new-shape-2.1/SMARTWATCH_INTEGRATION.md`; nada implementado |
 
 ## 3. Tarefas pendentes / bloqueadas (dependem do Pedro Machado)
@@ -46,8 +47,9 @@
 - `docs/CLOUDFLARE_WORKERS_ASSESSMENT.md`.
 - `docs/new-shape-2.1/SMARTWATCH_INTEGRATION.md`.
 - `HANDOVER_2.0.1.md` (este ficheiro).
+- **Atribuição múltipla na aba Treino (PT):** `web/src/services/firestoreRepository.ts`, `web/src/components/ClientWorkoutPlansCard.tsx`, `web/src/components/PtTrainingSection.tsx`, `app/src/main/java/com/example/data/FirestoreStudioRepository.kt`, `app/src/main/java/com/example/ui/NewShapeViewModel.kt`, `app/src/main/java/com/example/ui/screens/ClientWorkoutPlansCard.kt`, `app/src/main/java/com/example/ui/screens/PtTrainingTab.kt`.
 
-**Não alterado:** `web/src/**`, `app/**`, `firestore.rules`, `web/index.html`, `vite.config.ts`, `main`, produção.
+**Não alterado:** `firestore.rules`, `web/index.html`, `vite.config.ts`, `main`, produção.
 
 ## 5. Testes executados e resultados reais
 

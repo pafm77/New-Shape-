@@ -338,7 +338,7 @@ fun ClientWorkoutPlansCard(
 }
 
 @Composable
-private fun AssignExistingPlansDialog(
+internal fun AssignExistingPlansDialog(
     client: ClientRecord,
     allClients: List<ClientRecord>,
     clientPlans: List<WorkoutPlanRecord>,
