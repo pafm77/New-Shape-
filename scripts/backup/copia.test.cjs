@@ -8,13 +8,16 @@ const path = require('node:path');
 const { copy } = require('./copia.cjs');
 
 const TOKEN = 'chave-temporaria-ficticia';
-function setup(t, { answers = ['sim'], secrets = ['uma frase bem longa', 'uma frase bem longa'], total = 1200, gcloud, databases } = {}) {
+// 05:00 in Lisbon is late in the day the quota counts (it ends around 08:00).
+const LATE = new Date('2026-01-15T05:00:00Z');
+function setup(t, { answers = ['20', '9000', 'sim'], secrets = ['uma frase bem longa', 'uma frase bem longa'], now = LATE, gcloud, databases } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ns-home-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const calls = [];
   const printed = [];
   const deps = {
     home,
+    now: () => now,
     say: (line) => printed.push(line),
     ask: async () => answers.shift(),
     askHidden: async () => secrets.shift(),
@@ -23,24 +26,28 @@ function setup(t, { answers = ['sim'], secrets = ['uma frase bem longa', 'uma fr
       if (command.startsWith('gcloud auth print-access-token')) return `${TOKEN}\n`;
       return databases ?? 'projects/p/databases/ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c\n';
     },
-    backup: async (argv, env) => { calls.push({ argv, env }); return argv[0] === 'estimate' ? total : undefined; },
+    backup: async (argv, env) => { calls.push({ argv, env }); },
   };
   return { home, calls, printed, deps };
 }
 const modes = (calls) => calls.map((c) => c.argv[0]);
 
-test('estimates, then copies the app database into a folder outside the code', async (t) => {
+test('checks the budget, then copies the app database into a folder outside the code', async (t) => {
   const { home, calls, printed, deps } = setup(t);
   await copy(deps);
-  assert.deepEqual(modes(calls), ['estimate', 'copy']);
-  const argv = calls[1].argv;
+  assert.deepEqual(modes(calls), ['copy']);
+  const argv = calls[0].argv;
+  assert.equal(argv[argv.indexOf('--stored-mb') + 1], '20');
+  assert.equal(argv[argv.indexOf('--used-today') + 1], '9000');
+  assert.match(printed.join('\n'), /5\s120 unidades/);
+  assert.doesNotMatch(printed.join('\n'), /ainda tem muitas horas/);
   assert.ok(argv.includes('--real'));
   assert.ok(!argv.includes('--yes'), 'the tool still asks for COPIAR');
   assert.equal(argv[argv.indexOf('--project') + 1], 'gen-lang-client-0155852066');
   assert.match(argv[argv.indexOf('--database') + 1], /^ai-studio-android-newshape-/);
   assert.equal(argv[argv.indexOf('--out') + 1], path.join(home, 'newshape-backup'));
-  assert.equal(calls[1].env.NS_ACCESS_TOKEN, TOKEN);
-  assert.equal(calls[1].env.NS_BACKUP_PASSPHRASE, 'uma frase bem longa');
+  assert.equal(calls[0].env.NS_ACCESS_TOKEN, TOKEN);
+  assert.equal(calls[0].env.NS_BACKUP_PASSPHRASE, 'uma frase bem longa');
   assert.ok(!printed.join('\n').includes(TOKEN), 'the key is never shown');
 });
 
@@ -49,14 +56,27 @@ test('nothing is copied without gcloud, a matching long phrase and a yes', async
     [{ gcloud: 'missing' }, /gcloud auth login/],
     [{ secrets: ['uma frase bem longa', 'uma frase bem lonja'] }, /não são iguais/],
     [{ secrets: ['curta', 'curta'] }, /12 caracteres/],
-    [{ answers: ['não'] }, /Cancelado/],
-    [{ total: 40001 }, /40 000/],
+    [{ answers: ['20', '9000', 'não'] }, /Cancelado/],
+    [{ answers: ['20', '30000', 'sim'] }, /35 000/],
+    [{ answers: ['muitos', '9000', 'sim'] }, /--stored-mb/],
   ];
   for (const [options, message] of cases) {
     const { calls, deps } = setup(t, options);
     await assert.rejects(copy(deps), message);
     assert.ok(!modes(calls).includes('copy'), String(message));
   }
+});
+
+test('a copy early in the quota day is warned about', async (t) => {
+  const { printed, deps } = setup(t, { now: new Date('2026-01-15T11:00:00Z') });
+  await copy(deps);
+  assert.match(printed.join('\n'), /ainda tem muitas horas/);
+});
+
+test('a size typed with a comma is understood', async (t) => {
+  const { calls, deps } = setup(t, { answers: ['1,5', '0', 'sim'] });
+  await copy(deps);
+  assert.equal(calls[0].argv[calls[0].argv.indexOf('--stored-mb') + 1], '1.5');
 });
 
 test('other databases in the project are reported', async (t) => {

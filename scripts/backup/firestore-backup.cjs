@@ -6,7 +6,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const PAGE = 300;
+// Firestore Enterprise counts reads in 4 KiB units of data scanned, and without
+// indexes every query scans the whole collection. So the copy is one single query.
+const DAILY_GOAL = 35000; // of the 50 000 units a day shared by three apps
+const estimateUnits = (storedMb) => Math.ceil(storedMb * 256);
+
+function checkBudget({ storedMb, usedToday, goal = DAILY_GOAL }) {
+  const size = Number(storedMb);
+  const used = Number(usedToday);
+  if (storedMb === undefined || storedMb === '' || !(size > 0)) throw new Error('falta --stored-mb: o tamanho guardado, em MB, visto na consola');
+  if (usedToday === undefined || usedToday === '' || !(used >= 0)) throw new Error('falta --used-today: as leituras já gastas hoje pelas três bases de dados');
+  const units = estimateUnits(size);
+  const total = used + units;
+  if (total > goal) throw new Error(`Com a cópia (${units}) o dia ficaria em ${total}, acima de 35 000. Não li nada.`);
+  return { units, total };
+}
 
 function emulatorTarget(hostPort, project, database) {
   if (!/^(127\.0\.0\.1|localhost):\d+$/.test(hostPort)) throw new Error('A local emulator address is required');
@@ -29,42 +43,52 @@ async function call(target, url, body) {
     redirect: 'error',
   });
   // Response bodies can contain personal data, so only the status is reported.
-  if (!response.ok) throw new Error(`request-failed ${response.status}`);
+  if (!response.ok) throw failure(response.status);
   return response.json();
 }
+
+// No retries anywhere: a second attempt would spend the quota again.
+const failure = (status) => new Error(status === 429
+  ? 'quota-exceeded 429: a quota do dia acabou. Nada foi guardado; não repitas hoje.'
+  : `request-failed ${status}`);
 
 const url = (target, suffix) => `${target.base}/${target.prefix}${suffix}`;
 
 // One query over every collection and subcollection, including those whose
-// parent document no longer exists. It costs one read per document.
+// parent document no longer exists.
 const EVERYTHING = { from: [{ allDescendants: true }] };
 
-async function countDocuments(target) {
-  const rows = await call(target, url(target, ':runAggregationQuery'), {
-    structuredAggregationQuery: { structuredQuery: EVERYTHING, aggregations: [{ alias: 'total', count: {} }] },
+async function exportDocuments(target, { maxBytes = Infinity } = {}) {
+  const response = await fetch(url(target, ':runQuery'), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${target.token}`,
+      'Content-Type': 'application/json',
+      ...(!target.emulator && target.project ? { 'x-goog-user-project': target.project } : {}),
+    },
+    body: JSON.stringify({ structuredQuery: EVERYTHING }),
+    redirect: 'error',
   });
-  return Number(rows[0].result.aggregateFields.total.integerValue);
-}
-
-async function exportDocuments(target) {
-  const documents = [];
-  let after;
-  for (;;) {
-    const rows = await call(target, url(target, ':runQuery'), {
-      structuredQuery: {
-        ...EVERYTHING,
-        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
-        limit: PAGE,
-        ...(after ? { startAt: { values: [{ referenceValue: after }], before: false } } : {}),
-      },
-    });
-    const page = rows.filter((r) => r.document);
-    for (const { document } of page) {
-      documents.push({ path: document.name.slice(target.prefix.length + 1), fields: document.fields ?? {} });
-    }
-    if (page.length < PAGE) break;
-    after = page[page.length - 1].document.name;
+  if (!response.ok) throw failure(response.status);
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of response.body) {
+    bytes += chunk.length;
+    // Leaving the loop closes the connection.
+    if (bytes > maxBytes) throw new Error('the database is larger than declared: stopped, nothing saved');
+    chunks.push(chunk);
   }
+  let rows;
+  try {
+    rows = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new Error('incomplete answer from the database: nothing saved');
+  }
+  // A query can fail half way, after some documents were already sent.
+  const failed = rows.find((r) => r.error);
+  if (failed) throw failure(failed.error.code);
+  const documents = rows.filter((r) => r.document).map(({ document }) => (
+    { path: document.name.slice(target.prefix.length + 1), fields: document.fields ?? {} }));
   documents.sort((a, b) => (a.path < b.path ? -1 : 1));
   return { prefix: target.prefix, documents };
 }
@@ -246,10 +270,18 @@ async function main(argv, env, ask = askHidden) {
     return;
   }
 
+  // Estimating needs neither a key nor the database.
+  if (mode === 'estimate') {
+    const units = estimateUnits(Number(flags['stored-mb']));
+    if (!(units > 0)) throw new Error('falta --stored-mb: o tamanho guardado, em MB, visto na consola');
+    console.log(`A cópia gasta até cerca de ${units} unidades de leitura.`);
+    return units;
+  }
+
   let target;
   let auth;
   if (flags.real) {
-    if (mode !== 'copy' && mode !== 'estimate') throw new Error('restore and verify are emulator-only');
+    if (mode !== 'copy') throw new Error('restore and verify are emulator-only');
     if (!env.NS_ACCESS_TOKEN) throw new Error('NS_ACCESS_TOKEN is required to read a real project');
     target = { ...realTarget(project, database, env.NS_ACCESS_TOKEN), project };
     auth = realAuth(project, env.NS_ACCESS_TOKEN);
@@ -259,16 +291,20 @@ async function main(argv, env, ask = askHidden) {
     auth = env.FIREBASE_AUTH_EMULATOR_HOST && emulatorAuth(env.FIREBASE_AUTH_EMULATOR_HOST, project);
   }
 
-  if (mode === 'estimate' || mode === 'copy') {
-    const total = await countDocuments(target);
-    console.log(`Documentos: ${total}. A cópia gasta cerca de ${total} leituras das 50 000 diárias (${Math.ceil(total / 500)}%).`);
-    if (mode === 'estimate') return total;
+  if (mode === 'copy') {
+    let maxBytes = Infinity;
+    if (flags.real) {
+      const budget = checkBudget({ storedMb: flags['stored-mb'], usedToday: flags['used-today'] });
+      console.log(`A cópia gasta até cerca de ${budget.units} unidades; o dia fica em ${budget.total}.`);
+      // The answer is wordier than the stored data; ten times over means the size was wrong.
+      maxBytes = Math.max(20, Number(flags['stored-mb']) * 10) * 1024 * 1024;
+    }
     const secret = await passphrase();
     if (flags.real) {
       if (secret.length < 12) throw new Error('use a passphrase with at least 12 characters');
       if (!flags.yes && (await ask('Escreve COPIAR para ler os dados reais: ')) !== 'COPIAR') throw new Error('cancelled');
     }
-    const backup = await exportDocuments(target);
+    const backup = await exportDocuments(target, { maxBytes });
     if (auth) backup.accounts = await exportAccounts(auth);
     const saved = saveBackup(backup, out, { passphrase: secret });
     const check = loadBackup(saved, { passphrase: secret });
@@ -298,7 +334,7 @@ async function main(argv, env, ask = askHidden) {
 }
 
 module.exports = {
-  countDocuments, emulatorAuth, exportAccounts, restoreAccounts,
+  checkBudget, estimateUnits, emulatorAuth, exportAccounts, restoreAccounts,
   emulatorTarget, exportDocuments, writeDocuments, restoreDocuments, compare, brokenLinks, saveBackup, loadBackup, main,
   insideRepository, askHidden,
 };

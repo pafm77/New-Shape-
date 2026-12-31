@@ -12,7 +12,6 @@ const tool = require('./firestore-backup.cjs');
 
 const PROJECT = 'gen-lang-client-0155852066';
 const DATABASE = 'ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c';
-const LIMIT = 40000; // leaves room in the 50 000 daily free reads
 const CODE = path.resolve(__dirname, '../..');
 
 const visibleAsk = (question) => new Promise((resolve) => {
@@ -22,7 +21,7 @@ const visibleAsk = (question) => new Promise((resolve) => {
 
 async function copy(deps = {}) {
   const {
-    home = os.homedir(), say = console.log, ask = visibleAsk, askHidden = tool.askHidden,
+    home = os.homedir(), say = console.log, ask = visibleAsk, askHidden = tool.askHidden, now = () => new Date(),
     exec = (command) => execSync(command, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
     backup = (argv, env) => tool.main(argv, env, ask),
   } = deps;
@@ -49,8 +48,15 @@ async function copy(deps = {}) {
 
   const target = ['--real', '--project', PROJECT, '--database', DATABASE];
   const env = { NS_ACCESS_TOKEN: token };
-  const total = await backup(['estimate', ...target], env);
-  if (total > LIMIT) throw new Error(`São ${total} registos, mais de 40 000. Não copiei nada: avisa antes de continuar.`);
+  // The quota day ends at midnight in California, about 08:00 in Portugal.
+  const californiaHour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/Los_Angeles' }).format(now()));
+  if (californiaHour < 21) {
+    say('ATENÇÃO: o dia da quota ainda tem muitas horas pela frente. É mais seguro copiar entre as 05:00 e as 07:00.');
+  }
+  const storedMb = (await ask('Dados guardados na base New Shape, em MB (consola): ')).trim().replace(',', '.');
+  const usedToday = (await ask('Leituras já gastas hoje, somando as três bases de dados: ')).trim().replace(/\s/g, '');
+  const { units, total } = tool.checkBudget({ storedMb, usedToday });
+  say(`A cópia gasta até cerca de ${units.toLocaleString('pt-PT', { useGrouping: 'always' })} unidades; o dia fica em ${total.toLocaleString('pt-PT', { useGrouping: 'always' })} de 35 000.`);
   if ((await ask('Escreve sim para continuar: ')).trim().toLowerCase() !== 'sim') throw new Error('Cancelado. Nada foi copiado.');
 
   const first = await askHidden('Frase de cifra, 12 caracteres ou mais (não aparece ao escrever): ');
@@ -58,7 +64,7 @@ async function copy(deps = {}) {
   if (await askHidden('Repete a frase: ') !== first) throw new Error('As duas frases não são iguais. Nada foi copiado.');
 
   fs.mkdirSync(out, { recursive: true, mode: 0o700 });
-  await backup(['copy', ...target, '--out', out], { ...env, NS_BACKUP_PASSPHRASE: first });
+  await backup(['copy', ...target, '--out', out, '--stored-mb', storedMb, '--used-today', usedToday], { ...env, NS_BACKUP_PASSPHRASE: first });
   say('');
   say('Falta um passo à mão: guardar os «Parâmetros de hash da palavra-passe» da consola no gestor de palavras-passe.');
   say(`A cópia está em ${out}. Não a envies a ninguém nem a serviços de IA.`);

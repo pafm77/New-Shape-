@@ -84,18 +84,70 @@ test('a changed or damaged backup file is refused', async () => {
   assert.throws(() => tool.loadBackup(file), /checksum/);
 });
 
-test('more documents than one page are all exported once', async () => {
+/** Replaces the network for one test and records what was asked. */
+async function withFetch(fake, run) {
+  const real = global.fetch;
+  const requests = [];
+  global.fetch = (input, options) => { requests.push({ url: String(input), body: options?.body && JSON.parse(options.body) }); return fake(real, input, options); };
+  try { await run(requests); } finally { global.fetch = real; }
+}
+const answer = (body, status = 200) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+
+// Without indexes (Firestore Enterprise) each query reads the whole database, so
+// the copy must be a single query: pages or a count would each pay for it again.
+test('the copy is one single query, however many documents there are', async () => {
   await clear(DATABASE);
   const many = Array.from({ length: 750 }, (_, n) => ({ path: `users/pt/bookings/b${String(n).padStart(4, '0')}`, fields: { n: i(n) } }));
   await tool.writeDocuments(target(), many);
-  const paths = (await tool.exportDocuments(target())).documents.map((x) => x.path);
-  assert.equal(paths.length, 750);
-  assert.equal(new Set(paths).size, 750);
+  await withFetch((real, ...args) => real(...args), async (requests) => {
+    const paths = (await tool.exportDocuments(target())).documents.map((x) => x.path);
+    assert.equal(paths.length, 750);
+    assert.equal(new Set(paths).size, 750);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].body, { structuredQuery: { from: [{ allDescendants: true }] } });
+  });
 });
 
-test('the estimate counts documents without downloading them', async () => {
+test('a used-up quota stops the copy at once, without trying again', async () => {
+  await withFetch(answer({ error: { code: 429, status: 'RESOURCE_EXHAUSTED' } }, 429), async (requests) => {
+    await assert.rejects(tool.exportDocuments(target()), /quota/);
+    assert.equal(requests.length, 1);
+  });
+});
+
+test('an answer that ends in an error is never taken for a complete copy', async () => {
+  const half = [{ document: { name: `${target().prefix}/users/pt`, fields: {} } }, { error: { code: 429 } }];
+  await withFetch(answer(half), async () => { await assert.rejects(tool.exportDocuments(target()), /quota/); });
+  await withFetch(answer([{ error: { code: 503 } }]), async () => { await assert.rejects(tool.exportDocuments(target()), /request-failed 503/); });
+  await withFetch(answer('[{"document":'), async () => { await assert.rejects(tool.exportDocuments(target()), /incomplete/); });
+});
+
+test('a database much larger than declared is cut off', async () => {
   await seed();
-  assert.equal(await tool.countDocuments(target()), Object.keys(DOCS).length + 1);
+  await assert.rejects(tool.exportDocuments(target(), { maxBytes: 200 }), /larger than declared/);
+});
+
+test('the estimate comes from the stored size and reads nothing', async () => {
+  assert.equal(tool.estimateUnits(1), 256);
+  assert.equal(tool.estimateUnits(0.5), 128);
+  await withFetch((real, ...args) => real(...args), async (requests) => {
+    assert.equal(await tool.main(['estimate', '--real', '--project', 'x', '--database', 'y', '--stored-mb', '20'], {}), 5120);
+    assert.equal(requests.length, 0);
+  });
+});
+
+test('a real copy that does not fit in the day is refused before reading', async () => {
+  const copyArgs = ['copy', '--real', '--project', 'x', '--database', 'y', '--out', tmp()];
+  const env = { NS_ACCESS_TOKEN: 'chave-ficticia', NS_BACKUP_PASSPHRASE: 'frase-ficticia-longa' };
+  await withFetch((real, ...args) => real(...args), async (requests) => {
+    await assert.rejects(tool.main(copyArgs, env), /--stored-mb/);
+    await assert.rejects(tool.main([...copyArgs, '--stored-mb', '20'], env), /--used-today/);
+    await assert.rejects(tool.main([...copyArgs, '--stored-mb', '20', '--used-today', '30000'], env), /35 000/);
+    assert.equal(requests.length, 0);
+  });
+  assert.deepEqual(tool.checkBudget({ storedMb: 20, usedToday: 29880 }), { units: 5120, total: 35000 });
+  assert.throws(() => tool.checkBudget({ storedMb: 'abc', usedToday: 0 }), /--stored-mb/);
+  assert.throws(() => tool.checkBudget({ storedMb: 1, usedToday: -1 }), /--used-today/);
 });
 
 test('an encrypted backup hides its content and needs the right passphrase', async () => {
@@ -111,6 +163,15 @@ test('an encrypted backup hides its content and needs the right passphrase', asy
   bytes[bytes.length - 1] ^= 1;
   fs.writeFileSync(file, bytes);
   assert.throws(() => tool.loadBackup(file, { passphrase: 'frase-ficticia-longa' }), /passphrase|damaged/);
+});
+
+test('the copy command writes an encrypted file that reads back whole', async () => {
+  await seed();
+  const dir = tmp();
+  const env = { FIRESTORE_EMULATOR_HOST: `${host}:${port}`, NS_BACKUP_PASSPHRASE: 'frase-ficticia-longa' };
+  await tool.main(['copy', '--project', projectId, '--database', DATABASE, '--out', dir], env);
+  const [name] = fs.readdirSync(dir);
+  assert.equal(tool.loadBackup(path.join(dir, name), { passphrase: env.NS_BACKUP_PASSPHRASE }).documents.length, Object.keys(DOCS).length + 1);
 });
 
 test('accounts come back with the same identifier and password', async () => {
