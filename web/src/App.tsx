@@ -68,6 +68,7 @@ import {
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
 import { occupancyCandidates } from './services/occupancy';
+import { createRequestGate } from './services/requestGate';
 import {
   applyAssessmentsPatch,
   applyExercisesPatch,
@@ -375,7 +376,8 @@ export function App() {
   });
   const loadedBundlesRef = useRef(loadedBundles);
   loadedBundlesRef.current = loadedBundles;
-  const inFlightBundlesRef = useRef<Set<repo.SecondaryBundleKey>>(new Set());
+  // One request per module at a time, with at most one trailing refresh.
+  const bundleGate = useMemo(() => createRequestGate<repo.SecondaryBundleKey>(), []);
   const lastBookedSyncSigRef = useRef<string>('');
   const [requestedHomeSubTab, setRequestedHomeSubTab] = useState<{
     tab: PtHomeSubTab;
@@ -766,7 +768,8 @@ export function App() {
       templates: false,
       announcements: false,
     });
-    inFlightBundlesRef.current.clear();
+    bundleGate.activate();
+    loadedBundlesRef.current = { training: false, assessments: false, payments: false, templates: false, announcements: false };
     lastBookedSyncSigRef.current = '';
     setExercises([]);
     setWorkoutPlans([]);
@@ -779,7 +782,8 @@ export function App() {
     if (isExternalStudentPortal) {
       setFidelizacoes([]);
     }
-  }, [studioUid, externalScopedClientId, isExternalStudentPortal]);
+    return () => bundleGate.invalidate();
+  }, [studioUid, externalScopedClientId, isExternalStudentPortal, bundleGate]);
 
   const canFetchSecondary =
     Boolean(studioUid) &&
@@ -789,20 +793,23 @@ export function App() {
   const loadSecondaryBundle = useCallback(
     async (bundle: repo.SecondaryBundleKey, force = false) => {
       if (!canFetchSecondary || !studioUid) return;
-      if (!force && (loadedBundlesRef.current[bundle] || inFlightBundlesRef.current.has(bundle))) {
-        return;
-      }
+      if (!force && loadedBundlesRef.current[bundle]) return;
       if (bundle === 'templates' && !isStudioOwner) return;
       if (bundle === 'announcements' && !isStudioOwner) return;
       if (bundle === 'payments' && !externalScopedClientId && !isSuperAdmin) return;
 
-      inFlightBundlesRef.current.add(bundle);
+      // A change made while this module loads is fetched once, afterwards.
+      if (force && !bundleGate.queueRefresh(bundle)) return;
+      const token = bundleGate.begin(bundle);
+      if (!token) return;
+      const current = () => bundleGate.isCurrent(bundle, token);
       try {
         if (bundle === 'training') {
           const res = await repo.fetchTrainingBundle(studioUid, {
             scopedClientId: externalScopedClientId,
             includeExercises: isStudioOwner,
           });
+          if (!current()) return;
           setExercises(res.exercises);
           setWorkoutPlans(res.workoutPlans);
           setWorkoutPlanItems(res.workoutPlanItems);
@@ -810,32 +817,37 @@ export function App() {
           setWorkoutFeedback(res.workoutFeedback);
         } else if (bundle === 'assessments') {
           const list = await repo.fetchAssessmentsBundle(studioUid, externalScopedClientId);
+          if (!current()) return;
           setAssessments(list);
         } else if (bundle === 'payments') {
           if (externalScopedClientId) {
             const res = await repo.fetchStudentFinanceBundle(studioUid, externalScopedClientId);
+            if (!current()) return;
             setPayments(res.payments);
             setFidelizacoes(res.fidelizacoes);
           } else if (isSuperAdmin) {
             const list = await repo.fetchPaymentsBundle(studioUid, null);
+            if (!current()) return;
             setPayments(list);
           }
         } else if (bundle === 'templates') {
           const list = await repo.fetchTemplatesOnce(studioUid);
+          if (!current()) return;
           setTemplates(list);
         } else if (bundle === 'announcements') {
           const res = await repo.fetchPtAnnouncementsBundle(studioUid);
+          if (!current()) return;
           setStudioAnnouncements(res.studioAnnouncements);
           setAnnouncementReads(res.announcementReads);
         }
         setLoadedBundles((prev) => (prev[bundle] ? prev : { ...prev, [bundle]: true }));
       } catch (err) {
-        handleFirestoreError(err);
+        if (current()) handleFirestoreError(err);
       } finally {
-        inFlightBundlesRef.current.delete(bundle);
+        if (bundleGate.finish(bundle, token)) void loadSecondaryBundle(bundle, true);
       }
     },
-    [canFetchSecondary, studioUid, externalScopedClientId, isStudioOwner, isSuperAdmin]
+    [canFetchSecondary, studioUid, externalScopedClientId, isStudioOwner, isSuperAdmin, bundleGate]
   );
 
   const applySecondaryBundlePatch = useCallback(
@@ -879,7 +891,7 @@ export function App() {
   // Apply server-confirmed single/bounded mutations directly in memory (0 extra Firestore reads)
   useEffect(() => {
     return repo.onSecondaryBundlePatch((bundle, patch) => {
-      if (inFlightBundlesRef.current.has(bundle)) {
+      if (bundleGate.has(bundle)) {
         void loadSecondaryBundle(bundle, true);
         return;
       }
