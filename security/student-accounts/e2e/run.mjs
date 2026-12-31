@@ -77,10 +77,12 @@ const server = http.createServer(async (req, res) => {
 }).listen(8787, '127.0.0.1');
 
 // --- web app, with its Firebase module replaced by the emulator one ---
-process.env.VITE_STUDENT_AUTH_URL = WORKER;
 const from = async (name) => import(pathToFileURL(web.resolve(name)).href);
 const { createServer } = await from('vite');
-const vite = await createServer({
+const startWeb = async (accountsOn) => {
+  if (accountsOn) process.env.VITE_STUDENT_AUTH_URL = WORKER;
+  else delete process.env.VITE_STUDENT_AUTH_URL;
+  const server = await createServer({
   configFile: false,
   root: WEB,
   plugins: [(await from('@vitejs/plugin-react')).default(), (await from('@tailwindcss/vite')).default()],
@@ -91,8 +93,11 @@ const vite = await createServer({
   ] },
   server: { host: '127.0.0.1', port: 4173, strictPort: true, fs: { allow: [REPO, WEB] } },
   logLevel: 'error',
-});
-await vite.listen();
+  });
+  await server.listen();
+  return server;
+};
+let vite = await startWeb(true);
 
 const browser = await chromium.launch();
 const blocked = new Set();
@@ -111,7 +116,7 @@ async function context(options) {
 }
 const errors = [];
 const refused = [];
-const watch = (page, who) => { page.on('console', (m) => { if (/permission|insufficient/i.test(m.text())) refused.push(`${who}: ${m.text().slice(0, 200)}`); }); page.addLocatorHandler(page.getByRole('button', { name: /Bom Ano Novo/ }), (popup) => popup.click()); page.addLocatorHandler(page.getByRole('button', { name: 'Li e compreendi' }), (popup) => popup.click({ timeout: 1000 }).catch(() => {}), { noWaitAfter: true }); page.on('pageerror', (e) => errors.push(`${who}: ${e.message}`)); page.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|Failed to load resource/.test(m.text())) errors.push(`${who}: ${m.text().slice(0, 200)}`); }); };
+const watch = (page, who) => { page.on('console', (m) => { if (/permission|insufficient/i.test(m.text())) refused.push(`${who}: ${m.text().slice(0, 200)}`); }); page.addLocatorHandler(page.getByRole('button', { name: /Bom Ano Novo/ }), (popup) => popup.click()); page.addLocatorHandler(page.getByRole('button', { name: 'Li e compreendi' }), (popup) => popup.click({ timeout: 1000 }).catch(() => {}), { noWaitAfter: true }); page.on('pageerror', (e) => errors.push(`${who}: ${e.message}`)); page.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|Failed to load resource|WebSocket connection to 'ws:\/\/127\.0\.0\.1:4173/.test(m.text())) errors.push(`${who}: ${m.text().slice(0, 200)}`); }); };
 const phoneContext = () => context({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const tab = (page, name) => page.getByLabel('Navegação do aluno').getByRole('button', { name }).click();
 const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
@@ -235,7 +240,20 @@ try {
   check('the two new links sit below the current ones', true);
 
   // Last step of the transition: the trainer closes the old shared access.
-  await env.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc(`users/${PT}/studio_flags/auth`).set({ legacyAccess: false }); });
+  await pt.getByRole('button', { name: 'Ver estado' }).click();
+  await pt.getByText('1 de 2 alunos ativos já têm conta').waitFor();
+  const panel = await pt.locator('body').innerText();
+  check('the trainer sees who still has no account', panel.includes('Ainda sem conta: Bruno Ficticio') && panel.includes('Link antigo: aberto'));
+  pt.once('dialog', (d) => d.accept('fechar o quê'));
+  await pt.getByRole('button', { name: 'Fechar o link antigo' }).click();
+  await pt.waitForTimeout(1000);
+  const flag = async () => { let data; await env.withSecurityRulesDisabled(async (ctx) => { data = (await ctx.firestore().doc(`users/${PT}/studio_flags/auth`).get()).data(); }); return data; };
+  check('closing needs the word typed exactly', (await flag()) === undefined);
+  pt.once('dialog', (d) => d.accept('FECHAR'));
+  await pt.getByRole('button', { name: 'Fechar o link antigo' }).click();
+  await pt.getByText('Link antigo: fechado').waitFor();
+  await shot(pt, 'pt-transicao');
+  check('the trainer closes the old link from the app', (await flag())?.legacyAccess === false);
   await second.reload();
   await second.getByRole('heading', { name: 'Entrar' }).waitFor();
   check('a password change ends the sessions on other devices', true);
@@ -321,6 +339,71 @@ try {
   for (const name of ['Agenda', 'Treino', 'Avaliação']) { await tab(second, name); await second.waitForTimeout(1200); }
   check('confirms the studio notice', (await stored('announcement_reads')).some((r) => r.clientId === 'ana'));
   check('nothing is refused while browsing every tab', refused.length === 0, [...new Set(refused)].slice(0, 3).join(' | '));
+
+  // An activated student must never be taken for someone asking to be a trainer.
+  const trainerRequests = async () => (await stored0('pt_accounts')).length;
+  const stored0 = async (col) => { let docs; await env.withSecurityRulesDisabled(async (ctx) => { docs = (await ctx.firestore().collection(col).get()).docs; }); return docs; };
+  const signInStudent = async (page, password) => {
+    await page.goto(`${APP}/aluno/entrar?pt=${PT}`);
+    await page.getByLabel('Número de telemóvel').fill('910000001');
+    await page.locator('input[autocomplete=current-password]').fill(password);
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await page.getByRole('button', { name: 'Definições' }).waitFor();
+  };
+  await second.goto(`${APP}/painel`);
+  await second.waitForTimeout(2500);
+  check('a student opening the trainer address creates no trainer request', await trainerRequests() === 1
+    && !(await second.locator('body').innerText()).includes('A aguardar confirmação'));
+
+  // Rollback: the same build with the feature switched off, old access still closed.
+  await signInStudent(second, 'palavra-nova-22');
+  await vite.close();
+  vite = await startWeb(false);
+  await second.goto(`${APP}/`);
+  await second.waitForTimeout(3000);
+  await shot(second, 'reversao-inicio');
+  check('rollback: the activated device creates no trainer request', await trainerRequests() === 1
+    && !(await second.locator('body').innerText()).includes('A aguardar confirmação'));
+  await second.goto(`${APP}/aluno?pt=${PT}&code=codigo-ficticio-123`);
+  await second.waitForTimeout(4000);
+  await shot(second, 'reversao-link-antigo');
+  const afterRollback = await second.locator('body').innerText();
+  check('rollback: the closed link shows nobody else\'s data', !afterRollback.includes('Bruno') && !afterRollback.includes('Plano do Bruno'));
+  check('rollback: still no trainer request', await trainerRequests() === 1);
+
+  // Forward again: the same phone and password, the same data.
+  await vite.close();
+  vite = await startWeb(true);
+  await signInStudent(second, 'palavra-nova-22');
+  await tab(second, 'Treino');
+  await second.getByText(/Plano Ficticio/).first().waitFor();
+  check('switched back on: the student signs in and keeps the plans', true);
+
+  // Assisted recovery: identity checked by the trainer, a new invite, a new password.
+  await pt.goto(`${APP}/painel`);
+  await pt.getByRole('button', { name: /Alunos/ }).first().click();
+  await pt.getByText('Ana Ficticia').first().click();
+  outgoing.length = 0;
+  await pt.getByRole('button', { name: 'Repor acesso sem e-mail' }).click();
+  check('assisted recovery asks how the identity was checked first', outgoing.length === 0 && await pt.getByRole('button', { name: 'Confirmei presencialmente' }).count() === 1);
+  await shot(pt, 'pt-repor');
+  const reset = pt.waitForEvent('popup');
+  await pt.getByRole('button', { name: 'Confirmei presencialmente' }).click();
+  await reset;
+  for (let n = 0; n < 40 && !outgoing.length; n += 1) await pt.waitForTimeout(250);
+  const newInvite = /(http\S+\/aluno\/convite\S+)/.exec(outgoing.length ? new URL(outgoing[0]).searchParams.get('text') : '')?.[1];
+  check('the new invite goes to the phone on the record', Boolean(newInvite) && outgoing[0].includes('351910000001'));
+  await second.waitForTimeout(1500);
+  const fresh = await (await phoneContext()).newPage(); watch(fresh, 'reposto');
+  await fresh.goto(newInvite);
+  await fresh.getByLabel('Número de telemóvel').fill('910000001');
+  await fresh.getByLabel('Palavra-passe', { exact: false }).first().fill('palavra-reposta-33');
+  await fresh.getByLabel('Repetir palavra-passe').fill('palavra-reposta-33');
+  await fresh.getByRole('button', { name: 'Ativar conta' }).click();
+  await fresh.getByRole('button', { name: 'Definições' }).waitFor();
+  await tab(fresh, 'Treino');
+  await fresh.getByText(/Plano Ficticio/).first().waitFor();
+  check('after recovery the same record and plans are there', true);
 } catch (error) {
   check('run finished', false, error.message.split('\n')[0]);
   for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: `${SHOTS}/falha-${browser.contexts().indexOf(c)}-${i}.png` }).catch(() => {});

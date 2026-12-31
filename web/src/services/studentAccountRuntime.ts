@@ -8,7 +8,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { STUDENT_AUTH_URL } from './studentAccountMode';
-import { accessLink, createStudentAccounts, inviteLink, registrationLink } from './studentAccounts';
+import { accessLink, createStudentAccounts, inviteLink, registrationLink, type Verification } from './studentAccounts';
 import { createStudentAuthClient, type StudentAuthClient } from './studentAuthClient';
 
 // Named imports only, so the rest of the Firebase SDK can still be left out of the bundle.
@@ -48,6 +48,13 @@ export function trainerAccounts(studio: string) {
     async activationLink(siteUrl: string, clientId: string) {
       return inviteLink(siteUrl, studio, await accounts.issueActivationInvite(db, studio, clientId));
     },
+    async resetLink(siteUrl: string, clientId: string, verifiedBy: Verification) {
+      const secret = await accounts.resetAccess(db, studio, clientId, verifiedBy);
+      await sync(clientId); // the old phone entry goes now
+      return inviteLink(siteUrl, studio, secret);
+    },
+    status: () => accounts.transitionStatus(db, studio),
+    closeSharedAccess: () => accounts.closeSharedAccess(db, studio),
     async revoke(clientId: string) {
       await accounts.revokeAccess(db, studio, clientId);
       await sync(clientId);

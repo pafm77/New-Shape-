@@ -9,7 +9,8 @@ const bound = (name) => async (...args) => (await load()).createStudentAccounts(
 const link = (name) => async (...args) => (await load())[name](...args);
 
 module.exports = Object.fromEntries([
-  ...['issueActivationInvite', 'issueRegistrationInvite', 'revokeAccess', 'backfillPhoneIndex', 'activateAccount', 'registerStudent']
+  ...['issueActivationInvite', 'issueRegistrationInvite', 'revokeAccess', 'backfillPhoneIndex', 'activateAccount', 'registerStudent',
+    'resetAccess', 'transitionStatus', 'closeSharedAccess']
     .map((name) => [name, bound(name)]),
   ...['accessLink', 'inviteLink', 'registrationLink', 'storedPhone'].map((name) => [name, link(name)]),
 ]);

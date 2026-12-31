@@ -754,7 +754,11 @@ service cloud.firestore {
           getAfter(grantPath(userId)).data.clientId == request.resource.data.clientId);
       }
       match /studio_flags/{flag} {
-        allow read, write: if isOwner(userId);
+        allow read: if isOwner(userId);
+        // The app can close the old shared access and never reopen it. Reopening
+        // is a deliberate act of the project owner in the console.
+        allow create, update: if isOwner(userId) && (flag != 'auth' || request.resource.data.legacyAccess == false);
+        allow delete: if isOwner(userId) && flag != 'auth';
         // A device using the old shared link may learn that it closed (one boolean).
         allow get: if flag == 'auth' && isSignedIn() &&
           exists(/databases/$(database)/documents/users/$(userId)/portal_members/$(request.auth.uid));

@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { trainerAccounts } from '../services/studentAccountRuntime';
 import { StudentAccountLinks } from './StudentAccountLinks';
+import { StudentTransitionPanel } from './StudentTransitionPanel';
 import { scrollPageToTop } from './ScrollToTopButton';
 import {
   AlertTriangle,
@@ -3174,6 +3175,13 @@ export const PortalLinksCard: React.FC<{
             accessLink={accounts.accessLink(settings.siteBaseUrl)}
             onCreateInvite={() => accounts.registrationLink(settings.siteBaseUrl)}
             onOpenWhatsApp={onOpenWhatsApp}
+            onBanner={onBanner}
+          />
+        )}
+        {accounts && (
+          <StudentTransitionPanel
+            loadStatus={accounts.status}
+            closeSharedAccess={accounts.closeSharedAccess}
             onBanner={onBanner}
           />
         )}

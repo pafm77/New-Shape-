@@ -1,7 +1,8 @@
 /** Trainer actions on one student record: activation invite and access removal. */
 import React, { useState } from 'react';
-import { KeyRound, MessageCircle } from 'lucide-react';
+import { KeyRound, MessageCircle, RotateCcw } from 'lucide-react';
 import { trainerAccounts } from '../services/studentAccountRuntime';
+import type { Verification } from '../services/studentAccounts';
 import type { ClientRecord } from '../types/studio';
 import { buildWhatsAppUrl } from '../data/seedCatalog';
 import { GoldButton, SecondaryButton } from './UiPrimitives';
@@ -13,6 +14,7 @@ export const StudentAccountActions: React.FC<{
   onBanner: (msg: string) => void;
 }> = ({ uid, client, siteUrl, onBanner }) => {
   const [busy, setBusy] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const accounts = trainerAccounts(uid);
   if (!accounts || !client.active) return null;
 
@@ -29,12 +31,12 @@ export const StudentAccountActions: React.FC<{
     }
   };
 
-  const send = () => {
+  const sendInvite = (createLink: () => Promise<string>) => {
     // Opened on the click itself: browsers block windows opened after a wait.
     const tab = window.open('', '_blank');
     void run(async () => {
       try {
-        const link = await accounts.activationLink(siteUrl, client.id);
+        const link = await createLink();
         const url = buildWhatsAppUrl(client.phone, `Olá ${client.name.split(' ')[0]}! Ativa a tua conta New Shape (válido 7 dias): ${link}`, false);
         if (tab) {
           tab.opener = null;
@@ -47,6 +49,12 @@ export const StudentAccountActions: React.FC<{
         throw error;
       }
     });
+  };
+  const send = () => sendInvite(() => accounts.activationLink(siteUrl, client.id));
+  // For a student with no usable e-mail. No password is ever seen or set here.
+  const recover = (verifiedBy: Verification) => {
+    setRecovering(false);
+    sendInvite(() => accounts.resetLink(siteUrl, client.id, verifiedBy));
   };
   const revoke = () => run(async () => {
     if (!window.confirm(`Retirar o acesso da conta de ${client.name}? A ficha e os dados mantêm-se. Depois podes enviar um novo convite.`)) return;
@@ -62,11 +70,28 @@ export const StudentAccountActions: React.FC<{
           <MessageCircle className="h-4 w-4" />
           Enviar convite de ativação
         </GoldButton>
+        <SecondaryButton onClick={() => setRecovering(true)} disabled={busy}>
+          <RotateCcw className="h-4 w-4" />
+          Repor acesso sem e-mail
+        </SecondaryButton>
         <SecondaryButton onClick={revoke} disabled={busy}>
           <KeyRound className="h-4 w-4" />
           Retirar acesso
         </SecondaryButton>
       </div>
+      {recovering && (
+        <div className="space-y-2 border-t border-[#323238] pt-2">
+          <p className="text-xs text-[#F4F4F5]">
+            Antes de continuar, confirma que é mesmo {client.name.split(' ')[0]}. Um pedido por mensagem não chega.
+            A conta antiga perde o acesso e o novo convite segue para {client.phone}.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <SecondaryButton onClick={() => recover('presencial')}>Confirmei presencialmente</SecondaryButton>
+            <SecondaryButton onClick={() => recover('videochamada')}>Confirmei por videochamada</SecondaryButton>
+            <SecondaryButton onClick={() => setRecovering(false)}>Cancelar</SecondaryButton>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

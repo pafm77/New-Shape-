@@ -251,6 +251,29 @@ test('a deactivated or re-versioned record closes access', async () => {
   await assertSucceeds(fsdk.getDocFromServer(ref(ana.db, 'clients', 'ana')));
 });
 
+test('assisted recovery needs a verified identity and keeps the record', async () => {
+  await assert.rejects(lib.resetAccess(await asOwner(), STUDIO, 'ana'), /identity-not-verified/);
+  await assert.rejects(lib.resetAccess(await asOwner(), STUDIO, 'ana', 'mensagem'), /identity-not-verified/);
+  const before = await snapshot();
+  const secret = await lib.resetAccess(await asOwner(), STUDIO, 'ana', 'presencial');
+  const invite = (await fsdk.getDoc(ref(await asOwner(), 'invites', secret))).data();
+  assert.deepEqual([invite.type, invite.clientId, invite.recovery], ['claim', 'ana', 'presencial']);
+  const again = await student('ana-reposta@example.invalid');
+  await lib.activateAccount(again.db, STUDIO, again.uid, secret, '910000001');
+  await assertSucceeds(list(again.db, 'payments', 'clientId', 'ana'));
+  assert.deepEqual(await snapshot(), before);
+});
+
+test('the trainer sees who is still missing and closes the old link', async () => {
+  const owner = await asOwner();
+  const open = await lib.transitionStatus(owner, STUDIO);
+  assert.equal(open.sharedAccessOpen, true);
+  assert.equal(open.activated + open.pending.length, open.active);
+  assert.ok(open.activated >= 2 && open.pending.includes('Duarte Ficticio'), JSON.stringify(open));
+  await lib.closeSharedAccess(owner, STUDIO);
+  assert.equal((await lib.transitionStatus(owner, STUDIO)).sharedAccessOpen, false);
+});
+
 test('every record that existed before is byte-identical afterwards', async () => {
   const now = await snapshot();
   for (const [key, value] of Object.entries(baseline)) assert.equal(now[key], value, key);

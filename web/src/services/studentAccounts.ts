@@ -11,6 +11,17 @@ type Batch = FirestoreModule.WriteBatch;
 
 const INVITE_DAYS = 7;
 
+/** How the trainer checked who is asking before giving access again. */
+export const VERIFICATIONS = ['presencial', 'videochamada'] as const;
+export type Verification = (typeof VERIFICATIONS)[number];
+
+export interface TransitionStatus {
+  sharedAccessOpen: boolean;
+  active: number;
+  activated: number;
+  pending: string[]; // names of active students without an account
+}
+
 const newId = () =>
   btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -57,14 +68,14 @@ export function createStudentAccounts(fs: typeof FirestoreModule) {
     await batch.commit();
   }
 
-  async function issueActivationInvite(db: Db, studio: string, clientId: string, days?: number) {
+  async function issueActivationInvite(db: Db, studio: string, clientId: string, days?: number, extra: Record<string, unknown> = {}) {
     const client = await getDoc(at(db, studio, 'clients', clientId));
     if (!client.exists()) throw new Error('unknown-client');
     const accessVersion = client.data().accessVersion ?? 0;
     const phone = toE164(String(client.data().phone ?? ''));
     if (!phone) throw new Error('client-phone-invalid'); // the trainer fixes the record first
     await cancelInvites(db, studio, clientId);
-    const secret = await issueInvite(db, studio, { type: 'claim', clientId, accessVersion }, days);
+    const secret = await issueInvite(db, studio, { type: 'claim', clientId, accessVersion, ...extra }, days);
     // Readable by the trainer and by the rules only.
     await setDoc(at(db, studio, 'invite_checks', secret), { phone });
     return secret;
@@ -84,6 +95,35 @@ export function createStudentAccounts(fs: typeof FirestoreModule) {
     await batch.commit();
     return true;
   }
+
+  /**
+   * Assisted recovery, for a student with no usable email. The trainer never sees
+   * or sets a password: the old account loses access and a new invite follows.
+   */
+  async function resetAccess(db: Db, studio: string, clientId: string, verifiedBy?: Verification) {
+    if (!verifiedBy || !VERIFICATIONS.includes(verifiedBy)) throw new Error('identity-not-verified');
+    await revokeAccess(db, studio, clientId);
+    return issueActivationInvite(db, studio, clientId, undefined, { recovery: verifiedBy });
+  }
+
+  /** Who already has an account, and whether the old shared link still works. */
+  async function transitionStatus(db: Db, studio: string): Promise<TransitionStatus> {
+    const clients = await getDocs(collection(db, 'users', studio, 'clients'));
+    const accounts = new Set((await getDocs(collection(db, 'users', studio, 'client_accounts'))).docs.map((d) => d.id));
+    const flag = await getDoc(at(db, studio, 'studio_flags', 'auth'));
+    const active = clients.docs.filter((d) => d.data().active !== false);
+    const pending = active.filter((d) => !accounts.has(d.id)).map((d) => String(d.data().name ?? d.id)).sort();
+    return {
+      sharedAccessOpen: flag.data()?.legacyAccess !== false,
+      active: active.length,
+      activated: active.length - pending.length,
+      pending,
+    };
+  }
+
+  /** From here on, only individual accounts. The rules do not let the app undo it. */
+  const closeSharedAccess = (db: Db, studio: string) =>
+    setDoc(at(db, studio, 'studio_flags', 'auth'), { legacyAccess: false, closedAt: serverTimestamp() });
 
   /** Run once before registration opens. Only creates index documents. */
   async function backfillPhoneIndex(db: Db, studio: string) {
@@ -145,5 +185,6 @@ export function createStudentAccounts(fs: typeof FirestoreModule) {
 
   return {
     issueActivationInvite, issueRegistrationInvite, revokeAccess, backfillPhoneIndex, activateAccount, registerStudent,
+    resetAccess, transitionStatus, closeSharedAccess,
   };
 }

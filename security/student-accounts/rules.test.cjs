@@ -173,6 +173,8 @@ test('a record from before the active field still counts as active', async () =>
   await assertSucceeds(mine(as('uid_ana'), 'payments', 'ana'));
 });
 
+const reopen = () => env.withSecurityRulesDisabled((ctx) => fsdk.setDoc(ref(ctx.firestore(), 'studio_flags', 'auth'), { legacyAccess: true }));
+
 test('the old shared access keeps working until the trainer closes it', async () => {
   const old = as('uid_antigo');
   await assertSucceeds(fsdk.getDoc(ref(old, 'clients', 'bruno')));
@@ -184,8 +186,13 @@ test('the old shared access keeps working until the trainer closes it', async ()
   await assertFails(mine(old, 'payments', 'bruno'));
   await assertFails(fsdk.getDocs(col(old, 'sessions')));
   await assertSucceeds(mine(as('uid_ana'), 'payments', 'ana'));
-  // Reversible: the trainer can open it again.
-  await assertSucceeds(fsdk.setDoc(ref(as(PT), 'studio_flags', 'auth'), { legacyAccess: true }));
+  // One way from the app: a rollback or a stolen session cannot expose the data again.
+  await assertFails(fsdk.setDoc(ref(as(PT), 'studio_flags', 'auth'), { legacyAccess: true }));
+  await assertFails(fsdk.setDoc(ref(as(PT), 'studio_flags', 'auth'), {}));
+  await assertFails(fsdk.updateDoc(ref(as(PT), 'studio_flags', 'auth'), { legacyAccess: fsdk.deleteField() }));
+  await assertFails(fsdk.deleteDoc(ref(as(PT), 'studio_flags', 'auth')));
+  // The owner of the project can still reopen it in the console, which skips the rules.
+  await reopen();
   await assertSucceeds(mine(old, 'payments', 'bruno'));
 });
 
@@ -196,7 +203,6 @@ test('an old device can learn that the shared access closed, and nothing else', 
   await assertFails(fsdk.getDoc(ref(old, 'studio_flags', 'registration')));
   await assertFails(fsdk.getDocs(col(old, 'studio_flags')));
   await assertFails(fsdk.getDoc(ref(as('uid_stranger'), 'studio_flags', 'auth')));
-  await fsdk.setDoc(ref(as(PT), 'studio_flags', 'auth'), { legacyAccess: true });
 });
 
 test('the app can look up its own notice confirmation before creating it', async () => {

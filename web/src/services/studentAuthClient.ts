@@ -5,9 +5,10 @@
 import type * as AuthModule from 'firebase/auth';
 import type * as FirestoreModule from 'firebase/firestore';
 import { toE164 } from './phone.ts';
+import { ACCOUNT_UID_KEY, NO_EMAIL_DOMAIN } from './studentSessionMarker.ts';
 import { createStudentAccounts } from './studentAccounts.ts';
 
-export const PLACEHOLDER_DOMAIN = '@sem-email.invalid'; // students without email
+export const PLACEHOLDER_DOMAIN = NO_EMAIL_DOMAIN;
 export const MIN_PASSWORD = 8;
 
 export type StudentAuthCode =
@@ -55,6 +56,11 @@ export function createStudentAuthClient(deps: Dependencies) {
   const PENDING_LINK = `newshape_account_link_${studio}`;
   const SESSION = `newshape_account_session_${studio}`;
   const at = (name: string, id: string) => fsFns.doc(db, 'users', studio, name, id);
+  // Never the trainer: their own session must stay usable on this device.
+  const markAccount = () => {
+    const uid = auth.currentUser?.uid;
+    if (uid && uid !== studio) storage.setItem(ACCOUNT_UID_KEY, uid);
+  };
 
   async function call(path: string, body: Record<string, unknown>, token?: string): Promise<Record<string, unknown>> {
     let response: Response;
@@ -129,6 +135,7 @@ export function createStudentAuthClient(deps: Dependencies) {
     } catch (error) {
       throw translate(error);
     }
+    markAccount();
     const current = await session();
     if (!current) {
       await signOut();
@@ -156,6 +163,7 @@ export function createStudentAuthClient(deps: Dependencies) {
         return fail('email-in-use');
       }
     }
+    markAccount();
     const uid = auth.currentUser!.uid;
     let clientId: string;
     try {

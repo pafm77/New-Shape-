@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ACCOUNT_UID_KEY, isAccountUser } from './services/studentSessionMarker';
 import { accountEntry } from './services/studentAccountMode';
 import { sharedAccessClosed } from './services/studentAccountRuntime';
 import {
@@ -300,6 +301,9 @@ export function App() {
   const [authInfo, setAuthInfo] = useState<string | null>(null);
 
   const isPortalAuthAccount = Boolean(authUser?.email?.endsWith('@portal.newshape.local'));
+  // A student account session is only used on the account screens. Anywhere else
+  // (trainer address, feature switched off) it is signed out, never a new trainer.
+  const isAccountSession = !account && isAccountUser(authUser, safeGetStorage(ACCOUNT_UID_KEY));
   const hasStudentInviteParams = Boolean(pathInfo.portalPtUid && (pathInfo.portalCode || account));
   const isStudentRoute =
     pathInfo.routeType === 'STUDENT' ||
@@ -447,11 +451,11 @@ export function App() {
   // Keep PT manifest & last mode synced for real PT accounts
   useEffect(() => {
     if (isExternalStudentPortal) return;
-    if (pathInfo.routeType === 'PT' || (authUser && !isPortalAuthAccount)) {
+    if (pathInfo.routeType === 'PT' || (authUser && !isPortalAuthAccount && !isAccountSession)) {
       safeSetStorage(LS_LAST_MODE, 'PT');
       syncPtPwaManifest();
     }
-  }, [isExternalStudentPortal, pathInfo.routeType, authUser, isPortalAuthAccount]);
+  }, [isExternalStudentPortal, pathInfo.routeType, authUser, isPortalAuthAccount, isAccountSession]);
 
   // Never trap an orphan @portal.newshape.local student session inside the PT login/approval flow
   useEffect(() => {
@@ -460,9 +464,13 @@ export function App() {
     }
   }, [authReady, isPortalAuthAccount, hasStudentInviteParams, pathInfo.routeType]);
 
+  useEffect(() => {
+    if (authReady && isAccountSession) signOut(auth).catch(() => {});
+  }, [authReady, isAccountSession]);
+
   // Automatic portal session & studio join when opening a Student Link (/aluno?pt=...&code=...)
   useEffect(() => {
-    if (!authReady || !isExternalStudentPortal || account) return;
+    if (!authReady || !isExternalStudentPortal || account || isAccountSession) return;
     let cancelled = false;
 
     const connectPortal = async () => {
@@ -549,14 +557,14 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, isExternalStudentPortal, pathInfo.portalPtUid, pathInfo.portalCode]);
+  }, [authReady, isExternalStudentPortal, pathInfo.portalPtUid, pathInfo.portalCode, isAccountSession]);
 
   const studioUid = useMemo(() => {
     if (isExternalStudentPortal) {
       return portalJoinState === 'joined' ? pathInfo.portalPtUid : '';
     }
-    return authUser?.uid || '';
-  }, [isExternalStudentPortal, portalJoinState, pathInfo.portalPtUid, authUser?.uid]);
+    return isAccountSession ? '' : authUser?.uid || '';
+  }, [isExternalStudentPortal, portalJoinState, pathInfo.portalPtUid, authUser?.uid, isAccountSession]);
 
   const isStudioOwner = Boolean(authUser && studioUid && authUser.uid === studioUid);
 
@@ -582,7 +590,7 @@ export function App() {
 
   // Register/sync PT account & approval status (external student portal accounts never touch pt_accounts)
   useEffect(() => {
-    if (isExternalStudentPortal || !authUser) {
+    if (isExternalStudentPortal || !authUser || isAccountSession) {
       setOwnPtAccount(null);
       setPtAccountReady(true);
       setAllPtAccounts([]);
@@ -635,7 +643,7 @@ export function App() {
       unsubOwn();
       unsubAll();
     };
-  }, [isExternalStudentPortal, authUser, isSuperAdmin]);
+  }, [isExternalStudentPortal, authUser, isSuperAdmin, isAccountSession]);
 
   const isPtApproved = isSuperAdmin || ownPtAccount?.status === 'APPROVED';
   const externalScopedClientId = isExternalStudentPortal ? studentId : null;
@@ -1291,7 +1299,7 @@ export function App() {
   }
 
   // PT Registration Approval Gate (non-admin PTs must be approved by pafm77pedrinho77@gmail.com)
-  if (!isExternalStudentPortal && authUser && isPortalAuthAccount) {
+  if (!isExternalStudentPortal && authUser && (isPortalAuthAccount || isAccountSession)) {
     return (
       <div className="min-h-screen bg-[#121214] flex items-center justify-center text-sm text-[#A1A1AA]">
         A preparar acesso...
