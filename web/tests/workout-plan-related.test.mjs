@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findRelatedWorkoutPlans } from '../src/types/studio.ts';
+import { findRelatedWorkoutPlans, newPlanGroupId } from '../src/types/studio.ts';
 
 // Fictional data only. "Related" decides what "Apagar da plataforma" deletes.
 const plan = (id, clientId, overrides = {}) => ({
@@ -43,11 +43,18 @@ test('group plans sharing a grp_ lineage stay related', () => {
   assert.deepEqual(relatedIds(a, [a, b]), ['a', 'b']);
 });
 
-test('legacy copies written in the same batch (no sourcePlanId) stay related', () => {
+// A shared creation time is not proof of a link: copies without sourcePlanId stay.
+test('plans without lineage are never related, not even with the same creation time', () => {
   const a = plan('a', 'aluno_a', { sourcePlanId: undefined, createdAtMillis: 7_000 });
   const b = plan('b', 'aluno_b', { sourcePlanId: undefined, createdAtMillis: 7_000 });
-  const later = plan('later', 'aluno_c', { sourcePlanId: undefined, createdAtMillis: 9_000 });
-  assert.deepEqual(relatedIds(a, [a, b, later]), ['a', 'b']);
+  assert.deepEqual(relatedIds(a, [a, b]), ['a']);
+  assert.deepEqual(relatedIds(b, [a, b]), ['b']);
+});
+
+test('two groups created in the same millisecond get different lineage ids', () => {
+  const ids = new Set(Array.from({ length: 50 }, () => newPlanGroupId(1_000)));
+  assert.equal(ids.size, 50);
+  for (const id of ids) assert.match(id, /^grp_1000_[a-z0-9]{6,}$/);
 });
 
 test('a shared timestamp alone does not relate plans with different names', () => {
@@ -63,15 +70,7 @@ test('a missing creation timestamp is never treated as the same batch', () => {
   assert.deepEqual(relatedIds(a, [a, b]), ['a']);
 });
 
-// The only writers that stamp several copies with one createdAtMillis
-// (group creation and "assign to students") always target different students.
-test('same name and timestamp for one student is ambiguous and kept apart', () => {
-  const a = plan('a', 'aluno_a');
-  const b = plan('b', 'aluno_a');
-  assert.deepEqual(relatedIds(a, [a, b]), ['a']);
-});
-
-test('an unassigned model is never related to a student plan by timestamp', () => {
+test('an unassigned model is never related to a student plan by name or time', () => {
   const model = plan('model', '');
   const assigned = plan('assigned', 'aluno_a');
   assert.deepEqual(relatedIds(model, [model, assigned]), ['model']);
