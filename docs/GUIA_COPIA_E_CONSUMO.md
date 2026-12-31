@@ -2,22 +2,25 @@
 
 Duas partes. A primeira é só olhar. A segunda **só lê** os dados; não muda nada.
 
-## Parte 1: consumo (5 minutos, só no browser)
+## Parte 1: ver os números (5 minutos, só no browser)
 
-1. Abre <https://console.firebase.google.com> e o projeto da New Shape.
-2. Canto inferior esquerdo: o plano diz **Spark** ou **Blaze**? Anota.
-3. Menu **Firestore Database** → escolhe a base `ai-studio-…` → **Utilização**.
-4. Escolhe 30 dias. Anota as **leituras** e **escritas** de um dia normal e do dia
-   mais alto.
-5. Só se for Blaze: em **Utilização e faturação**, anota o valor faturado.
+O plano (Spark, Enterprise, quota partilhada com a Leonidaa e a Vice City) já
+está confirmado. Faltam dois números, no dia da cópia:
 
-Envia-me só esses números. Os nomes dos menus podem variar um pouco.
-[Porque é que o plano importa](CONSUMO_FIREBASE.md#confirmar-primeiro-o-plano).
+1. Abre <https://console.firebase.google.com> e o projeto.
+2. **Firestore Database** → base `ai-studio-…` da New Shape → **Utilização**.
+   Anota os **dados guardados**, em MB.
+3. Na mesma página, anota as **leituras de hoje**. Repete nas bases da Leonidaa e
+   da Vice City e **soma as três**.
+
+Se não encontrares o tamanho dos dados, não faças a cópia: envia-me uma captura
+dessa página. Os nomes dos menus podem variar.
 
 ## Parte 2: cópia de segurança (20 minutos, no teu computador)
 
-Faz a parte 1 primeiro. Escolhe uma hora sem alunos a usar a app. O computador
-deve ter palavra-passe e o disco cifrado: a cópia tem dados de saúde.
+**Quando:** entre as **05:00 e as 07:00** (hora de Portugal). O dia da quota acaba
+por volta das 08:00, por isso a essa hora já se sabe quanto foi gasto. O
+computador deve ter palavra-passe e o disco cifrado: a cópia tem dados de saúde.
 
 **Uma vez só:** instala o [Node.js 22](https://nodejs.org) e o
 [Google Cloud CLI](https://cloud.google.com/sdk/docs/install).
@@ -39,7 +42,9 @@ node scripts/backup/copia.cjs
 ```
 
 5. Responde ao que aparece:
-   - mostra quantos registos há → escreve `sim`;
+   - **dados guardados**, em MB (parte 1);
+   - **leituras já gastas hoje**, somando as três bases;
+   - mostra o custo da cópia → escreve `sim`;
    - **frase de cifra**, duas vezes (não aparece ao escrever). Guarda-a no teu
      gestor de palavras-passe: **sem ela a cópia não se abre**;
    - escreve `COPIAR`.
@@ -52,6 +57,10 @@ node scripts/backup/copia.cjs
 **Podes enviar-me** a linha «Guardado e relido: …» e qualquer aviso. **Nunca**
 envies o ficheiro, a frase, os parâmetros ou chaves: nem a mim, nem a outra IA,
 nem para o GitHub.
+
+**A ferramenta para sozinha, sem guardar nada, quando:** o dia ficaria acima de
+35 000 unidades; a quota acabou (nesse caso **não repitas nesse dia**); a base é
+muito maior do que o número que escreveste; ou a resposta chega incompleta.
 
 Se aparecer um erro, pára e envia só a linha do erro. O acesso a um projeto real
 nunca foi ensaiado: o guia foi testado com imitações do `gcloud` e da base de

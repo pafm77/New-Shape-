@@ -33,9 +33,21 @@ Não entram as datas internas que o Firestore guarda por documento. Os campos `c
 
 ## Custo e limites
 
-A cópia gasta uma leitura por documento e a ferramenta mostra o total antes de ler. As contas Auth não gastam leituras. Se o total passar de 40 000, parar e avisar.
+**Custo em leituras (Firestore Enterprise).** Conta os dados percorridos, em
+unidades de 4 KiB: cerca de **256 unidades por MB guardado**. Sem índices, cada
+consulta percorre a base, por isso a ferramenta faz **uma única consulta**, sem
+contar documentos antes. A versão anterior contava e pedia 300 de cada vez, o que
+podia multiplicar o custo e esgotar a quota das três bases. As contas Auth não
+gastam leituras do Firestore.
 
-Antes do passo 5, ver na consola o plano do projeto ([porquê](CONSUMO_FIREBASE.md#confirmar-primeiro-o-plano)): no Spark ou dentro das 50 000 leituras gratuitas o custo é 0 €. Se for Blaze e a base de dados não tiver quota gratuita, estas leituras são faturadas: poucos cêntimos, mas não zero, e a decisão é tua.
+| Dados guardados | Unidades | Transferência aproximada |
+|---|---|---|
+| 5 MB | 1 280 | menos de 50 MB |
+| 30 MB | 7 680 | menos de 300 MB |
+| 100 MB | 25 600 | menos de 1 GB |
+
+O limite de transferência é de 10 GiB por mês. A ferramenta recusa a cópia quando
+`leituras de hoje + cópia` passa de 35 000 unidades.
 
 ## Se a recuperação for das contas
 
@@ -58,8 +70,8 @@ Fazer numa hora sem utilização: a cópia não é instantânea.
    - Mac ou Linux: `mkdir -m 700 ~/newshape-backup; export NS_ACCESS_TOKEN="$(gcloud auth print-access-token)"`
 5. Estimar, e depois copiar:
    ```sh
-   node scripts/backup/firestore-backup.cjs estimate --real --project gen-lang-client-0155852066 --database ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c
-   node scripts/backup/firestore-backup.cjs copy --real --project gen-lang-client-0155852066 --database ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c --out <pasta newshape-backup>
+   node scripts/backup/firestore-backup.cjs estimate --project gen-lang-client-0155852066 --database ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c --stored-mb <MB>
+   node scripts/backup/firestore-backup.cjs copy --real --project gen-lang-client-0155852066 --database ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c --out <pasta newshape-backup> --stored-mb <MB> --used-today <leituras de hoje>
    ```
    A ferramenta pede uma frase de cifra (12 caracteres ou mais) e que escrevas `COPIAR`. **Sem a frase, a cópia não se abre.** Guardá-la num gestor de palavras-passe.
 6. Na consola Firebase, em Authentication → Utilizadores → ⋮ → *Parâmetros de hash da palavra-passe*, copiar os parâmetros para o gestor de palavras-passe. São secretos.
@@ -92,4 +104,4 @@ A ferramenta recusa. É uma decisão à parte, com plano próprio: há 20 000 es
 
 ## Provas feitas
 
-`scripts/backup/copia.test.cjs` (comando guiado, com `gcloud` e cópia simulados): 4 testes. `scripts/backup/firestore-backup.test.cjs`, no emulador: 9 testes (tipos de valores, subcoleções sem documento pai, paginação, base de dados com nome, ficheiro cifrado e alterado, estimativa, contas com o mesmo identificador e palavra-passe, recusa de restauro real). **Não provado:** leitura de um projeto real, permissões da tua conta, duração com o teu volume e importação das contas noutro projeto real.
+`scripts/backup/copia.test.cjs` (comando guiado, com `gcloud` e cópia simulados): 6 testes. `scripts/backup/firestore-backup.test.cjs`, no emulador: 14 testes (tipos de valores, subcoleções sem documento pai, uma única consulta, quota esgotada, resposta incompleta, base maior do que a declarada, orçamento do dia, ficheiro cifrado e alterado, contas com o mesmo identificador e palavra-passe, recusa de restauro real). **Não provado:** leitura de um projeto real; que a consulta única funcione no Firestore Enterprise (o emulador não tem esse modo); permissões da tua conta, duração com o teu volume e importação das contas noutro projeto real.

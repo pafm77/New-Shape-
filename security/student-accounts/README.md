@@ -35,7 +35,7 @@ A conta Firebase precisa de um endereço. Quem não dá e-mail recebe um endere�
 | Workers Free | 100 000 pedidos/dia, 10 ms de CPU, 50 subpedidos | documentação oficial (`cloudflare/cloudflare-docs`, commit `a4608d8`) |
 | D1 Free | 5 milhões de linhas lidas e 100 000 escritas por dia; 500 MB por base, 5 GB por conta | idem |
 | Firebase Auth (Spark) | 150 e-mails de recuperação/dia; 100 contas novas/hora por IP | excertos de pesquisa; **confirmar na consola** |
-| Firestore (Spark) | 50 000 leituras e 20 000 escritas por dia | excertos de pesquisa |
+| Firestore Enterprise (Spark, AI Studio) | 50 000 unidades de leitura e 40 000 de escrita por dia, **partilhadas por três bases** | consola e documentação ([consumo](../../docs/CONSUMO_FIREBASE.md)) |
 
 Ultrapassado o limite, o Worker devolve erro e os novos logins falham até ao dia seguinte. As sessões abertas continuam. Os termos de uso comercial da Cloudflare não foram verificados.
 

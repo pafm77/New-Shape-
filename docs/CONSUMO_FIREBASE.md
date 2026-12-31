@@ -1,73 +1,74 @@
-# Consumo Firestore do login individual (NS-CLAUDE-004)
+# Consumo Firestore (NS-CLAUDE-006)
 
-Três tipos de números, que não se misturam:
+## O que está confirmado
 
-- **Observado**: contado no emulador ou no browser, com dados fictícios.
-- **Simulado**: conta feita a partir do observado e de uma utilização suposta.
-- **Real**: só a consola Firebase o tem. Ainda não foi lido.
+Dados lidos pelo Pedro na consola e na documentação:
 
-## Confirmar primeiro o plano
+| | |
+|---|---|
+| Plano | Spark, Firestore **Enterprise**, base criada pelo AI Studio |
+| Quota | **partilhada** por New Shape, Leonidaa e Vice City; ao atingir um limite diário, o serviço para nas três ([AI Studio](https://firebase.google.com/docs/ai-assistance/ai-studio-integration)) |
+| Limites por dia | 50 000 leituras, 40 000 escritas, 50 000 unidades em tempo real |
+| Outros limites | 1 GiB armazenado, 10 GiB de transferência por mês |
+| New Shape, 30 dias | 411 000 leituras, 99 000 escritas, 166 000 em tempo real |
+| Pico diário | cerca de 44 000 leituras |
 
-A página oficial de preços diz, sobre bases de dados com nome:
-*"To create a named (non-default) database, you must enable billing"* e *"those
-databases do not qualify for the free quota"*
-([Firestore pricing](https://cloud.google.com/firestore/pricing), lida a 31/12/2026).
-A New Shape usa uma base de dados com nome, criada pelo AI Studio, e a
-documentação do projeto diz que o plano é Spark. Não consegui conciliar as duas
-coisas a partir daqui, e não encontrei nenhuma exceção escrita para o AI Studio.
+Contas simples sobre estes números:
 
-Passos (os nomes dos menus podem variar):
+- Leituras: média de 13 700 por dia. O pico é **88% da quota das três bases**,
+  sem contar com o que a Leonidaa e a Vice City gastam, que não conheço.
+- Escritas: 3 300 por dia, longe das 40 000. Não são o problema.
+- Tempo real: 5 500 por dia, longe das 50 000. Assumo que é um contador
+  separado; não sei se a consola o soma também nas leituras.
+- O dia da quota muda por volta das 08:00 em Portugal (meia-noite na
+  Califórnia).
 
-1. Abrir <https://console.firebase.google.com> e o projeto da New Shape.
-2. Ver o nome do plano junto ao canto inferior esquerdo: **Spark** ou **Blaze**.
-3. **Firestore Database**, escolher a base de dados `ai-studio-…`, separador
-   **Utilização** (*Usage*).
-4. Escolher os últimos 30 dias e anotar as leituras de um dia normal e do dia
-   mais alto. Anotar também as escritas.
-5. Se o plano for Blaze: **Utilização e faturação**, e confirmar que o valor
-   faturado é 0 € e que existe um alerta de orçamento.
+## Como o Enterprise conta
 
-Enviar só esses números. Não são dados de alunos.
+Unidades de 4 KiB de dados **percorridos**, com o mínimo de 1 por operação
+([preços](https://cloud.google.com/firestore/enterprise/pricing)). Não cria
+índices sozinho: sem índice, cada consulta percorre a coleção inteira. A
+simulação anterior contava documentos, como no Standard, e deixou de valer.
 
-Enquanto isto não estiver confirmado, as percentagens abaixo valem apenas se a
-base de dados tiver as 50 000 leituras gratuitas por dia.
+Li estes pontos em excertos de pesquisa da documentação oficial; os sites estão
+bloqueados neste ambiente.
 
-## Regras: o que foi reduzido (observado)
+## Causas possíveis dos picos
 
-As regras leem documentos para decidir cada pedido, e cada documento conta como
-uma leitura, uma vez por pedido.
+| Causa | O que está provado | O que é hipótese |
+|---|---|---|
+| Consultas sem índice percorrem tudo o que se acumulou | É a regra de faturação do Enterprise | Que a base não tem índices. Ver [índices](INDICES_FIRESTORE.md) |
+| Criar, atribuir ou duplicar um plano voltava a ler todos os planos, exercícios, cargas e comentários | Código, Web e Android; reproduzido no browser | Que pesa nos picos (bate certo com dias de preparação de planos) |
+| Várias gravações seguidas disparavam recargas em paralelo (Web) | Código | Com que frequência acontecia |
+| A app do treinador reescrevia a contagem de vagas | Reproduzido: uma aula cheia passou de 2 para 0 | Que acontece também por as marcações ainda não terem chegado |
+| Muitos alunos abrem a app quando sai a semana | | Hipótese, sem dados |
 
-| Quem pede | Hoje | Protótipo anterior | Agora |
-|---|---|---|---|
-| Aluno com conta, por pedido | — | 3 | **2** (a autorização e a ficha) |
-| Aluno com o link antigo | 1 | 2 | 2 |
-| Treinador | 0 | 0 | 0 |
-| Grupo de 8 planos, aluno com conta | — | 11 | **10** |
+O Query Insights da consola confirma ou afasta a primeira, que é a maior.
 
-A alteração é só de ordem: cada sessão verifica primeiro o seu próprio acesso.
-Ninguém ganha nem perde acessos (`build-rules.py`). Os 11 documentos num grupo
-de planos ultrapassavam o limite documentado de 10 por consulta; o emulador não
-o impôs, pelo que isto só apareceria em produção.
+## O que foi alterado (só em `development/claude`)
 
-`rule-reads.test.cjs` fixa estes valores e corre no CI.
+| Alteração | Efeito | Prova |
+|---|---|---|
+| Planos guardados aparecem sem nova leitura (Web e Android) | Uma recarga completa a menos por gravação de plano | Browser: falha com o código antigo, passa com o novo |
+| Um carregamento de cada módulo de cada vez (Web; o Android já o fazia) | Rajadas deixam de se multiplicar | Testes unitários |
+| Contagem de vagas só corrigida depois de perguntar ao servidor | Evita escritas erradas e as atualizações que geravam nos alunos | Browser: 3 verificações |
+| Grupos de 8 planos só para contas individuais; os outros voltam a 30 | Menos consultas para quem tem mais de 8 planos | Teste unitário |
+| Cópia de segurança numa única consulta | Evita multiplicar o custo | Emulador |
 
-## Pedidos por abertura (observado)
+A correção das vagas faz uma consulta às marcações quando há aulas futuras em
+desacordo. Sem índice em `bookings.sessionId`, essa consulta percorre todas as
+marcações, no máximo uma vez por abertura e por conjunto de aulas.
 
-Uma abertura da área do aluno com conta: 9 *listeners*, 2 consultas e 2 leituras
-diretas (a autorização e a ficha). Os separadores Treino, Agenda e Avaliação
-acrescentam 4 consultas mais os exercícios, em grupos de 8 planos.
+**Nada disto está publicado.** A app em produção gasta o mesmo que antes.
 
-Os dados devolvidos pelas consultas são os mesmos que hoje. O que muda são as
-leituras das regras e as duas leituras diretas: **15 leituras a mais por
-abertura** (eram 27 antes desta alteração).
+## Login individual: impacto recalculado
 
-## Simulação
+Unidades **a mais** por dia. `node security/student-accounts/simulate-reads.mjs`.
+Utilização **baixa**: 1 abertura por aluno. **Média**: 3 aberturas, 1 passagem
+pelos separadores, 3 atualizações em direto. **Alta**: 8, 3 e 10. Entre
+parênteses, % de 50 000.
 
-`node security/student-accounts/simulate-reads.mjs`, com 3 planos por aluno.
-Utilização **baixa**: 1 abertura por dia. **Média**: 3 aberturas, 1 passagem
-pelos separadores, 3 atualizações em direto. **Alta**: 8, 3 e 10.
-
-Leituras a mais por dia (entre parênteses, % de 50 000):
+Até 8 planos por aluno (os índices não mudam o resultado):
 
 | Alunos | Baixa | Média | Alta |
 |---|---|---|---|
@@ -76,30 +77,65 @@ Leituras a mais por dia (entre parênteses, % de 50 000):
 | 200 | 3 000 (6%) | 11 200 (22%) | 30 800 (62%) |
 | 500 | 7 500 (15%) | 28 000 (56%) | 77 000 (154%) |
 
-A estimativa anterior para 100 alunos e 3 aberturas era 12 000 a 21 000. Com a
-alteração das regras, a mesma utilização média dá cerca de 5 600.
+12 planos por aluno, **sem índices**:
 
-Com 12 planos por aluno: 6 600 e 18 400 para 100 alunos (média e alta).
+| Alunos | Baixa | Média | Alta |
+|---|---|---|---|
+| 50 | 750 (2%) | 32 650 (65%) | 97 250 (195%) |
+| 100 | 1 500 (3%) | 123 900 (248%) | 370 300 (741%) |
+| 200 | 3 000 (6%) | 482 200 (964%) | 1 443 800 (2888%) |
+| 500 | 7 500 (15%) | 2 963 500 (5927%) | 8 883 500 (17767%) |
 
-Faltam nestes números: o consumo de hoje (dados devolvidos, área do treinador,
-Android), que só a consola mostra, e o custo de reconexões.
+12 planos por aluno, **com índices**:
 
-## O que não fiz, e porquê
+| Alunos | Baixa | Média | Alta |
+|---|---|---|---|
+| 50 | 750 (2%) | 3 750 (8%) | 10 550 (21%) |
+| 100 | 1 500 (3%) | 7 500 (15%) | 21 100 (42%) |
+| 200 | 3 000 (6%) | 15 000 (30%) | 42 200 (84%) |
+| 500 | 7 500 (15%) | 37 500 (75%) | 105 500 (211%) |
 
-| Ideia | Poupança | Razão para não avançar |
+**Sem o índice em `workout_plan_items.planId`, o login novo não deve ser
+lançado:** acima de 8 planos, cada grupo a mais percorre os exercícios de todos
+os alunos. Com a quota atual, mesmo com índices, 200 ou mais alunos com
+utilização alta não cabem.
+
+## Peso dos índices numa abertura (ilustrativo)
+
+Uma abertura da área do aluno **hoje**, supondo 26 semanas de histórico e
+documentos de 500 bytes. Não é uma medição.
+
+| Alunos | Sem índices | Com índices |
 |---|---|---|
-| Deixar de ler a ficha na abertura, usando o *listener* que já existe | 3 das 15 | É essa leitura que deteta o aluno desativado e termina a sessão. Mexer exige novo desenho e testes |
-| Guardar a ficha do aluno no token de sessão | as 2 por pedido | Precisa de um servidor com chave de administrador, e uma desativação só valeria quando o token expirasse (até 1 hora) |
-| Marcar a conta na própria ficha e dispensar a autorização | 1 por pedido em algumas consultas | A app Android grava fichas e pode apagar a marca |
-| Retirar a verificação da ficha | 1 por pedido | Não: um aluno desativado no Android continuaria a entrar |
-| Limitar o histórico que o aluno descarrega | cresce com o tempo | Esconderia histórico. É uma decisão do Pedro |
+| 50 | 669 | 22 |
+| 100 | 1 304 | 22 |
+| 200 | 2 573 | 22 |
+| 500 | 6 381 | 22 |
 
-As consultas de marcações, pagamentos, cargas, avaliações e avisos confirmados
-do aluno não têm limite de datas. São iguais a hoje e crescem com o uso; são o
-próximo sítio a medir.
+Mostra a ordem de grandeza: sem índices, o custo de cada abertura cresce com os
+alunos e com o histórico; com índices, depende só do que o aluno recebe.
 
-## Metas
+## Objetivos
 
-A meta de reduzir 50 a 80% das operações continua **sem prova em produção**.
-Este trabalho reduz o que o login novo acrescentaria; não mede o que a app gasta
-hoje.
+- **Reduzir 50 a 80%** (ficar entre 2 700 e 6 900 leituras por dia, em média):
+  não está provado. As alterações de código atacam parte do consumo do
+  treinador. O maior ganho esperado vem dos índices, que dependem de
+  autorização.
+- **Grupo abaixo de 35 000 por dia:** o pico da New Shape sozinha já passa. Só se
+  confirma com os números das outras duas bases e depois dos índices.
+
+Para medir: comparar 7 dias antes com 7 dias depois de cada alteração
+publicada, na página de utilização.
+
+## Separar a New Shape no futuro (só avaliação)
+
+| Opção | Custo | O que implica | Avaliação |
+|---|---|---|---|
+| Ficar como está, com índices | 0 € | autorizar os índices | **Primeiro passo** |
+| Projeto Firebase novo, plano Spark, base própria | 0 € | copiar dados e contas, mudar a configuração da Web e um APK novo | Possível, com risco alto. Falta uma ferramenta de restauro para um projeto real, que hoje não existe e nunca foi ensaiada |
+| Tirar a base da quota partilhada | ativa faturação | | Excluída |
+
+Num projeto novo, a edição Standard cria índices sozinha e conta documentos (50
+000 leituras e 20 000 escritas por dia, pelos limites que conheço; confirmar na
+altura). Antes de decidir, confirmar se as três bases estão no mesmo projeto, o
+que não sei. Não fiz nenhuma migração.
