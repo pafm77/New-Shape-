@@ -350,6 +350,9 @@ class NewShapeViewModel(
         }
     }
 
+    /** The evolution report needs plans, loads and assessments. */
+    fun isEvolutionReportReady(): Boolean = trainingGate.isLoaded && assessmentsGate.isLoaded
+
     fun ensureAssessmentsLoaded(force: Boolean = false) {
         if (!assessmentsGate.start(force)) return
         viewModelScope.launch {

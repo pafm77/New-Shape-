@@ -575,6 +575,10 @@ fun PtClientProfileScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    LaunchedEffect(client.id) {
+        viewModel.ensureTrainingLoaded()
+        viewModel.ensureAssessmentsLoaded()
+    }
 
     var name by remember(client.id) { mutableStateOf(client.name) }
     var phone by remember(client.id) { mutableStateOf(client.phone) }
@@ -807,17 +811,21 @@ fun PtClientProfileScreen(
                             text = "Exportar Relatório PDF de Evolução",
                             icon = Icons.Default.PictureAsPdf,
                             onClick = {
-                                val ok = ReportExporter.shareStudentEvolutionPdf(
-                                    context = context,
-                                    client = client,
-                                    assessments = state.physicalAssessments,
-                                    bookings = state.bookings,
-                                    workoutPlans = state.workoutPlans,
-                                    workoutPlanItems = state.workoutPlanItems,
-                                    workoutLoadLogs = state.workoutLoadLogs
-                                )
-                                if (!ok) {
-                                    Toast.makeText(context, "Erro ao gerar relatório PDF.", Toast.LENGTH_SHORT).show()
+                                if (viewModel.isEvolutionReportReady()) {
+                                    val ok = ReportExporter.shareStudentEvolutionPdf(
+                                        context = context,
+                                        client = client,
+                                        assessments = state.physicalAssessments,
+                                        bookings = state.bookings,
+                                        workoutPlans = state.workoutPlans,
+                                        workoutPlanItems = state.workoutPlanItems,
+                                        workoutLoadLogs = state.workoutLoadLogs
+                                    )
+                                    if (!ok) {
+                                        Toast.makeText(context, "Erro ao gerar relatório PDF.", Toast.LENGTH_SHORT).show()
+                                    }
+                                } else {
+                                    Toast.makeText(context, "A carregar os dados do aluno. Tenta novamente.", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             modifier = Modifier

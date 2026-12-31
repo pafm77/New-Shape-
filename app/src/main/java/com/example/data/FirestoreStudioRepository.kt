@@ -1161,11 +1161,12 @@ class FirestoreStudioRepository(
                     .whereEqualTo("clientId", clientId)
                     .get()
                     .await()
-                for (planDoc in plansSnap.documents) {
-                    refsToDelete.add(planDoc.reference)
+                plansSnap.documents.forEach { refsToDelete.add(it.reference) }
+                // One query per group of plans: without an index each query reads every item.
+                plansSnap.documents.map { it.id }.chunked(30).forEach { chunk ->
                     try {
                         val itemsSnap = userRef.collection("workout_plan_items")
-                            .whereEqualTo("planId", planDoc.id)
+                            .whereIn("planId", chunk)
                             .get()
                             .await()
                         itemsSnap.documents.forEach { refsToDelete.add(it.reference) }

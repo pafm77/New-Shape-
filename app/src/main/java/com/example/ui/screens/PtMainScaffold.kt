@@ -70,8 +70,7 @@ fun PtMainScaffold(
     // One-time lazy loading of secondary collections only when entering each tab
     LaunchedEffect(selectedTab) {
         when (selectedTab) {
-            1 -> { // Alunos
-                viewModel.ensureAssessmentsLoaded()
+            1 -> { // Alunos (a ficha de cada aluno carrega o que precisa)
                 viewModel.ensurePaymentsLoaded()
             }
             2 -> { // Treino
