@@ -299,3 +299,57 @@ test('links: the access link holds no secret; the invite secret stays in the fra
   assert.equal(url.hash, '#c=segredo');
   assert.ok(!url.search.includes('segredo'));
 });
+
+// Last: these reseed and switch rules.
+const stored = async (name) => {
+  const out = {};
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    for (const d of (await ctx.firestore().collection('users').doc(STUDIO).collection(name).get()).docs) out[d.id] = d.data();
+  });
+  return out;
+};
+
+test('deleting a student leaves nothing of the individual login, and a shared phone stays indexed', async () => {
+  env = await initializeTestEnvironment({
+    projectId: target.projectId,
+    firestore: { host: target.host, port: target.port, rules: rules('student-accounts.rules') },
+  });
+  await seed();
+  const owner = await asOwner();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`users/${STUDIO}/clients/irmao`).set({ userId: STUDIO, name: 'Irmao Ficticio', phone: '+351 910 000 001', active: true, notes: '', newClient: false });
+  });
+  await lib.backfillPhoneIndex(owner, STUDIO);
+  const gone = await student('apagada@example.invalid');
+  await lib.activateAccount(gone.db, STUDIO, gone.uid, await lib.issueActivationInvite(owner, STUDIO, 'ana'), '910000001');
+  await lib.issueActivationInvite(owner, STUDIO, 'ana'); // one more, still open
+  const kept = await student('fica@example.invalid');
+  await lib.activateAccount(kept.db, STUDIO, kept.uid, await lib.issueActivationInvite(owner, STUDIO, 'bruno'), '910000002');
+  const records = await snapshot();
+
+  await lib.eraseAccess(owner, STUDIO, 'ana');
+
+  const of = async (name) => Object.values(await stored(name)).filter((d) => d.clientId === 'ana');
+  for (const name of ['student_access', 'invites']) assert.deepEqual(await of(name), [], name);
+  assert.equal((await stored('client_accounts')).ana, undefined);
+  const invites = await stored('invites');
+  assert.deepEqual(Object.keys(await stored('invite_checks')).filter((id) => !(id in invites)), [], 'no phone left behind');
+  assert.equal((await stored('phone_index'))['910000001'].clientId, 'irmao', 'the relative keeps the number');
+  await assertFails(list(gone.db, 'payments', 'clientId', 'ana'));
+  await assertSucceeds(list(kept.db, 'payments', 'clientId', 'bruno'));
+  assert.deepEqual(await snapshot(), records, 'records are deleted by the app, not here');
+
+  // Nobody else has the number: the entry goes, so the person can register again.
+  await env.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc(`users/${STUDIO}/clients/ana`).delete(); });
+  await lib.eraseAccess(owner, STUDIO, 'irmao');
+  assert.equal((await stored('phone_index'))['910000001'], undefined);
+});
+
+test('with the production rules, deleting a student is not disturbed', async () => {
+  const previous = await initializeTestEnvironment({
+    projectId: target.projectId,
+    firestore: { host: target.host, port: target.port, rules: rules('../../firestore.rules') },
+  });
+  await lib.eraseAccess(await asOwner(), STUDIO, 'bruno');
+  await previous.cleanup();
+});

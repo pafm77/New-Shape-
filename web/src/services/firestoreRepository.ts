@@ -19,6 +19,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import { eraseStudentAccess } from './studentAccountRuntime';
 import type { SecondaryBundlePatch } from './secondaryBundlePatch';
 import {
   AnnouncementReadRecord,
@@ -1598,6 +1599,7 @@ export async function updateClientPinHash(
 
 export async function deleteClientAccount(uid: string, clientId: string): Promise<void> {
   if (!clientId) return;
+  await eraseStudentAccess(uid, clientId);
   const refsToDelete: DocumentReference[] = [];
   const clientScopedCollections = [
     'bookings',

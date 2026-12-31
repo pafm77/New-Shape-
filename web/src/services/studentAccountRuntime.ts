@@ -63,6 +63,20 @@ export function trainerAccounts(studio: string) {
   };
 }
 
+/**
+ * Before a student record is deleted. Also with the feature off: a rollback
+ * leaves these documents behind, and it must not block a deletion.
+ */
+export async function eraseStudentAccess(studio: string, clientId: string) {
+  try {
+    await createStudentAccounts(fsFns).eraseAccess(db, studio, clientId);
+  } catch (error) {
+    if (STUDENT_AUTH_URL) throw error;
+  }
+  // The Worker keeps an e-mail per login. If this fails the entry gives no access.
+  if (STUDENT_AUTH_URL) await studentAuthClient(studio).syncClient(clientId).catch(() => {});
+}
+
 /** Old shared link: has the trainer closed that way in? False when off or unreadable. */
 export async function sharedAccessClosed(studio: string): Promise<boolean> {
   if (!STUDENT_AUTH_URL) return false;

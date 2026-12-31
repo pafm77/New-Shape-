@@ -125,6 +125,37 @@ export function createStudentAccounts(fs: typeof FirestoreModule) {
   const closeSharedAccess = (db: Db, studio: string) =>
     setDoc(at(db, studio, 'studio_flags', 'auth'), { legacyAccess: false, closedAt: serverTimestamp() });
 
+  /**
+   * A deleted student leaves nothing of the individual login behind, and a phone
+   * shared with a relative stays indexed. With rules that do not know these
+   * collections there is nothing to remove.
+   */
+  async function eraseAccess(db: Db, studio: string, clientId: string) {
+    const mine = (name: string) => getDocs(query(collection(db, 'users', studio, name), where('clientId', '==', clientId)));
+    try {
+      const [access, invites, phones] = await Promise.all([mine('student_access'), mine('invites'), mine('phone_index')]);
+      const account = await getDoc(at(db, studio, 'client_accounts', clientId));
+      const batch = writeBatch(db);
+      access.docs.forEach((d) => batch.delete(d.ref));
+      invites.docs.forEach((d) => {
+        batch.delete(d.ref);
+        batch.delete(at(db, studio, 'invite_checks', d.id)); // holds the phone
+      });
+      if (account.exists()) batch.delete(account.ref);
+      if (!phones.empty) {
+        const others = (await getDocs(collection(db, 'users', studio, 'clients'))).docs.filter((d) => d.id !== clientId);
+        phones.docs.forEach((entry) => {
+          const next = others.find((d) => storedPhone(d.data().phone) === entry.id);
+          if (next) batch.set(entry.ref, { clientId: next.id, createdAt: serverTimestamp() });
+          else batch.delete(entry.ref);
+        });
+      }
+      await batch.commit();
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'permission-denied') throw error;
+    }
+  }
+
   /** Run once before registration opens. Only creates index documents. */
   async function backfillPhoneIndex(db: Db, studio: string) {
     const clients = await getDocs(collection(db, 'users', studio, 'clients'));
@@ -185,6 +216,6 @@ export function createStudentAccounts(fs: typeof FirestoreModule) {
 
   return {
     issueActivationInvite, issueRegistrationInvite, revokeAccess, backfillPhoneIndex, activateAccount, registerStudent,
-    resetAccess, transitionStatus, closeSharedAccess,
+    resetAccess, transitionStatus, closeSharedAccess, eraseAccess,
   };
 }

@@ -24,7 +24,15 @@ export const PROJECT = 'demo-new-shape';
 const signUp = async (email, password) => (await (await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=x`,
   { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }) })).json()).localId;
 export const PT = await signUp('pt@example.invalid', 'treinador-ficticio-1');
-export const env = await initializeTestEnvironment({ projectId: PROJECT, firestore: { host: '127.0.0.1', port: 8085, rules: fs.readFileSync(`${REPO}/security/student-accounts/student-accounts.rules`, 'utf8') } });
+const RULES = fs.readFileSync(`${REPO}/security/student-accounts/student-accounts.rules`, 'utf8');
+const loadRules = (rules) => initializeTestEnvironment({ projectId: PROJECT, firestore: { host: '127.0.0.1', port: 8085, rules } });
+export const env = await loadRules(RULES);
+/** Only the administrator may delete a student: the same rules, naming the fictional trainer instead. */
+export const trainerAsAdministrator = () => {
+  const rules = RULES.replace(/email\.lower\(\) == '[^']+'/, "email.lower() == 'pt@example.invalid'");
+  if (rules === RULES) throw new Error('administrator rule not found');
+  return loadRules(rules);
+};
 const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
 export let weekKey; // next week, ISO
 await env.withSecurityRulesDisabled(async (ctx) => {
@@ -56,7 +64,7 @@ await env.withSecurityRulesDisabled(async (ctx) => {
 });
 
 // --- worker ---
-const sql = new DatabaseSync(':memory:');
+export const sql = new DatabaseSync(':memory:');
 sql.exec(fs.readFileSync(`${REPO}/security/student-accounts/worker/schema.sql`, 'utf8'));
 const DB = { prepare(text) { let args = []; const s = { bind(...v) { args = v; return s; }, async first() { return sql.prepare(text).get(...args) ?? null; }, async all() { return { results: sql.prepare(text).all(...args) }; }, async run() { sql.prepare(text).run(...args); } }; return s; } };
 const workerEnv = { DB, PHONE_PEPPER: 'segredo-ficticio', FIREBASE_API_KEY: 'demo-key', PROJECT_ID: PROJECT, DATABASE_ID: '(default)', STUDIOS: PT, ALLOWED_ORIGINS: APP, IDENTITY_URL: `${AUTH}/identitytoolkit.googleapis.com/v1`, FIRESTORE_URL: 'http://127.0.0.1:8085/v1' };

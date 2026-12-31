@@ -60,6 +60,14 @@ CPU, capacidade, segurança, falhas e RGPD: [avaliação do Worker](../../docs/A
 | Mudou de número | o PT confirma a identidade e corrige a ficha na Web |
 | Aparelho partilhado ou sessão esquecida | «Retirar acesso», ou o aluno muda a palavra-passe, que termina as outras sessões |
 
+## Apagar um aluno
+
+`Eliminar` (só o administrador) retira primeiro o acesso, os convites, a entrada do
+telemóvel e a linha da D1, e depois os dados. Um número partilhado com um familiar
+continua indexado, para o familiar. A conta Firebase Authentication do aluno, com o
+e-mail, **fica** no projeto: apaga-se na consola (ver `docs/PRIVACIDADE_RGPD.md`).
+Se a segunda parte falhar, repetir `Eliminar`.
+
 ## Transição (cada passo de publicação precisa de autorização)
 
 1. Cópia de segurança e prova de restauro ([RECUPERACAO](../../docs/RECUPERACAO.md)).

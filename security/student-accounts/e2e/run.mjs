@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { APP, AUTH, PROJECT, PT, env, weekKey, server, startWeb } from './stage.mjs';
+import { APP, AUTH, PROJECT, PT, env, weekKey, server, sql, startWeb, trainerAsAdministrator } from './stage.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.resolve(process.env.E2E_SHOTS || fs.mkdtempSync(`${os.tmpdir()}/ns-e2e-`));
@@ -389,6 +389,24 @@ try {
   const planText = await planSheet.locator('body').innerText();
   check('the trainer gets the plan sheet with its exercise', /Exercicio do plano \d+/.test(planText), planText.split('\n')[0]);
   await planSheet.close();
+
+  // Deleting the student with the app's own function leaves no trace of the login.
+  const leftovers = async () => {
+    const found = [];
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      for (const name of ['student_access', 'invites', 'phone_index', 'client_accounts', 'clients']) {
+        for (const d of (await ctx.firestore().collection(`users/${PT}/${name}`).get()).docs) {
+          if (d.data().clientId === 'ana' || (['client_accounts', 'clients'].includes(name) && d.id === 'ana')) found.push(`${name}/${d.id}`);
+        }
+      }
+    });
+    return [...found, ...sql.prepare('SELECT uid FROM logins WHERE client_id = ?').all('ana').map((row) => `d1/${row.uid}`)];
+  };
+  const before = await leftovers();
+  await trainerAsAdministrator();
+  await pt.evaluate(async (PT) => (await import('/src/services/firestoreRepository.ts')).deleteClientAccount(PT, 'ana'), PT);
+  const after = await leftovers();
+  check('deleting a student removes the record and every trace of the login', before.length >= 4 && after.length === 0, `${before.length} before, ${after.join(' ') || 'none'} after`);
 } catch (error) {
   check('run finished', false, error.message.split('\n')[0]);
   for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: `${SHOTS}/falha-${browser.contexts().indexOf(c)}-${i}.png` }).catch(() => {});
