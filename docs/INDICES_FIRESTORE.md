@@ -85,12 +85,12 @@ pequenas, ações raras ou consultas que devolvem quase tudo.
 ## Consultas auditadas
 
 O inventário está em [`indices/consultas.json`](../indices/consultas.json): quem
-pede, quando, por que campo, na app em produção (`main`) e na candidata. Um teste
+pede, quando e por que campo, na app Web em produção (`main`) e na candidata. Um teste
 falha se o código passar a filtrar ou ordenar por um campo que não esteja lá.
 
-As apps Web e Android usam os mesmos campos. No Android, as listagens de fichas,
-planos, exercícios, avaliações, pagamentos e fidelizações pedem a coleção toda:
-os índices não as mudam.
+O Android filtra e ordena pelos mesmos campos. Pede coleções inteiras para
+fichas, planos, exercícios dos planos, avaliações, pagamentos e fidelizações:
+os índices não mudam essas leituras.
 
 ## Estimativas, e o que está medido
 
