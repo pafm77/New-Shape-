@@ -7,7 +7,7 @@ Dados lidos pelo Pedro na consola e na documentação:
 | | |
 |---|---|
 | Plano | Spark, Firestore **Enterprise**, base criada pelo AI Studio |
-| Quota | **partilhada** por New Shape, Leonidaa e Vice City; ao atingir um limite diário, o serviço para nas três ([AI Studio](https://firebase.google.com/docs/ai-assistance/ai-studio-integration)) |
+| Quota | **partilhada** pela New Shape e outras duas bases; ao atingir um limite diário, o serviço para nas três ([AI Studio](https://firebase.google.com/docs/ai-assistance/ai-studio-integration)) |
 | Limites por dia | 50 000 leituras, 40 000 escritas, 50 000 unidades em tempo real |
 | Outros limites | 1 GiB armazenado, 10 GiB de transferência por mês |
 | New Shape, 30 dias | 411 000 leituras, 99 000 escritas, 166 000 em tempo real |
@@ -16,7 +16,7 @@ Dados lidos pelo Pedro na consola e na documentação:
 Contas simples sobre estes números:
 
 - Leituras: média de 13 700 por dia. O pico é **88% da quota das três bases**,
-  sem contar com o que a Leonidaa e a Vice City gastam, que não conheço.
+  sem contar com o que as outras duas gastam, que não conheço.
 - Escritas: 3 300 por dia, longe das 40 000. Não são o problema.
 - Tempo real: 5 500 por dia, longe das 50 000. Assumo que é um contador
   separado; não sei se a consola o soma também nas leituras.
