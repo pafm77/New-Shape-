@@ -101,7 +101,8 @@ beforeEach(async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     const studio = ctx.firestore().collection('users').doc(STUDIO);
     for (const [id, phone] of [['ana', '910000001'], ['bruno', '+351 910 000 002'], ['irmao', '910000001']]) {
-      await studio.collection('clients').doc(id).set({ userId: STUDIO, name: `${id} ficticio`, phone, active: true, notes: '' });
+      const at = new Date(Date.now() - 1000);
+      await studio.collection('clients').doc(id).set({ userId: STUDIO, name: `${id} ficticio`, phone, active: true, notes: '', newClient: false, createdAt: at, updatedAt: at });
     }
   });
 });
@@ -221,9 +222,9 @@ async function trainerToken() {
 test('a phone change takes effect only when the trainer makes it, and stays', async () => {
   const ana = await activate('ana', '910000001', 'ana@example.invalid');
   const token = await ana.user.getIdToken();
-  await assertRefused(fsdk.updateDoc(record(ana.db, 'clients', 'ana'), { phone: '930000001' }));
+  await assertRefused(fsdk.updateDoc(record(ana.db, 'clients', 'ana'), { phone: '930000001', updatedAt: fsdk.serverTimestamp() }));
   assert.equal((await call('/v1/sync-client', { clientId: 'ana' }, { token })).status, 403);
-  await fsdk.updateDoc(record(ownerDb, 'clients', 'ana'), { phone: '930000001' });
+  await fsdk.updateDoc(record(ownerDb, 'clients', 'ana'), { phone: '930000001', updatedAt: fsdk.serverTimestamp() });
   assert.equal((await call('/v1/sync-client', { clientId: 'ana' }, { token: await trainerToken() })).status, 204);
   assert.equal((await call('/v1/login', { phone: '930000001', password: PASSWORD })).status, 200);
   assert.equal((await call('/v1/login', { phone: '910000001', password: PASSWORD })).status, 401);
@@ -234,7 +235,7 @@ test('a phone change takes effect only when the trainer makes it, and stays', as
 
 test('a deactivated or revoked student no longer resolves by phone', async () => {
   const ana = await activate('ana', '910000001', 'ana@example.invalid');
-  await fsdk.updateDoc(record(ownerDb, 'clients', 'ana'), { active: false });
+  await fsdk.updateDoc(record(ownerDb, 'clients', 'ana'), { active: false, updatedAt: fsdk.serverTimestamp() });
   assert.equal((await call('/v1/sync-client', { clientId: 'ana' }, { token: await trainerToken() })).status, 204);
   assert.equal((await call('/v1/login', { phone: '910000001', password: PASSWORD })).status, 401);
   assert.equal((await call('/v1/link', {}, { token: await ana.user.getIdToken() })).status, 403);

@@ -119,7 +119,7 @@ async function link(env, request, { studio }) {
   const clientId = access?.clientId?.stringValue;
   if (!validId(clientId) || access.active?.booleanValue !== true) return [403, { error: 'not-allowed' }];
   const client = await read(env, user.token, studio, 'clients', clientId);
-  if (client?.active?.booleanValue !== true) return [403, { error: 'not-allowed' }];
+  if (!client || client.active?.booleanValue === false) return [403, { error: 'not-allowed' }];
   // The record, not the invite: the trainer may have changed the number since.
   const e164 = toE164(client.phone?.stringValue ?? '');
   if (!e164) return [409, { error: 'phone-invalid' }];
@@ -151,7 +151,7 @@ async function syncClient(env, request, { studio, clientId }) {
   if (user.uid !== studio || !validId(clientId)) return [403, { error: 'not-allowed' }];
   const client = await read(env, user.token, studio, 'clients', clientId);
   const account = await read(env, user.token, studio, 'client_accounts', clientId);
-  const uid = client?.active?.booleanValue === true ? account?.uid?.stringValue : undefined;
+  const uid = client && client.active?.booleanValue !== false ? account?.uid?.stringValue : undefined;
   if (!uid) {
     await env.DB.prepare('DELETE FROM logins WHERE studio = ?1 AND client_id = ?2').bind(studio, clientId).run();
     return [204];

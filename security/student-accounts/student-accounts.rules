@@ -54,7 +54,7 @@ service cloud.firestore {
       return studioPath(userId, 'student_access', request.auth.uid);
     }
     function current(grant, client) {
-      return grant.active == true && client.active == true &&
+      return grant.active == true && client.get('active', true) != false &&
         grant.accessVersion == client.get('accessVersion', 0);
     }
     function ownStudent(userId, clientId) {

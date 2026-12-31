@@ -168,6 +168,11 @@ test('revoked, deactivated or reset students lose access at once', async () => {
   }
 });
 
+test('a record from before the active field still counts as active', async () => {
+  await env.withSecurityRulesDisabled((ctx) => fsdk.updateDoc(ref(ctx.firestore(), 'clients', 'ana'), { active: fsdk.deleteField() }));
+  await assertSucceeds(mine(as('uid_ana'), 'payments', 'ana'));
+});
+
 test('the old shared access keeps working until the trainer closes it', async () => {
   const old = as('uid_antigo');
   await assertSucceeds(fsdk.getDoc(ref(old, 'clients', 'bruno')));
