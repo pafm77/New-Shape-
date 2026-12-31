@@ -340,6 +340,48 @@ try {
   check('confirms the studio notice', (await stored('announcement_reads')).some((r) => r.clientId === 'ana'));
   check('nothing is refused while browsing every tab', refused.length === 0, [...new Set(refused)].slice(0, 3).join(' | '));
 
+  // PDF report built from the student's own data.
+  await tab(second, 'Avaliação');
+  const report = second.waitForEvent('popup');
+  await second.getByRole('button', { name: 'Relatório PDF' }).click();
+  const printed = await report;
+  await printed.waitForLoadState();
+  const reportText = await printed.locator('body').innerText();
+  check('the PDF report has the student data and nobody else\'s', reportText.includes('Ana Ficticia') && /61[.,]/.test(reportText) && !reportText.includes('Bruno'));
+  await printed.close();
+
+  // Reminder of a confirmed class, as a system notification.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const at = new Date();
+    const start = new Date(Date.now() + 2 * 3600000);
+    const day = new Date(start); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - ((day.getDay() + 6) % 7));
+    const mid = new Date(day); mid.setDate(mid.getDate() + 3);
+    const first = new Date(mid.getFullYear(), 0, 4); first.setDate(first.getDate() - ((first.getDay() + 6) % 7) + 3);
+    const key = `${mid.getFullYear()}-W${String(1 + Math.round((mid - first) / 604800000)).padStart(2, '0')}`;
+    const base = { userId: PT, createdAt: at, updatedAt: at };
+    await db.doc(`users/${PT}/weeks/${key}`).set({ ...base, weekKey: key, label: 'Semana atual', startDateMillis: day.getTime(), published: true });
+    await db.doc(`users/${PT}/sessions/hoje`).set({ ...base, weekKey: key, dayOfWeek: ((start.getDay() + 6) % 7) + 1, dateLabel: 'Hoje', timeLabel: '23:00', durationMinutes: 60, capacity: 8, note: '', startMillis: start.getTime(), bookedCount: 1 });
+    await db.doc(`users/${PT}/bookings/hoje_ana`).set({ ...base, sessionId: 'hoje', weekKey: key, clientId: 'ana', status: 'CONFIRMED', requestedAtMillis: Date.now() });
+  });
+  // The default headless shell always denies notifications, so this one check uses
+  // the full browser, with every outside address unreachable.
+  const full = await chromium.launch({ channel: 'chromium', args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'] });
+  const notifying = await full.newContext({ locale: 'pt-PT', viewport: { width: 390, height: 844 } });
+  await notifying.grantPermissions(['notifications'], { origin: APP });
+  await notifying.addInitScript(() => { localStorage.setItem('newshape_reminder_enabled', 'true'); localStorage.setItem('newshape_reminder_lead_minutes', '180'); });
+  const phone = await notifying.newPage(); watch(phone, 'lembrete');
+  await phone.goto(`${APP}/aluno/entrar?pt=${PT}`);
+  await phone.getByLabel('Número de telemóvel').fill('910000001');
+  await phone.locator('input[autocomplete=current-password]').fill('palavra-nova-22');
+  await phone.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await phone.getByRole('button', { name: 'Definições' }).waitFor();
+  const notified = () => phone.evaluate(async () => (await (await navigator.serviceWorker.getRegistration())?.getNotifications() ?? []).map((n) => `${n.title} | ${n.body}`));
+  let notices = [];
+  for (let n = 0; n < 40 && !notices.length; n += 1) { await phone.waitForTimeout(250); notices = await notified(); }
+  check('the class reminder reaches the system notifications', notices.some((n) => n.startsWith('Lembrete de Treino')), notices[0] ?? 'none');
+  await full.close();
+
   // An activated student must never be taken for someone asking to be a trainer.
   const trainerRequests = async () => (await stored0('pt_accounts')).length;
   const stored0 = async (col) => { let docs; await env.withSecurityRulesDisabled(async (ctx) => { docs = (await ctx.firestore().collection(col).get()).docs; }); return docs; };
