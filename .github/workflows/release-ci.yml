@@ -62,7 +62,7 @@ jobs:
             --config "$RUNNER_TEMP/ns-ci-firebase.json" \
             --project demo-new-shape \
             --only firestore \
-            "node --test firestore.test.js && node --test --test-force-exit scripts/backup/firestore-backup.test.cjs"
+            "node --test firestore.test.js"
       - name: Run student account prototype tests (isolated demo-new-shape)
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
@@ -82,7 +82,7 @@ jobs:
             --config ns-ci-accounts.json \
             --project demo-new-shape \
             --only auth,firestore \
-            "node --test --test-concurrency=1 --test-force-exit security/student-accounts/accounts.test.cjs"
+            "node --test --test-concurrency=1 --test-force-exit security/student-accounts/accounts.test.cjs scripts/backup/firestore-backup.test.cjs"
 
   android:
     runs-on: ubuntu-latest
