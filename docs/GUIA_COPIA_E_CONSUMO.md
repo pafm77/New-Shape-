@@ -1,6 +1,7 @@
 # Pedro: ver o consumo e fazer a cópia de segurança
 
-Duas partes. A primeira é só olhar. A segunda **só lê** os dados; não muda nada.
+Três partes. A primeira é só olhar. A segunda **só lê** os dados; não muda nada.
+A terceira trabalha apenas no teu computador.
 
 ## Parte 1: ver os números (5 minutos, só no browser)
 
@@ -25,7 +26,7 @@ computador deve ter palavra-passe e o disco cifrado: a cópia tem dados de saúd
 **Uma vez só:** instala o [Node.js 22](https://nodejs.org) e o
 [Google Cloud CLI](https://cloud.google.com/sdk/docs/install).
 
-1. No GitHub, escolhe a branch `development/claude` → **Code** → **Download ZIP**.
+1. No GitHub, escolhe a branch `development/claude-indices` → **Code** → **Download ZIP**.
    Extrai o ZIP.
 2. Abre a pasta extraída. No Windows, escreve `cmd` na barra de endereço da pasta
    e carrega em Enter (no Mac, abre o Terminal nessa pasta).
@@ -65,6 +66,19 @@ muito maior do que o número que escreveste; ou a resposta chega incompleta.
 Se aparecer um erro, pára e envia só a linha do erro. O acesso a um projeto real
 nunca foi ensaiado: o guia foi testado com imitações do `gcloud` e da base de
 dados.
+
+## Parte 3: que índices compensam (2 minutos, sem internet)
+
+Na mesma pasta, escreve o comando com o caminho do ficheiro que a parte 2
+mostrou (podes arrastar o ficheiro para a janela):
+
+```
+node indices/analisar-copia.cjs "caminho do ficheiro .json.enc"
+```
+
+Pede a frase de cifra e mostra tabelas só com nomes de coleções, contagens e
+tamanhos. **Podes enviar-me essas tabelas**: não têm nomes, contactos, nem
+identificadores. Com elas decide-se o que criar ([índices](INDICES_FIRESTORE.md)).
 
 ## O que a cópia das contas consegue e não consegue
 

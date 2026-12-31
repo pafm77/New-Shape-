@@ -68,6 +68,7 @@ async function copy(deps = {}) {
   say('');
   say('Falta um passo à mão: guardar os «Parâmetros de hash da palavra-passe» da consola no gestor de palavras-passe.');
   say(`A cópia está em ${out}. Não a envies a ninguém nem a serviços de IA.`);
+  say('Para saber que índices compensam, sem ler nada do Firebase: node indices/analisar-copia.cjs <ficheiro indicado acima>');
 }
 
 module.exports = { copy };
