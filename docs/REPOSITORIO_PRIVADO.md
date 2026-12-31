@@ -21,35 +21,24 @@ Para caber na quota (a fazer antes de mudar):
 
 Atualização (NS-CLAUDE-003): 2 530 minutos estimados em dezembro. Os pontos 1 e 3 já estão no CI do Claude; falta o workflow dos outros agentes ([detalhe](NS-CLAUDE-003.md#github-actions)).
 
-## Plano para ficar abaixo de 1 500 minutos (NS-CLAUDE-004)
+## Plano para ficar abaixo de 1 500 minutos (NS-CLAUDE-005)
 
-Dezembro, contado job a job: **2 507 minutos** (2 283 do workflow dos outros
-agentes, 224 do CI do Claude). Os ensaios Android em emulador são 1 266.
+A proposta está pronta e ensaiada no GitHub na branch `development/claude-actions`,
+com o detalhe em
+[`docs/PROPOSTA_ACTIONS.md`](https://github.com/pafm77/New-Shape-/blob/development/claude-actions/docs/PROPOSTA_ACTIONS.md).
+Não está aplicada nas branches dos outros agentes.
 
-Repetição de dezembro com cada medida, pela mesma ordem (só o workflow dos
-outros agentes):
-
-| Medida | Minutos |
+| Dezembro | Minutos |
 |---|---|
-| Como está | 2 283 |
-| Cancelar execuções ultrapassadas | 1 893 |
-| Mais: cada job só quando os seus ficheiros mudam | 1 450 |
-| Mais: matriz Android em emulador só para candidatas | 693 |
+| Como está | cerca de 2 565 |
+| Com a proposta e 4 execuções completas | cerca de 1 420 |
 
-Com a terceira medida, mais cerca de 99 minutos do job que decide o que corre e
-os 224 do CI do Claude, o total fica perto de **1 020 minutos**. É uma simulação
-sobre um mês concreto, não uma garantia: não conta as execuções `[full-ci]` que
-venham a ser pedidas (cerca de 30 minutos cada).
+A meta cumpre-se com **até 6 execuções completas por mês**. A estimativa anterior de
+1 020 minutos estava errada: a regra podia deixar ficheiros por testar depois de um
+cancelamento. O ficheiro da proposta antiga foi retirado.
 
-Proposta para revisão: [`actions/new-shape-isolated.proposed.yml`](actions/new-shape-isolated.proposed.yml).
-Não está ativa e não mexi nas branches dos outros agentes. O filtro foi ensaiado
-em local; o ficheiro nunca correu no GitHub.
-
-Nenhum teste é apagado. Os ensaios em emulador Android, incluindo a instalação
-por cima da versão anterior, correm com `[full-ci]` na mensagem do último commit
-ou numa branch `release/**`, e são **obrigatórios antes de aprovar uma
-candidata**. Quem aplica a proposta: o agente dono do workflow, ou o Claude com
-autorização tua.
+Os ensaios Android em emulador, incluindo a instalação por cima da versão anterior,
+continuam **obrigatórios antes de aprovar uma candidata**.
 
 ## Vercel
 
