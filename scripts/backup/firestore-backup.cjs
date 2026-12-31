@@ -262,7 +262,7 @@ async function main(argv, env, ask = askHidden) {
   if (mode === 'estimate' || mode === 'copy') {
     const total = await countDocuments(target);
     console.log(`Documentos: ${total}. A cópia gasta cerca de ${total} leituras das 50 000 diárias (${Math.ceil(total / 500)}%).`);
-    if (mode === 'estimate') return;
+    if (mode === 'estimate') return total;
     const secret = await passphrase();
     if (flags.real) {
       if (secret.length < 12) throw new Error('use a passphrase with at least 12 characters');

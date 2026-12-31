@@ -2,6 +2,8 @@
 
 Testado apenas no emulador, com dados fictícios. **A cópia dos dados reais ainda não foi feita.** Só a fazes tu, no teu computador, depois de confirmares este procedimento.
 
+**Forma simples:** [guia de uma página](GUIA_COPIA_E_CONSUMO.md), com um só comando. Abaixo está o detalhe e o caminho manual.
+
 ## Inventário do que existe
 
 | Onde | O quê | Entra na cópia |
@@ -90,4 +92,4 @@ A ferramenta recusa. É uma decisão à parte, com plano próprio: há 20 000 es
 
 ## Provas feitas
 
-`scripts/backup/firestore-backup.test.cjs`, no emulador: 9 testes (tipos de valores, subcoleções sem documento pai, paginação, base de dados com nome, ficheiro cifrado e alterado, estimativa, contas com o mesmo identificador e palavra-passe, recusa de restauro real). **Não provado:** leitura de um projeto real, permissões da tua conta, duração com o teu volume e importação das contas noutro projeto real.
+`scripts/backup/copia.test.cjs` (comando guiado, com `gcloud` e cópia simulados): 4 testes. `scripts/backup/firestore-backup.test.cjs`, no emulador: 9 testes (tipos de valores, subcoleções sem documento pai, paginação, base de dados com nome, ficheiro cifrado e alterado, estimativa, contas com o mesmo identificador e palavra-passe, recusa de restauro real). **Não provado:** leitura de um projeto real, permissões da tua conta, duração com o teu volume e importação das contas noutro projeto real.
