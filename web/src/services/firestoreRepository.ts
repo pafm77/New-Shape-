@@ -4,6 +4,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
+  runTransaction,
   increment,
   limit,
   onSnapshot,
@@ -20,6 +22,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { eraseStudentAccess } from './studentAccountRuntime';
+import { confirmedBySession, type OccupancyCandidate } from './occupancy';
 import type { SecondaryBundlePatch } from './secondaryBundlePatch';
 import {
   AnnouncementReadRecord,
@@ -161,24 +164,31 @@ function notifyBundlePatch(bundle: SecondaryBundleKey, patch: SecondaryBundlePat
   });
 }
 
-// A window of recent booking requests is not an authoritative attendance count.
-// Confirm only suspected differences against the complete session on the server.
 export async function syncSessionBookedCounts(
   uid: string,
-  updates: Array<{ sessionId: string; bookedCount: number }>
+  candidates: OccupancyCandidate[]
 ): Promise<void> {
-  if (updates.length === 0) return;
-  for (let i = 0; i < updates.length; i += 400) {
-    const chunk = updates.slice(i, i + 400);
-    const batch = writeBatch(db);
-    chunk.forEach(({ sessionId, bookedCount }) => {
-      const safeCount = Math.max(0, Math.min(200, Math.round(bookedCount)));
-      batch.update(doc(subcol(uid, 'sessions'), sessionId), {
-        bookedCount: safeCount,
-        updatedAt: serverTimestamp(),
+  for (let i = 0; i < candidates.length; i += 30) {
+    const chunk = candidates.slice(i, i + 30);
+    // One server query for the whole group: without an index each query reads
+    // the entire collection.
+    const snap = await getDocsFromServer(
+      query(subcol(uid, 'bookings'), where('sessionId', 'in', chunk.map((c) => c.sessionId)))
+    );
+    const counts = confirmedBySession(
+      snap.docs.map((d) => d.data() as Pick<BookingRecord, 'sessionId' | 'status'>)
+    );
+    for (const { sessionId, observed } of chunk) {
+      const count = Math.min(200, counts.get(sessionId) ?? 0);
+      if (count === observed) continue;
+      const ref = doc(subcol(uid, 'sessions'), sessionId);
+      await runTransaction(db, async (tx) => {
+        const current = await tx.get(ref);
+        // Changed meanwhile by a booking: leave it.
+        if (!current.exists() || current.data().bookedCount !== observed) return;
+        tx.update(ref, { bookedCount: count, updatedAt: serverTimestamp() });
       });
-    });
-    await batch.commit();
+    }
   }
 }
 

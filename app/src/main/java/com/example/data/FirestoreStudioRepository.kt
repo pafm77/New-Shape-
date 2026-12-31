@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -371,26 +372,35 @@ class FirestoreStudioRepository(
                 .limit(200)
         ) { it.sortedByDescending { r -> r.readAtMillis } }
 
-    suspend fun syncSessionBookedCounts(updates: Map<String, Int>): Result<Unit> = try {
-        if (updates.isEmpty()) {
-            Result.success(Unit)
-        } else {
+    suspend fun syncSessionBookedCounts(candidates: Map<String, Int?>): Result<Unit> = try {
+        if (candidates.isNotEmpty()) {
             val uid = requireUserId()
-            updates.entries.toList().chunked(400).forEach { chunk ->
-                val batch = db.batch()
-                chunk.forEach { (sessionId, count) ->
-                    batch.update(
-                        userDoc(uid).collection("sessions").document(sessionId),
-                        mapOf(
-                            "bookedCount" to count.coerceIn(0, 200),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
+            // One server query per group: without an index each query reads the whole collection.
+            candidates.keys.toList().chunked(30).forEach { ids ->
+                val confirmed = userDoc(uid).collection("bookings")
+                    .whereIn("sessionId", ids)
+                    .get(Source.SERVER)
+                    .await()
+                    .documents
+                    .filter { it.getString("status") == BookingStatus.CONFIRMED.name }
+                    .groupingBy { it.getString("sessionId").orEmpty() }
+                    .eachCount()
+                for (id in ids) {
+                    val observed = candidates[id]
+                    val count = (confirmed[id] ?: 0).coerceAtMost(200)
+                    if (count == observed) continue
+                    val ref = userDoc(uid).collection("sessions").document(id)
+                    db.runTransaction<Unit> { tx ->
+                        val current = tx.get(ref)
+                        // Changed meanwhile by a booking: leave it.
+                        if (current.exists() && current.getLong("bookedCount")?.toInt() == observed) {
+                            tx.update(ref, mapOf("bookedCount" to count, "updatedAt" to FieldValue.serverTimestamp()))
+                        }
+                    }.await()
                 }
-                batch.commit().await()
             }
-            Result.success(Unit)
         }
+        Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

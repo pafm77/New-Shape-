@@ -267,24 +267,16 @@ class NewShapeViewModel(
             streamState.collect { st ->
                 val data = (st as? StudioStreamState.Ready)?.data ?: return@collect
                 if (!data.isPtApproved || data.sessions.isEmpty()) return@collect
-                val confirmedBySession = mutableMapOf<String, Int>()
-                data.bookings.forEach { b ->
-                    if (b.status == BookingStatus.CONFIRMED.name && b.sessionId.isNotBlank()) {
-                        confirmedBySession[b.sessionId] = (confirmedBySession[b.sessionId] ?: 0) + 1
-                    }
-                }
-                val updates = linkedMapOf<String, Int>()
-                data.sessions.forEach { s ->
-                    val actual = confirmedBySession[s.id] ?: 0
-                    if (s.bookedCount == null || s.bookedCount != actual) {
-                        updates[s.id] = actual
-                    }
-                }
-                if (updates.isEmpty()) return@collect
-                val sig = updates.entries.sortedBy { it.key }.joinToString("|") { "${it.key}:${it.value}" }
+                val today = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val candidates = occupancyCandidates(data.sessions, data.bookings, today)
+                if (candidates.isEmpty()) return@collect
+                val sig = candidates.entries.sortedBy { it.key }.joinToString("|") { "${it.key}:${it.value}" }
                 if (sig == lastSyncedBookedCountSig) return@collect
                 lastSyncedBookedCountSig = sig
-                repository.syncSessionBookedCounts(updates).onFailure {
+                repository.syncSessionBookedCounts(candidates).onFailure {
                     lastSyncedBookedCountSig = ""
                 }
             }

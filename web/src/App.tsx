@@ -67,6 +67,7 @@ import {
   pickDefaultWeekForDate,
 } from './data/seedCatalog';
 import * as repo from './services/firestoreRepository';
+import { occupancyCandidates } from './services/occupancy';
 import {
   applyAssessmentsPatch,
   applyExercisesPatch,
@@ -335,6 +336,7 @@ export function App() {
   const [weeks, setWeeks] = useState<TrainingWeekRecord[]>([]);
   const [sessions, setSessions] = useState<TrainingSessionRecord[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
+  const [bookingsReady, setBookingsReady] = useState(false);
   const [weekResponses, setWeekResponses] = useState<WeekResponseRecord[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [fidelizacoes, setFidelizacoes] = useState<FidelizacaoRecord[]>([]);
@@ -688,6 +690,7 @@ export function App() {
     }
 
     seenNotifIdsRef.current = null;
+    setBookingsReady(false);
     const unsub = repo.subscribeStudioData(
       studioUid,
       {
@@ -698,7 +701,10 @@ export function App() {
         },
         weeks: setWeeks,
         sessions: setSessions,
-        bookings: setBookings,
+        bookings: (list) => {
+          setBookings(list);
+          setBookingsReady(true);
+        },
         weekResponses: setWeekResponses,
         fidelizacoes: setFidelizacoes,
         waitlistEntries: setWaitlistEntries,
@@ -926,44 +932,29 @@ export function App() {
     loadSecondaryBundle,
   ]);
 
-  // Self-healing PT bookedCount sync: backfills legacy sessions and heals any drift
+  // Repair the places taken in upcoming classes. The downloaded bookings only
+  // flag a class; the server is asked before anything is written.
   useEffect(() => {
-    if (!studioUid || !isStudioOwner || !isPtApproved || !dataLoaded || isExternalStudentPortal) {
+    if (!studioUid || !isStudioOwner || !isPtApproved || !dataLoaded || !bookingsReady || isExternalStudentPortal) {
       return;
     }
-    if (sessions.length === 0) return;
-
-    const confirmedBySession = new Map<string, number>();
-    bookings.forEach((b) => {
-      if (b.status === 'CONFIRMED') {
-        confirmedBySession.set(b.sessionId, (confirmedBySession.get(b.sessionId) ?? 0) + 1);
-      }
-    });
-
-    const mismatches: Array<{ sessionId: string; bookedCount: number }> = [];
-    sessions.forEach((s) => {
-      const actual = confirmedBySession.get(s.id) ?? 0;
-      if (typeof s.bookedCount !== 'number' || s.bookedCount !== actual) {
-        mismatches.push({ sessionId: s.id, bookedCount: actual });
-      }
-    });
-
-    if (mismatches.length === 0) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const candidates = occupancyCandidates(sessions, bookings, today.getTime());
+    if (candidates.length === 0) {
       lastBookedSyncSigRef.current = '';
       return;
     }
-
-    const sig = mismatches
-      .map((m) => `${m.sessionId}:${m.bookedCount}`)
-      .sort()
-      .join('|');
+    const sig = JSON.stringify([studioUid, candidates]);
     if (sig === lastBookedSyncSigRef.current) return;
-    lastBookedSyncSigRef.current = sig;
-
-    void repo.syncSessionBookedCounts(studioUid, mismatches).catch(() => {
-      lastBookedSyncSigRef.current = '';
-    });
-  }, [studioUid, isStudioOwner, isPtApproved, dataLoaded, isExternalStudentPortal, sessions, bookings]);
+    const timer = window.setTimeout(() => {
+      lastBookedSyncSigRef.current = sig;
+      void repo.syncSessionBookedCounts(studioUid, candidates).catch(() => {
+        lastBookedSyncSigRef.current = '';
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [studioUid, isStudioOwner, isPtApproved, dataLoaded, bookingsReady, isExternalStudentPortal, sessions, bookings]);
 
   // Automatically initialize the 30-day birth date reminder window once when PT/Admin loads
   useEffect(() => {

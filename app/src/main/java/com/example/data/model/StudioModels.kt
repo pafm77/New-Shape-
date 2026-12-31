@@ -140,6 +140,23 @@ enum class BookingStatus {
     PENDING, CONFIRMED, ALTERED, CANCELLED
 }
 
+/**
+ * Upcoming classes whose stored count differs from the bookings on screen, with
+ * the stored value. The app downloads only recent bookings, so this only flags a
+ * class; the server is asked before anything is written.
+ */
+fun occupancyCandidates(
+    sessions: List<TrainingSessionRecord>,
+    bookings: List<BookingRecord>,
+    sinceMillis: Long
+): Map<String, Int?> {
+    val visible = bookings.filter { it.status == BookingStatus.CONFIRMED.name }
+        .groupingBy { it.sessionId }.eachCount()
+    return sessions
+        .filter { it.startMillis >= sinceMillis && it.bookedCount != (visible[it.id] ?: 0) }
+        .associate { it.id to it.bookedCount }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class BookingRecord(
