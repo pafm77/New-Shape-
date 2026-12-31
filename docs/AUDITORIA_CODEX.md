@@ -1,7 +1,7 @@
 # Dossiê para auditoria independente (Codex)
 
 31 de dezembro de 2026. Preparado pelo Claude na NS-CLAUDE-004 e atualizado na
-NS-CLAUDE-005. Nada foi
+NS-CLAUDE-005 e NS-CLAUDE-006. Nada foi
 publicado, integrado na `main` ou aplicado a dados reais.
 
 O repositório é público: a fragilidade de privacidade do acesso atual dos alunos
@@ -13,13 +13,14 @@ regras.
 | | A. Correção urgente de perda de planos | B. Candidata 2.0.1 com login individual |
 |---|---|---|
 | Onde | PR #5 (rascunho), `claude/wizardly-brown-r7jd5x` | `development/claude` |
-| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `cf33655e1333d2c534903f81d251d3a6981571d6` |
+| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `48e59d08db801f46afdf26ac3356def5c077f714` |
 | Base | `main` `3f5f76d` | `main` `3f5f76d`, com 2.0.1 (`bf59112`) e A |
 | Publicar exige | merge e APK | o mesmo, mais regras, Worker, convites e transição |
 | Depende da outra | **não** | contém A |
 
-Os commits de `development/claude` posteriores a `cf33655` só mudam documentação.
-Confirmar com `git diff --name-only cf33655 origin/development/claude`.
+Os commits de `development/claude` posteriores a `48e59d0` só mudam
+documentação. Confirmar com
+`git diff --name-only 48e59d0 origin/development/claude`.
 
 Há uma terceira proposta, separada das duas e sem código da aplicação: a dos
 minutos de CI, em `development/claude-actions`.
@@ -54,7 +55,7 @@ ao mesmo tempo; Android antigo a escrever sem `templatePlanId`.
 
 ### Alterações desde a produção
 
-Em `app/` e `web/src/`: 37 ficheiros, +4126 −546. `firestore.rules` é igual à da
+Em `app/` e `web/src/`: 43 ficheiros, +4565 −730. `firestore.rules` é igual à da
 `main`.
 
 - 2.0.1 (outros agentes): conquistas, vários planos por aluno, janelas de PDF,
@@ -67,6 +68,16 @@ Em `app/` e `web/src/`: 37 ficheiros, +4126 −546. `firestore.rules` é igual �
   índice do telemóvel e a linha da D1; o registo novo usa o texto de consentimento
   atual; reconstrução da D1 (`worker/rebuild.mjs`); cópia guiada
   (`scripts/backup/copia.cjs`); demonstração local (`e2e/demo.mjs`).
+
+- NS-CLAUDE-006: vagas verificadas no servidor antes de corrigir; planos
+  guardados sem recarregar tudo; um carregamento por módulo; cópia de segurança
+  numa única consulta com orçamento. Pormenor em [NS-CLAUDE-006](NS-CLAUDE-006.md).
+
+**Auditar em especial (006):** `web/src/services/occupancy.ts` e
+`syncSessionBookedCounts` (Web e Android); `commitPlans` e `plansAddPatch`;
+`onPlansAdded` no `NewShapeViewModel`; `exportDocuments` na ferramenta de cópia.
+O defeito da contagem de vagas **também está em produção**, e o PR #5 não o
+corrige.
 
 ### Arquitetura do login
 
@@ -117,11 +128,16 @@ tentativas, que um terceiro que saiba o número pode provocar.
 
 ### Consumo Firebase
 
-[`CONSUMO_FIREBASE.md`](CONSUMO_FIREBASE.md). Observado: 15 leituras a mais por
-abertura (eram 27). Simulado, 100 alunos: 1 500 a 15 400 por dia. Real: não lido.
-**Por confirmar:** a página de preços diz que bases de dados com nome exigem
-faturação e não têm quota gratuita; a documentação do projeto diz Spark. A meta
-de 50 a 80% não está demonstrada.
+[`CONSUMO_FIREBASE.md`](CONSUMO_FIREBASE.md) e [índices propostos](INDICES_FIRESTORE.md).
+Confirmado pelo Pedro: Spark, Firestore Enterprise, quota AI Studio partilhada
+por três bases (50 000 leituras, 40 000 escritas, 50 000 em tempo real por dia).
+New Shape em 30 dias: 411 000 leituras, pico de cerca de 44 000 num dia.
+
+- O login individual soma 1 500 a 15 400 unidades por dia com 100 alunos e até 8
+  planos cada. Com 12 planos e **sem** índice em `workout_plan_items.planId`,
+  123 900 a 370 300: o índice é condição para o lançar.
+- A meta de 50 a 80% **não está demonstrada**. Os índices não foram criados.
+- Os valores do Enterprise vêm de excertos de pesquisa.
 
 ### Infraestrutura
 
@@ -135,27 +151,30 @@ de 50 a 80% não está demonstrada.
 
 ### Backup e recuperação
 
-[`RECUPERACAO.md`](RECUPERACAO.md) e [guia simples](GUIA_COPIA_E_CONSUMO.md). Ferramenta cifrada, só de leitura na origem;
-o restauro só aceita o emulador. Ensaiada com dados fictícios. **Nunca correu
-contra um projeto real.** As contas do Firebase Auth não vão na cópia Firestore.
+[`RECUPERACAO.md`](RECUPERACAO.md) e [guia simples](GUIA_COPIA_E_CONSUMO.md). Ferramenta cifrada, só de leitura na origem; o
+restauro só aceita o emulador. Faz uma única consulta, recusa quando o dia
+passaria de 35 000 unidades, para sem repetir com a quota esgotada e não grava
+respostas incompletas. **Nunca correu contra um projeto real**, e o emulador não
+tem modo Enterprise. As contas do Firebase Auth não vão na cópia Firestore.
 
-## Testes em `cf33655`
+## Testes em `48e59d0`
 
 | Conjunto | Resultado local | No CI |
 |---|---|---|
-| Emuladores: contas, Worker, regras, leituras, cliente, backup | 76/76 | sim |
+| Emuladores: contas, Worker, regras, leituras, cliente, backup, cópia guiada | 83/83 | sim |
 | `firestore.test.js` com regras de produção e com as geradas | não repetido localmente | sim |
-| Web, unitários | 46/46 | sim |
-| Browser (Chromium) e emuladores | 60/60, 0 erros de página | **não** |
-| Demonstração local (`DEMO_CHECK=1`) | passou em `190743a` | **não** |
+| Web, unitários | 61/61 | sim |
+| Browser (Chromium) e emuladores: `run.mjs` | 60/60, 0 erros de página | **não** |
+| Browser: `consumption.mjs` (vagas e plano guardado) | 5/5 | **não** |
+| Demonstração local (`DEMO_CHECK=1`) | não repetida desde `190743a` | **não** |
 | Android: compilação e JUnit | — | sim |
-| Android em emulador (arranque e atualização) | **não corrido nesta candidata** | o workflow só existe nas branches dos outros agentes |
+| Android em emulador (arranque e atualização) | **não corrido** | o workflow só existe nas branches dos outros agentes |
 
 O estado do CI no GitHub vê-se no separador Actions para o SHA acima.
 
-Para repetir o ensaio no browser: emuladores `auth` e `firestore` e depois
-`node --experimental-strip-types security/student-accounts/e2e/run.mjs` (variáveis
-no início do ficheiro).
+Para repetir os ensaios no browser: emuladores `auth` e `firestore` e depois
+`node --experimental-strip-types security/student-accounts/e2e/run.mjs` ou
+`.../consumption.mjs` (variáveis no início do ficheiro).
 
 ## Riscos pendentes, por gravidade
 
@@ -163,7 +182,8 @@ no início do ficheiro).
 2. A fragilidade de privacidade continua até B estar publicada **e** o acesso
    antigo fechado.
 3. Não há cópia de segurança real comprovada.
-4. Plano Firebase e faturação da base de dados por confirmar.
+4. O pico diário da New Shape (44 000) está perto do limite das três bases
+   (50 000). Ultrapassá-lo para as três.
 5. Nada testado em telemóveis reais, iPhone, caixa de e-mail real ou WhatsApp
    ([lista](LISTA_VALIDACAO.md)).
 6. Worker: CPU e limites do Firebase só se medem publicado; a reconstrução da D1
@@ -174,5 +194,8 @@ no início do ficheiro).
    violação.
 8. Android: a app nativa não tem login de aluno; o APK e a assinatura dependem do
    Pedro.
+9. Num estúdio **novo**, o carregamento dos dados de exemplo é recusado pelas
+   regras, também com as de produção (emulador). Não investigado; não vem destas
+   alterações.
 
 **B não está pronta para produção.**

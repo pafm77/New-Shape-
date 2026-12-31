@@ -65,3 +65,9 @@ Testes: manter `node --test` (Web) e JUnit (Android), já usados pelo projeto. V
 - Proposta de CI na branch `development/claude-actions`; não a copiar sem o dono do workflow.
 - Ao apagar alunos, manter a limpeza do login individual (`eraseStudentAccess`).
 - Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.
+
+## Estado após NS-CLAUDE-006
+- Ponto de continuação em `docs/NS-CLAUDE-006.md`. Candidata `48e59d0`; PR #5 em rascunho.
+- Firestore Enterprise, quota diária partilhada por três bases. Uma consulta sem índice percorre a coleção inteira: evitar contagens, páginas e recargas completas. Não criar índices sem autorização.
+- Não escrever `bookedCount` a partir das marcações descarregadas sem confirmar no servidor.
+- Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.
