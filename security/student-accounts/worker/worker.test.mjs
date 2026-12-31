@@ -6,6 +6,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import worker from './worker.mjs';
+import { rebuild, main as rebuildCli } from './rebuild.mjs';
+import os from 'node:os';
+import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { requireSyntheticTestTarget } = require('../../../scripts/firestore-test-target.cjs');
@@ -15,12 +18,13 @@ const { initializeApp, deleteApp } = require('firebase/app');
 const auth = require('firebase/auth');
 const fsdk = require('firebase/firestore');
 const lib = require('../accounts.cjs');
+const backupTool = require('../../../scripts/backup/firestore-backup.cjs');
 
 const STUDIO = 'pt_ficticio';
 const AUTH = 'http://127.0.0.1:9099';
 const ORIGIN = 'https://app.exemplo.invalid';
 const PASSWORD = 'palavra-ficticia-1';
-let env, ownerDb, apps = [], sql, background = [];
+let env, ownerDb, apps = [], sql, background = [], pepper;
 const assertRefused = (p) => assert.rejects(p, { code: 'permission-denied' });
 
 function d1(database) {
@@ -39,7 +43,7 @@ function d1(database) {
 }
 const workerEnv = () => ({
   DB: d1(sql), FIREBASE_API_KEY: 'demo-key', PROJECT_ID: target.projectId, DATABASE_ID: '(default)',
-  STUDIOS: STUDIO, ALLOWED_ORIGINS: ORIGIN, PHONE_PEPPER: 'segredo-ficticio',
+  STUDIOS: STUDIO, ALLOWED_ORIGINS: ORIGIN, PHONE_PEPPER: pepper,
   IDENTITY_URL: `${AUTH}/identitytoolkit.googleapis.com/v1`,
   FIRESTORE_URL: `http://${target.host}:${target.port}/v1`,
 });
@@ -93,6 +97,7 @@ after(async () => {
   await env?.cleanup();
 });
 beforeEach(async () => {
+  pepper = 'segredo-ficticio';
   sql = new DatabaseSync(':memory:');
   sql.exec(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
   await env.clearFirestore();
@@ -276,4 +281,75 @@ test('one phone cannot use up the daily recovery mails', async () => {
     sql.prepare('UPDATE attempts SET window_start = window_start - ?').run(61 * 60 * 1000);
   }
   assert.equal((await oobCodes()).length, 3);
+});
+
+// ---- Rebuilding a lost database ----
+const emptyDatabase = () => {
+  const database = new DatabaseSync(':memory:');
+  database.exec(fs.readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+  return database;
+};
+async function backupNow() {
+  const store = backupTool.emulatorTarget(`${target.host}:${target.port}`, target.projectId, '(default)');
+  const backup = await backupTool.exportDocuments(store);
+  backup.accounts = await backupTool.exportAccounts(backupTool.emulatorAuth('127.0.0.1:9099', target.projectId));
+  return backup;
+}
+const rowsOf = (database) => database.prepare('SELECT studio, uid, client_id, email, pending_email FROM logins ORDER BY uid').all()
+  .map((row) => ({ ...row }));
+const signsIn = async (phone, password) => (await call('/v1/login', { phone, password })).body;
+
+test('a lost database is rebuilt from a backup, even with a new secret, without touching any account', async () => {
+  await activate('ana', '910000001', 'ana@example.invalid');
+  await activate('irmao', '910000001', 'irmao@example.invalid', 'outra-palavra-2');
+  await activate('bruno', '910000002', 'f3a9c1@sem-email.invalid');
+  const before = rowsOf(sql);
+  const backup = await backupNow();
+
+  pepper = 'segredo-novo-depois-da-perda';
+  sql = emptyDatabase();
+  assert.equal((await call('/v1/login', { phone: '910000001', password: PASSWORD })).status, 401, 'the loss is real');
+  const rebuilt = await rebuild(backup, { studios: [STUDIO], pepper });
+  sql.exec(rebuilt.sql);
+  assert.deepEqual(await backupNow(), backup, 'nothing was written to Firestore or to the accounts');
+
+  assert.deepEqual(rowsOf(sql), before);
+  assert.deepEqual(rebuilt.skipped, []);
+  assert.deepEqual(await signsIn('910000001', PASSWORD), { email: 'ana@example.invalid' });
+  assert.deepEqual(await signsIn('910000001', 'outra-palavra-2'), { email: 'irmao@example.invalid' });
+  assert.deepEqual(await signsIn('910000002', PASSWORD), { email: 'f3a9c1@sem-email.invalid' });
+  assert.ok(!/910000001|910000002|351/.test(rebuilt.sql.replace(/[0-9a-f]{64}/g, '')), 'no phone number in the file');
+});
+
+test('rebuilding leaves out whoever must not sign in', async () => {
+  await activate('ana', '910000001', 'ana@example.invalid');
+  const bruno = await activate('bruno', '910000002', 'bruno@example.invalid');
+  await activate('irmao', '910000001', 'irmao@example.invalid', 'outra-palavra-2');
+  await lib.revokeAccess(ownerDb, STUDIO, 'ana');
+  await fsdk.updateDoc(record(ownerDb, 'clients', 'irmao'), { active: false, updatedAt: fsdk.serverTimestamp() });
+  await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/projects/${target.projectId}/accounts:update`, {
+    method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ localId: bruno.user.uid, disableUser: true }),
+  });
+  const rebuilt = await rebuild(await backupNow(), { studios: [STUDIO], pepper });
+  sql = emptyDatabase();
+  sql.exec(rebuilt.sql);
+  assert.deepEqual(rowsOf(sql), []);
+  assert.deepEqual(rebuilt.skipped.map((s) => `${s.clientId}:${s.reason}`).sort(),
+    ['bruno:account-disabled', 'irmao:record-inactive']);
+});
+
+test('the command line reads the encrypted backup and never writes inside the code folder', async () => {
+  await activate('ana', '910000001', 'ana@example.invalid');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ns-rebuild-'));
+  const file = backupTool.saveBackup(await backupNow(), dir, { passphrase: 'frase-ficticia-longa' });
+  const vars = { NS_BACKUP_PASSPHRASE: 'frase-ficticia-longa', PHONE_PEPPER: pepper };
+  const args = (out) => ['--file', file, '--studios', STUDIO, '--out', out];
+  await assert.rejects(rebuildCli(args(path.dirname(new URL(import.meta.url).pathname)), vars), /inside-repository/);
+  await assert.rejects(rebuildCli(args(dir), { ...vars, PHONE_PEPPER: 'curto' }), /PHONE_PEPPER/);
+  const written = await rebuildCli(args(dir), vars);
+  sql = emptyDatabase();
+  sql.exec(fs.readFileSync(written, 'utf8'));
+  assert.equal((await call('/v1/login', { phone: '910000001', password: PASSWORD })).status, 200);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

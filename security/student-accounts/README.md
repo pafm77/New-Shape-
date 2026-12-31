@@ -81,6 +81,8 @@ A tabela completa está em [validação em aparelhos](../../docs/VALIDACAO_DISPO
 
 Nenhum documento existente é alterado; os novos podem ficar. O ensaio no browser cobre um aluno ativado com a funcionalidade desligada: não cria pedidos de treinador, o link fechado não mostra dados de outros, e ao voltar a ligar entra com a mesma palavra-passe.
 
+Recuperação da base D1 e das contas: [RECUPERACAO_LOGIN.md](../../docs/RECUPERACAO_LOGIN.md).
+
 ## Ficheiros
 
 | Ficheiro | Conteúdo |

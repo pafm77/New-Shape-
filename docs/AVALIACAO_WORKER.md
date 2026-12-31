@@ -87,8 +87,8 @@ Riscos que ficam:
 |---|---|---|
 | Worker ou D1 em baixo | Sem logins novos nem recuperação; quem tem sessão continua a usar a app | Esperar. O link antigo serve enquanto não for fechado |
 | Dados D1 estragados | Logins falham | *Time Travel* até 7 dias |
-| D1 ou conta perdidas | Ninguém entra de novo | **Falta um procedimento de reconstrução** (exportação do Auth mais fichas) ou novos convites |
-| Segredo `PHONE_PEPPER` perdido ou trocado | Nenhum número é encontrado | Guardar uma cópia fora da Cloudflare, junto da frase da cópia de segurança |
+| D1 ou conta perdidas | Ninguém entra de novo | [Reconstruir a partir da cópia](RECUPERACAO_LOGIN.md) (NS-CLAUDE-005) |
+| Segredo `PHONE_PEPPER` perdido ou trocado | Nenhum número é encontrado | Reconstruir com um segredo novo (mesmo procedimento) |
 | Chave web do Firebase rodada | Logins falham | Atualizar a variável do Worker |
 
 Dependências externas novas: Cloudflare (Worker, D1, agendador). Já existiam:

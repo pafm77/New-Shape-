@@ -4,17 +4,14 @@
 // It holds no service account: Firestore is read with the caller's own token, so
 // the security rules still apply.
 import { toE164 } from '../../../web/src/services/phone.ts';
+import { hmacHex } from './phone-key.mjs';
 
 const PLACEHOLDER = '@sem-email.invalid'; // accounts of students without email
 const QUARTER = 15 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR; // the longest window: older counters are useless
 
-const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, '0')).join('');
-async function hmac(env, text) {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.PHONE_PEPPER), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)));
-}
+const hmac = (env, text) => hmacHex(env.PHONE_PEPPER, text);
 
 // Counts one attempt and says whether the caller is still within the limit.
 async function allowed(env, key, max, windowMs) {

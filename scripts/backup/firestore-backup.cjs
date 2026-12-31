@@ -300,6 +300,7 @@ async function main(argv, env, ask = askHidden) {
 module.exports = {
   countDocuments, emulatorAuth, exportAccounts, restoreAccounts,
   emulatorTarget, exportDocuments, writeDocuments, restoreDocuments, compare, brokenLinks, saveBackup, loadBackup, main,
+  insideRepository, askHidden,
 };
 
 if (require.main === module) {
