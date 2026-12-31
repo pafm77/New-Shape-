@@ -262,6 +262,16 @@ class NewShapeViewModel(
             ensureTemplatesLoaded()
         }
 
+        // New plans go straight to the screen. A load already running is repeated once.
+        repository.onPlansAdded = { plans, items ->
+            if (trainingGate.isLoaded && !trainingGate.isRunning) {
+                _workoutPlans.value = SecondaryBundlePatch.addPlans(_workoutPlans.value, plans)
+                _workoutPlanItems.value = SecondaryBundlePatch.addPlanItems(_workoutPlanItems.value, items)
+            } else {
+                ensureTrainingLoaded(force = true)
+            }
+        }
+
         // PT self-healing sync: keep session.bookedCount aligned with confirmed bookings
         viewModelScope.launch {
             streamState.collect { st ->
@@ -1662,7 +1672,6 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.createWorkoutPlan(clientId, title, splitLabel)
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
                     _statusBanner.value = "Plano de treino criado."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1680,7 +1689,6 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.createWorkoutPlansForClients(clientIds, title, splitLabel, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
-                    ensureTrainingLoaded(force = true)
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                             add("início ${formatIsoDatePt(availableFromDate)}")
@@ -1711,7 +1719,6 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.assignWorkoutPlanToClients(sourcePlan, items, targetClientIds, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
-                    ensureTrainingLoaded(force = true)
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                             add("início ${formatIsoDatePt(availableFromDate)}")
@@ -1751,7 +1758,6 @@ class NewShapeViewModel(
                 includeLoads = includeLoads
             )
                 .onSuccess {
-                    ensureTrainingLoaded(force = true)
                     if (targetClientId.isBlank()) {
                         _statusBanner.value = "Cópia \"$cleanTitle\" guardada em \"Sem Aluno / Modelos\"!"
                     } else {
@@ -1774,7 +1780,6 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.assignWorkoutPlansToClient(sourcePlans, allItems, targetClientId, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
-                    ensureTrainingLoaded(force = true)
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                             add("início ${formatIsoDatePt(availableFromDate)}")
@@ -1805,7 +1810,6 @@ class NewShapeViewModel(
         viewModelScope.launch {
             repository.assignWorkoutPlansToClients(sourcePlans, allItems, targetClientIds, availableFromDate, activeUntilDate)
                 .onSuccess { (planCopies, clientCount) ->
-                    ensureTrainingLoaded(force = true)
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
                             add("início ${formatIsoDatePt(availableFromDate)}")

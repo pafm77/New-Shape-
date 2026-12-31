@@ -2821,6 +2821,21 @@ class FirestoreStudioRepository(
         return if (clean.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) clean else ""
     }
 
+    /** Set by the view model to show new plans without reading every plan again. */
+    var onPlansAdded: ((List<WorkoutPlanRecord>, List<WorkoutPlanItemRecord>) -> Unit)? = null
+
+    private suspend fun commitPlans(
+        writes: List<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>
+    ) {
+        writes.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { (ref, payload) -> batch.set(ref, payload) }
+            batch.commit().await()
+        }
+        val (plans, items) = planRecordsFromWrites(writes.map { (ref, payload) -> ref.id to payload })
+        onPlansAdded?.invoke(plans, items)
+    }
+
     suspend fun createWorkoutPlan(
         clientId: String,
         title: String,
@@ -2831,20 +2846,18 @@ class FirestoreStudioRepository(
         val uid = requireUserId()
         val cleanDate = if (clientId.isBlank()) "" else normalizeAvailableFromDate(availableFromDate)
         val cleanUntil = if (clientId.isBlank()) "" else normalizeAvailableFromDate(activeUntilDate)
-        userDoc(uid).collection("workout_plans").document().set(
-            mapOf(
-                "userId" to uid,
-                "clientId" to clientId.trim().take(128),
-                "title" to title.trim().take(120),
-                "splitLabel" to splitLabel.trim().take(120),
-                "availableFromDate" to cleanDate,
-                "activeUntilDate" to cleanUntil,
-                "sourcePlanId" to "",
-                "createdAtMillis" to System.currentTimeMillis(),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
+        commitPlans(listOf(userDoc(uid).collection("workout_plans").document() to mapOf<String, Any>(
+            "userId" to uid,
+            "clientId" to clientId.trim().take(128),
+            "title" to title.trim().take(120),
+            "splitLabel" to splitLabel.trim().take(120),
+            "availableFromDate" to cleanDate,
+            "activeUntilDate" to cleanUntil,
+            "sourcePlanId" to "",
+            "createdAtMillis" to System.currentTimeMillis(),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )))
         Result.success(Unit)
     } catch (e: CancellationException) {
         throw e
@@ -2867,47 +2880,37 @@ class FirestoreStudioRepository(
         val now = System.currentTimeMillis()
         if (uniqueIds.isEmpty()) {
             // Unassigned draft / reusable template plan (not attached to any student yet)
-            userDoc(uid).collection("workout_plans").document().set(
-                mapOf(
-                    "userId" to uid,
-                    "clientId" to "",
-                    "title" to cleanTitle,
-                    "splitLabel" to cleanSplit,
-                    "availableFromDate" to "",
-                    "activeUntilDate" to "",
-                    "sourcePlanId" to "",
-                    "createdAtMillis" to now,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            commitPlans(listOf(userDoc(uid).collection("workout_plans").document() to mapOf<String, Any>(
+                "userId" to uid,
+                "clientId" to "",
+                "title" to cleanTitle,
+                "splitLabel" to cleanSplit,
+                "availableFromDate" to "",
+                "activeUntilDate" to "",
+                "sourcePlanId" to "",
+                "createdAtMillis" to now,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )))
             Result.success(0)
         } else {
             val cleanDate = normalizeAvailableFromDate(availableFromDate)
             val cleanUntil = normalizeAvailableFromDate(activeUntilDate)
             val sharedSourceId = if (uniqueIds.size > 1) newPlanGroupId(now) else ""
-            uniqueIds.chunked(400).forEach { chunk ->
-                val batch = db.batch()
-                chunk.forEach { cid ->
-                    val ref = userDoc(uid).collection("workout_plans").document()
-                    batch.set(
-                        ref,
-                        mapOf(
-                            "userId" to uid,
-                            "clientId" to cid,
-                            "title" to cleanTitle,
-                            "splitLabel" to cleanSplit,
-                            "availableFromDate" to cleanDate,
-                            "activeUntilDate" to cleanUntil,
-                            "sourcePlanId" to sharedSourceId,
-                            "createdAtMillis" to now,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-                batch.commit().await()
-            }
+            commitPlans(uniqueIds.map { cid ->
+                userDoc(uid).collection("workout_plans").document() to mapOf<String, Any>(
+                    "userId" to uid,
+                    "clientId" to cid,
+                    "title" to cleanTitle,
+                    "splitLabel" to cleanSplit,
+                    "availableFromDate" to cleanDate,
+                    "activeUntilDate" to cleanUntil,
+                    "sourcePlanId" to sharedSourceId,
+                    "createdAtMillis" to now,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            })
             Result.success(uniqueIds.size)
         }
     } catch (e: CancellationException) {
@@ -2970,11 +2973,7 @@ class FirestoreStudioRepository(
                 )
             }
         }
-        writes.chunked(400).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { (ref, payload) -> batch.set(ref, payload) }
-            batch.commit().await()
-        }
+        commitPlans(writes)
         Result.success(uniqueIds.size)
     } catch (e: CancellationException) {
         throw e
@@ -3034,11 +3033,7 @@ class FirestoreStudioRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         }
-        writes.chunked(400).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { (ref, payload) -> batch.set(ref, payload) }
-            batch.commit().await()
-        }
+        commitPlans(writes)
         Result.success(newPlanRef.id)
     } catch (e: CancellationException) {
         throw e
@@ -3110,11 +3105,7 @@ class FirestoreStudioRepository(
             }
         }
 
-        writes.chunked(400).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { (ref, payload) -> batch.set(ref, payload) }
-            batch.commit().await()
-        }
+        commitPlans(writes)
         Result.success(uniquePlans.size)
     } catch (e: CancellationException) {
         throw e
@@ -3195,11 +3186,7 @@ class FirestoreStudioRepository(
             return Result.success(0 to 0)
         }
 
-        writes.chunked(400).forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { (ref, payload) -> batch.set(ref, payload) }
-            batch.commit().await()
-        }
+        commitPlans(writes)
         Result.success(planCopies to affectedClients.size)
     } catch (e: CancellationException) {
         throw e

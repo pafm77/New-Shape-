@@ -34,6 +34,22 @@ internal object SecondaryBundlePatch {
             }
         }
 
+    fun addPlans(
+        list: List<WorkoutPlanRecord>,
+        added: List<WorkoutPlanRecord>
+    ): List<WorkoutPlanRecord> {
+        val ids = added.map { it.id }.toSet()
+        return (list.filterNot { it.id in ids } + added).sortedByDescending { it.createdAtMillis }
+    }
+
+    fun addPlanItems(
+        list: List<WorkoutPlanItemRecord>,
+        added: List<WorkoutPlanItemRecord>
+    ): List<WorkoutPlanItemRecord> {
+        val ids = added.map { it.id }.toSet()
+        return (list.filterNot { it.id in ids } + added).sortedBy { it.orderIndex }
+    }
+
     fun deletePlans(
         list: List<WorkoutPlanRecord>,
         planIds: Set<String>

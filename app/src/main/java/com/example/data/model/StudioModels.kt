@@ -654,4 +654,30 @@ data class WorkoutFeedbackRecord(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
-
+/** Plans and exercises exactly as just written, so the screen needs no new read. */
+fun planRecordsFromWrites(
+    writes: List<Pair<String, Map<String, Any>>>
+): Pair<List<WorkoutPlanRecord>, List<WorkoutPlanItemRecord>> {
+    val plans = mutableListOf<WorkoutPlanRecord>()
+    val items = mutableListOf<WorkoutPlanItemRecord>()
+    writes.forEach { (id, data) ->
+        fun text(key: String) = data[key] as? String ?: ""
+        fun number(key: String) = (data[key] as? Number)?.toInt() ?: 0
+        if ("planId" in data) {
+            items += WorkoutPlanItemRecord(
+                id = id, userId = text("userId"), planId = text("planId"), exerciseId = text("exerciseId"),
+                exerciseName = text("exerciseName"), muscleGroup = text("muscleGroup"), sets = number("sets"),
+                reps = text("reps"), loadKg = text("loadKg"), restSeconds = number("restSeconds"),
+                notes = text("notes"), orderIndex = number("orderIndex"), supersetGroup = text("supersetGroup")
+            )
+        } else {
+            plans += WorkoutPlanRecord(
+                id = id, userId = text("userId"), clientId = text("clientId"), title = text("title"),
+                splitLabel = text("splitLabel"), availableFromDate = text("availableFromDate"),
+                activeUntilDate = text("activeUntilDate"), sourcePlanId = text("sourcePlanId"),
+                createdAtMillis = (data["createdAtMillis"] as? Number)?.toLong() ?: 0L
+            )
+        }
+    }
+    return plans to items
+}
