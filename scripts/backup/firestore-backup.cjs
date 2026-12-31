@@ -19,7 +19,12 @@ function realTarget(project, database, token) {
 async function call(target, url, body) {
   const response = await fetch(url, {
     method: body ? 'POST' : 'GET',
-    headers: { Authorization: `Bearer ${target.token}`, 'Content-Type': 'application/json' },
+    headers: {
+      Authorization: `Bearer ${target.token}`,
+      'Content-Type': 'application/json',
+      // A personal gcloud token needs the project named for the Auth API.
+      ...(!target.emulator && target.project ? { 'x-goog-user-project': target.project } : {}),
+    },
     body: body && JSON.stringify(body),
     redirect: 'error',
   });
@@ -28,47 +33,72 @@ async function call(target, url, body) {
   return response.json();
 }
 
-const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
-const url = (target, p, suffix = '') => `${target.base}/${target.prefix}${p ? `/${encodePath(p)}` : ''}${suffix}`;
+const url = (target, suffix) => `${target.base}/${target.prefix}${suffix}`;
 
-async function collectionIds(target, docPath) {
-  const ids = [];
-  let pageToken;
-  do {
-    const page = await call(target, url(target, docPath, ':listCollectionIds'), { pageSize: PAGE, pageToken });
-    ids.push(...(page.collectionIds ?? []));
-    pageToken = page.nextPageToken;
-  } while (pageToken);
-  return ids.sort();
+// One query over every collection and subcollection, including those whose
+// parent document no longer exists. It costs one read per document.
+const EVERYTHING = { from: [{ allDescendants: true }] };
+
+async function countDocuments(target) {
+  const rows = await call(target, url(target, ':runAggregationQuery'), {
+    structuredAggregationQuery: { structuredQuery: EVERYTHING, aggregations: [{ alias: 'total', count: {} }] },
+  });
+  return Number(rows[0].result.aggregateFields.total.integerValue);
 }
 
 async function exportDocuments(target) {
   const documents = [];
-  const visit = async (docPath) => {
-    for (const id of await collectionIds(target, docPath)) {
-      const collection = docPath ? `${docPath}/${id}` : id;
-      let pageToken = '';
-      do {
-        const page = await call(target, url(target, collection,
-          `?pageSize=${PAGE}&showMissing=true${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`));
-        for (const doc of page.documents ?? []) {
-          const p = doc.name.slice(target.prefix.length + 1);
-          // A "missing" document has no create time but can still hold subcollections.
-          if (doc.createTime) documents.push({ path: p, fields: doc.fields ?? {} });
-          await visit(p);
-        }
-        pageToken = page.nextPageToken;
-      } while (pageToken);
+  let after;
+  for (;;) {
+    const rows = await call(target, url(target, ':runQuery'), {
+      structuredQuery: {
+        ...EVERYTHING,
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: PAGE,
+        ...(after ? { startAt: { values: [{ referenceValue: after }], before: false } } : {}),
+      },
+    });
+    const page = rows.filter((r) => r.document);
+    for (const { document } of page) {
+      documents.push({ path: document.name.slice(target.prefix.length + 1), fields: document.fields ?? {} });
     }
-  };
-  await visit('');
+    if (page.length < PAGE) break;
+    after = page[page.length - 1].document.name;
+  }
   documents.sort((a, b) => (a.path < b.path ? -1 : 1));
   return { prefix: target.prefix, documents };
 }
 
+// ---- Firebase Auth accounts (not part of Firestore) ----
+function emulatorAuth(hostPort, project) {
+  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(hostPort)) throw new Error('A local emulator address is required');
+  return { base: `http://${hostPort}/identitytoolkit.googleapis.com/v1/projects/${project}`, project, emulator: true, token: 'owner' };
+}
+const realAuth = (project, token) =>
+  ({ base: `https://identitytoolkit.googleapis.com/v1/projects/${project}`, project, emulator: false, token });
+
+async function exportAccounts(auth) {
+  const accounts = [];
+  let pageToken = '';
+  do {
+    const page = await call(auth, `${auth.base}/accounts:batchGet?maxResults=500${pageToken ? `&nextPageToken=${encodeURIComponent(pageToken)}` : ''}`);
+    accounts.push(...(page.users ?? []));
+    pageToken = page.users?.length ? page.nextPageToken : '';
+  } while (pageToken);
+  return accounts;
+}
+
+async function restoreAccounts(auth, accounts) {
+  if (!auth.emulator) throw new Error('restore is emulator-only');
+  for (let i = 0; i < accounts.length; i += 500) {
+    const result = await call(auth, `${auth.base}/accounts:batchCreate`, { users: accounts.slice(i, i + 500) });
+    if (result.error?.length) throw new Error(`restore-failed: ${result.error.length} accounts`);
+  }
+}
+
 async function writeDocuments(target, documents, precondition) {
   for (let i = 0; i < documents.length; i += 200) {
-    await call(target, url(target, '', ':commit'), {
+    await call(target, url(target, ':commit'), {
       writes: documents.slice(i, i + 200).map((d) => ({
         update: { name: `${target.prefix}/${d.path}`, fields: d.fields },
         ...(precondition ? { currentDocument: precondition } : {}),
@@ -139,58 +169,136 @@ function insideRepository(dir) {
   }
 }
 
-function saveBackup(backup, dir, now = new Date()) {
+// AES-256-GCM with a key derived from the passphrase. Layout: magic, salt, iv, tag, data.
+const MAGIC = Buffer.from('NSBK1');
+const keyFrom = (passphrase, salt) => crypto.scryptSync(passphrase, salt, 32, { N: 2 ** 15, maxmem: 64 * 1024 * 1024 });
+
+function encrypt(text, passphrase) {
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', keyFrom(passphrase, salt), iv);
+  const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  return Buffer.concat([MAGIC, salt, iv, cipher.getAuthTag(), data]);
+}
+function decrypt(bytes, passphrase) {
+  const [salt, iv, tag, data] = [bytes.subarray(5, 21), bytes.subarray(21, 33), bytes.subarray(33, 49), bytes.subarray(49)];
+  if (!passphrase) throw new Error('this backup is encrypted: a passphrase is required');
+  try {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', keyFrom(passphrase, salt), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    throw new Error('wrong passphrase or damaged backup');
+  }
+}
+
+function saveBackup(backup, dir, { passphrase, now = new Date() } = {}) {
   if (insideRepository(dir)) throw new Error('refusing to save personal data inside-repository');
-  const file = path.join(dir, `newshape-firestore-${now.toISOString().replace(/[:.]/g, '-')}.json`);
-  const content = { format: 1, ...backup, count: backup.documents.length, sha256: digest(backup.documents) };
-  fs.writeFileSync(file, JSON.stringify(content), { flag: 'wx', mode: 0o600 });
+  const name = `newshape-${now.toISOString().replace(/[:.]/g, '-')}.json${passphrase ? '.enc' : ''}`;
+  const file = path.join(dir, name);
+  const content = JSON.stringify({
+    format: 1, ...backup, count: backup.documents.length, sha256: digest(backup.documents),
+    ...(backup.accounts ? { accountsSha256: digest(backup.accounts) } : {}),
+  });
+  fs.writeFileSync(file, passphrase ? encrypt(content, passphrase) : content, { flag: 'wx', mode: 0o600 });
   return file;
 }
 
-function loadBackup(file) {
-  const backup = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (backup.format !== 1 || backup.count !== backup.documents.length || backup.sha256 !== digest(backup.documents)) {
+function loadBackup(file, { passphrase } = {}) {
+  const bytes = fs.readFileSync(file);
+  const backup = JSON.parse(bytes.subarray(0, 5).equals(MAGIC) ? decrypt(bytes, passphrase) : bytes.toString('utf8'));
+  if (backup.format !== 1 || backup.count !== backup.documents.length || backup.sha256 !== digest(backup.documents)
+    || (backup.accounts && backup.accountsSha256 !== digest(backup.accounts))) {
     throw new Error('backup checksum does not match');
   }
   return backup;
 }
 
-async function main(argv, env) {
+// Typed without echo, so the passphrase never lands in the shell history.
+function askHidden(question) {
+  return new Promise((resolve) => {
+    const readline = require('node:readline');
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+    process.stdout.write(question);
+    rl._writeToOutput = () => {};
+    rl.question('', (answer) => { rl.close(); process.stdout.write('\n'); resolve(answer); });
+  });
+}
+
+const MODES = ['estimate', 'copy', 'check', 'restore', 'verify'];
+
+async function main(argv, env, ask = askHidden) {
   const [mode, ...rest] = argv;
   const flags = {};
   for (let i = 0; i < rest.length; i += 1) {
     if (rest[i] === '--real') flags.real = true;
+    else if (rest[i] === '--yes') flags.yes = true;
     else if (rest[i].startsWith('--')) flags[rest[i].slice(2)] = rest[(i += 1)];
   }
   const { project, database, out, file } = flags;
-  if (!['export', 'restore', 'verify'].includes(mode) || !project || !database) {
-    throw new Error('usage: export|restore|verify --project P --database D [--out DIR] [--file FILE] [--real]');
+  if (!MODES.includes(mode) || (mode !== 'check' && (!project || !database))) {
+    throw new Error(`usage: ${MODES.join('|')} --project P --database D [--out DIR] [--file FILE] [--real]`);
   }
-  let target;
-  if (flags.real) {
-    if (mode !== 'export') throw new Error('restore and verify are emulator-only');
-    if (!env.NS_ACCESS_TOKEN) throw new Error('NS_ACCESS_TOKEN is required for a real export');
-    target = realTarget(project, database, env.NS_ACCESS_TOKEN);
-  } else {
-    if (!env.FIRESTORE_EMULATOR_HOST) throw new Error('set FIRESTORE_EMULATOR_HOST, or pass --real to export a real project');
-    target = emulatorTarget(env.FIRESTORE_EMULATOR_HOST, project, database);
-  }
-  if (mode === 'export') {
-    const backup = await exportDocuments(target);
-    const saved = saveBackup(backup, out);
-    console.log(`Saved ${backup.documents.length} documents, ${brokenLinks(backup).length} broken links: ${saved}`);
+  const passphrase = async () => env.NS_BACKUP_PASSPHRASE || ask('Frase de cifra (não aparece ao escrever): ');
+  if (mode === 'check') {
+    const backup = loadBackup(file, { passphrase: await passphrase() });
+    console.log(`Ficheiro íntegro: ${backup.documents.length} documentos, ${backup.accounts?.length ?? 0} contas, ${brokenLinks(backup).length} ligações já partidas`);
     return;
   }
-  const backup = loadBackup(file);
-  if (mode === 'restore') await restoreDocuments(target, backup);
+
+  let target;
+  let auth;
+  if (flags.real) {
+    if (mode !== 'copy' && mode !== 'estimate') throw new Error('restore and verify are emulator-only');
+    if (!env.NS_ACCESS_TOKEN) throw new Error('NS_ACCESS_TOKEN is required to read a real project');
+    target = { ...realTarget(project, database, env.NS_ACCESS_TOKEN), project };
+    auth = realAuth(project, env.NS_ACCESS_TOKEN);
+  } else {
+    if (!env.FIRESTORE_EMULATOR_HOST) throw new Error('set FIRESTORE_EMULATOR_HOST, or pass --real to read a real project');
+    target = emulatorTarget(env.FIRESTORE_EMULATOR_HOST, project, database);
+    auth = env.FIREBASE_AUTH_EMULATOR_HOST && emulatorAuth(env.FIREBASE_AUTH_EMULATOR_HOST, project);
+  }
+
+  if (mode === 'estimate' || mode === 'copy') {
+    const total = await countDocuments(target);
+    console.log(`Documentos: ${total}. A cópia gasta cerca de ${total} leituras das 50 000 diárias (${Math.ceil(total / 500)}%).`);
+    if (mode === 'estimate') return;
+    const secret = await passphrase();
+    if (flags.real) {
+      if (secret.length < 12) throw new Error('use a passphrase with at least 12 characters');
+      if (!flags.yes && (await ask('Escreve COPIAR para ler os dados reais: ')) !== 'COPIAR') throw new Error('cancelled');
+    }
+    const backup = await exportDocuments(target);
+    if (auth) backup.accounts = await exportAccounts(auth);
+    const saved = saveBackup(backup, out, { passphrase: secret });
+    const check = loadBackup(saved, { passphrase: secret });
+    const redacted = (check.accounts ?? []).filter((a) => a.passwordHash === Buffer.from('REDACTED').toString('base64')).length;
+    console.log(`Guardado e relido: ${check.documents.length} documentos, ${check.accounts?.length ?? 0} contas, ${brokenLinks(check).length} ligações partidas.`);
+    if (redacted) console.log(`ATENÇÃO: ${redacted} contas sem resumo da palavra-passe (falta permissão). Essas contas não seriam recuperáveis.`);
+    console.log(saved);
+    return;
+  }
+
+  const backup = loadBackup(file, { passphrase: env.NS_BACKUP_PASSPHRASE || (file.endsWith('.enc') ? await passphrase() : undefined) });
+  if (mode === 'restore') {
+    await restoreDocuments(target, backup);
+    if (auth && backup.accounts) await restoreAccounts(auth, backup.accounts);
+  }
   const current = await exportDocuments(target);
   const diff = compare(backup, current);
   const links = brokenLinks(current).length - brokenLinks(backup).length;
   console.log(`Expected ${backup.documents.length}, found ${current.documents.length}; missing ${diff.missing.length}, extra ${diff.extra.length}, different ${diff.different.length}, new broken links ${links}`);
+  if (auth && backup.accounts) {
+    const restored = new Set((await exportAccounts(auth)).map((a) => a.localId));
+    const lost = backup.accounts.filter((a) => !restored.has(a.localId)).length;
+    console.log(`Accounts expected ${backup.accounts.length}, missing ${lost}`);
+    if (lost) process.exitCode = 1;
+  }
   if (diff.missing.length || diff.extra.length || diff.different.length) process.exitCode = 1;
 }
 
 module.exports = {
+  countDocuments, emulatorAuth, exportAccounts, restoreAccounts,
   emulatorTarget, exportDocuments, writeDocuments, restoreDocuments, compare, brokenLinks, saveBackup, loadBackup, main,
 };
 
