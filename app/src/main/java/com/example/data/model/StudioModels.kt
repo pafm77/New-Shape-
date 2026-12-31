@@ -305,6 +305,10 @@ fun findRelatedWorkoutPlans(
         if (rootId.isNotBlank() && (p.id == rootId || pSource == rootId || pSource == targetPlan.id)) {
             return@filter true
         }
+        // Legacy copies have no sourcePlanId. A matching name is not proof of a link:
+        // only plans written in the same batch share createdAtMillis to the millisecond.
+        if (pSource.isNotBlank() || targetPlan.sourcePlanId.isNotBlank()) return@filter false
+        if (targetPlan.createdAtMillis == 0L || p.createdAtMillis != targetPlan.createdAtMillis) return@filter false
         val pTitle = p.title.trim().lowercase(java.util.Locale.ROOT)
         val pSplit = p.splitLabel.trim().lowercase(java.util.Locale.ROOT)
         targetTitle.isNotBlank() && pTitle == targetTitle && pSplit == targetSplit

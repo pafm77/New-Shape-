@@ -47,6 +47,7 @@ import {
   WorkoutLoadLogRecord,
   WorkoutPlanItemRecord,
   WorkoutPlanRecord,
+  findRelatedWorkoutPlans,
   isPtOnlyPersonalSession,
   isSuperAdminEmail,
   normalizeTrainingType,
@@ -3338,25 +3339,7 @@ export async function deleteWorkoutPlanFromPlatform(
     });
   });
 
-  const rootId = (targetPlan.sourcePlanId || '').trim() || targetPlan.id;
-  const targetTitle = targetPlan.title.trim().toLowerCase();
-  const targetSplit = (targetPlan.splitLabel || '').trim().toLowerCase();
-
-  const plansToDelete: WorkoutPlanRecord[] = [];
-  allPlansMap.forEach((p) => {
-    const pSource = (p.sourcePlanId || '').trim();
-    const matchesDirect = p.id === targetPlan.id;
-    const matchesLineage =
-      Boolean(rootId) && (p.id === rootId || pSource === rootId || pSource === targetPlan.id);
-    const matchesLegacy =
-      Boolean(targetTitle) &&
-      p.title.trim().toLowerCase() === targetTitle &&
-      (p.splitLabel || '').trim().toLowerCase() === targetSplit;
-
-    if (matchesDirect || matchesLineage || matchesLegacy) {
-      plansToDelete.push(p);
-    }
-  });
+  const plansToDelete = findRelatedWorkoutPlans(targetPlan, Array.from(allPlansMap.values()));
 
   if (plansToDelete.length === 0) {
     plansToDelete.push(targetPlan);

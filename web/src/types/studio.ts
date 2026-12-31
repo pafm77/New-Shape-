@@ -300,13 +300,13 @@ export function findRelatedWorkoutPlans(
     if (rootId && (p.id === rootId || pSource === rootId || pSource === targetPlan.id)) {
       return true;
     }
-    // Legacy fallback for plans created/assigned before sourcePlanId existed
+    // Legacy copies have no sourcePlanId. A matching name is not proof of a link:
+    // only plans written in the same batch share createdAtMillis to the millisecond.
+    if (pSource || (targetPlan.sourcePlanId || '').trim()) return false;
+    if (!targetPlan.createdAtMillis || p.createdAtMillis !== targetPlan.createdAtMillis) return false;
     const pTitle = p.title.trim().toLowerCase();
     const pSplit = (p.splitLabel || '').trim().toLowerCase();
-    if (targetTitle && pTitle === targetTitle && pSplit === targetSplit) {
-      return true;
-    }
-    return false;
+    return Boolean(targetTitle) && pTitle === targetTitle && pSplit === targetSplit;
   });
 }
 
