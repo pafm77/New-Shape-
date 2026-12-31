@@ -53,3 +53,9 @@ Testes: manter `node --test` (Web) e JUnit (Android), já usados pelo projeto. V
 - Ao alterar `firestore.rules`, correr `python3 security/student-accounts/build-rules.py` (o CI confirma).
 - Antes de concluir alterações ao login ou às regras, correr `security/student-accounts/e2e/run.mjs` (browser e emuladores).
 - Ferramentas usadas: Superpowers 7.1.0, UI UX Pro Max 2.15.0 (uma consulta), Stop Slop. Argent não instalado.
+
+## Estado após NS-CLAUDE-004
+- Ponto de continuação em `docs/NS-CLAUDE-004.md`; auditoria em `docs/AUDITORIA_CODEX.md`.
+- PR #5 é independente da candidata e continua em rascunho.
+- Não voltar a uma versão anterior ao login individual depois de haver alunos ativados (`docs/VALIDACAO_DISPOSITIVOS.md`).
+- Ferramentas usadas: Superpowers 7.1.0 e Stop Slop. Argent não instalado.
