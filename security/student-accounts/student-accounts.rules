@@ -744,6 +744,9 @@ service cloud.firestore {
       }
       match /studio_flags/{flag} {
         allow read, write: if isOwner(userId);
+        // A device using the old shared link may learn that it closed (one boolean).
+        allow get: if flag == 'auth' && isSignedIn() &&
+          exists(/databases/$(database)/documents/users/$(userId)/portal_members/$(request.auth.uid));
       }
 
       match /portal_members/{memberUid} {

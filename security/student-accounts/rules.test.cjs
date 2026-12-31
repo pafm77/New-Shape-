@@ -189,6 +189,16 @@ test('the old shared access keeps working until the trainer closes it', async ()
   await assertSucceeds(mine(old, 'payments', 'bruno'));
 });
 
+test('an old device can learn that the shared access closed, and nothing else', async () => {
+  await fsdk.setDoc(ref(as(PT), 'studio_flags', 'auth'), { legacyAccess: false });
+  const old = as('uid_antigo');
+  await assertSucceeds(fsdk.getDoc(ref(old, 'studio_flags', 'auth')));
+  await assertFails(fsdk.getDoc(ref(old, 'studio_flags', 'registration')));
+  await assertFails(fsdk.getDocs(col(old, 'studio_flags')));
+  await assertFails(fsdk.getDoc(ref(as('uid_stranger'), 'studio_flags', 'auth')));
+  await fsdk.setDoc(ref(as(PT), 'studio_flags', 'auth'), { legacyAccess: true });
+});
+
 test('plans are asked for in groups small enough for the rules', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     for (let n = 0; n < 40; n += 1) await fsdk.setDoc(ref(ctx.firestore(), 'workout_plans', `p${n}`), READ_ONLY.workout_plans('ana'));

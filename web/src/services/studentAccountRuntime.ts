@@ -55,3 +55,14 @@ export function trainerAccounts(studio: string) {
     sync,
   };
 }
+
+/** Old shared link: has the trainer closed that way in? False when off or unreadable. */
+export async function sharedAccessClosed(studio: string): Promise<boolean> {
+  if (!STUDENT_AUTH_URL) return false;
+  try {
+    const flag = await getDoc(doc(db, 'users', studio, 'studio_flags', 'auth'));
+    return flag.exists() && flag.data().legacyAccess === false;
+  } catch {
+    return false;
+  }
+}

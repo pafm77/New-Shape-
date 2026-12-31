@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { accountEntry } from './services/studentAccountMode';
+import { sharedAccessClosed } from './services/studentAccountRuntime';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -528,6 +529,10 @@ export function App() {
             await repo.joinStudioPortal(pathInfo.portalPtUid, pathInfo.portalCode, user.uid);
             safeSetStorage(LS_PORTAL_JOINED, joinKey);
           }
+        }
+        if (await sharedAccessClosed(pathInfo.portalPtUid)) {
+          window.location.replace(`/aluno/entrar?pt=${encodeURIComponent(pathInfo.portalPtUid)}`);
+          return;
         }
         if (!cancelled) {
           setPortalJoinState('joined');

@@ -219,6 +219,24 @@ try {
   await pt.getByText('Entrada na app (alunos já registados)').scrollIntoViewIfNeeded();
   await shot(pt, 'pt-links');
   check('the two new links sit below the current ones', true);
+
+  // Last step of the transition: the trainer closes the old shared access.
+  await env.withSecurityRulesDisabled(async (ctx) => { await ctx.firestore().doc(`users/${PT}/studio_flags/auth`).set({ legacyAccess: false }); });
+  await second.reload();
+  await second.getByRole('heading', { name: 'Entrar' }).waitFor();
+  check('a password change ends the sessions on other devices', true);
+  await second.getByLabel('Número de telemóvel').fill('910000001');
+  await second.locator('input[autocomplete=current-password]').fill('palavra-nova-22');
+  await second.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await second.getByRole('button', { name: 'Definições' }).waitFor();
+  await second.getByRole('button', { name: /Treino/ }).first().click();
+  await second.getByText(/Plano Ficticio/).first().waitFor();
+  check('an activated student keeps everything after the old access closes', true);
+  const old = await (await phoneContext()).newPage(); watch(old, 'antigo');
+  await old.goto(`${APP}/aluno?pt=${PT}&code=codigo-ficticio-123`);
+  await old.waitForTimeout(6000);
+  await shot(old, 'link-antigo-fechado');
+  check('the old link leads to the new login once closed', await old.getByRole('heading', { name: 'Entrar', exact: true }).count() === 1);
 } catch (error) {
   check('run finished', false, error.message.split('\n')[0]);
   for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: `${SHOTS}/falha-${browser.contexts().indexOf(c)}-${i}.png` }).catch(() => {});
