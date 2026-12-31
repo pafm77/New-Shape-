@@ -62,7 +62,7 @@ jobs:
             --config "$RUNNER_TEMP/ns-ci-firebase.json" \
             --project demo-new-shape \
             --only firestore \
-            "node --test firestore.test.js"
+            "node --test firestore.test.js && node --test --test-force-exit scripts/backup/firestore-backup.test.cjs"
       - name: Run student account prototype tests (isolated demo-new-shape)
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
