@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - release/new-shape-2.0
+      - claude/wizardly-brown-r7jd5x
 
 permissions:
   contents: read
