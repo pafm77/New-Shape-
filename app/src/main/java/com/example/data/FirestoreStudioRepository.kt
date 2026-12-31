@@ -2875,7 +2875,7 @@ class FirestoreStudioRepository(
         } else {
             val cleanDate = normalizeAvailableFromDate(availableFromDate)
             val cleanUntil = normalizeAvailableFromDate(activeUntilDate)
-            val sharedSourceId = if (uniqueIds.size > 1) "grp_$now" else ""
+            val sharedSourceId = if (uniqueIds.size > 1) newPlanGroupId(now) else ""
             uniqueIds.chunked(400).forEach { chunk ->
                 val batch = db.batch()
                 chunk.forEach { cid ->
@@ -3178,28 +3178,22 @@ class FirestoreStudioRepository(
             .ifEmpty { listOf(targetPlan) }
         val planIds = plansToDelete.map { it.id }.filter { it.isNotBlank() }.distinct()
 
-        val itemIds = mutableSetOf<String>()
-        knownItems.filter { it.planId in planIds && it.id.isNotBlank() }.forEach { itemIds += it.id }
+        val planIdByItemId = LinkedHashMap<String, String>()
+        knownItems.filter { it.planId in planIds && it.id.isNotBlank() }
+            .forEach { planIdByItemId[it.id] = it.planId }
 
         planIds.chunked(30).forEach { chunk ->
             val snap = userDoc(uid).collection("workout_plan_items")
                 .whereIn("planId", chunk)
                 .get()
                 .await()
-            snap.documents.forEach { doc -> itemIds += doc.id }
+            snap.documents.forEach { doc -> planIdByItemId[doc.id] = doc.getString("planId").orEmpty() }
         }
 
-        val refs = mutableListOf<com.google.firebase.firestore.DocumentReference>()
-        itemIds.forEach { itemId ->
-            refs += userDoc(uid).collection("workout_plan_items").document(itemId)
-        }
-        planIds.forEach { pid ->
-            refs += userDoc(uid).collection("workout_plans").document(pid)
-        }
-
-        refs.chunked(400).forEach { chunk ->
+        buildPlanDeletionBatches(planIds, planIdByItemId.map { it.key to it.value }).forEach { group ->
             val batch = db.batch()
-            chunk.forEach { batch.delete(it) }
+            group.itemIds.forEach { batch.delete(userDoc(uid).collection("workout_plan_items").document(it)) }
+            group.planIds.forEach { batch.delete(userDoc(uid).collection("workout_plans").document(it)) }
             batch.commit().await()
         }
 

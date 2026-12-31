@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { findRelatedWorkoutPlans, newPlanGroupId } from '../src/types/studio.ts';
+
+// Fictional data only. "Related" decides what "Apagar da plataforma" deletes.
+const plan = (id, clientId, overrides = {}) => ({
+  id,
+  userId: 'pt_ficticio',
+  clientId,
+  title: 'Treino A',
+  splitLabel: 'Peito',
+  sourcePlanId: '',
+  createdAtMillis: 1_000,
+  ...overrides,
+});
+
+const relatedIds = (target, all) => findRelatedWorkoutPlans(target, all).map((p) => p.id);
+
+test('plans created separately with the same title and split are not related', () => {
+  const a = plan('a', 'aluno_a', { createdAtMillis: 1_000 });
+  const b = plan('b', 'aluno_b', { createdAtMillis: 2_000 });
+  const c = plan('c', 'aluno_c', { title: ' treino a ', splitLabel: 'PEITO', createdAtMillis: 3_000 });
+  assert.deepEqual(relatedIds(a, [a, b, c]), ['a']);
+});
+
+test('an independent duplicate never drags the original with it', () => {
+  const original = plan('original', 'aluno_a', { createdAtMillis: 1_000 });
+  const copy = plan('copy', 'aluno_b', { createdAtMillis: 5_000 });
+  assert.deepEqual(relatedIds(copy, [original, copy]), ['copy']);
+});
+
+test('copies linked by sourcePlanId stay related, even when renamed', () => {
+  const model = plan('model', '');
+  const copy = plan('copy', 'aluno_a', { title: 'Outro nome', sourcePlanId: 'model', createdAtMillis: 2_000 });
+  const other = plan('other', 'aluno_b', { createdAtMillis: 3_000 });
+  assert.deepEqual(relatedIds(model, [model, copy, other]), ['model', 'copy']);
+  assert.deepEqual(relatedIds(copy, [model, copy, other]), ['model', 'copy']);
+});
+
+test('group plans sharing a grp_ lineage stay related', () => {
+  const a = plan('a', 'aluno_a', { sourcePlanId: 'grp_1' });
+  const b = plan('b', 'aluno_b', { sourcePlanId: 'grp_1' });
+  assert.deepEqual(relatedIds(a, [a, b]), ['a', 'b']);
+});
+
+// A shared creation time is not proof of a link: copies without sourcePlanId stay.
+test('plans without lineage are never related, not even with the same creation time', () => {
+  const a = plan('a', 'aluno_a', { sourcePlanId: undefined, createdAtMillis: 7_000 });
+  const b = plan('b', 'aluno_b', { sourcePlanId: undefined, createdAtMillis: 7_000 });
+  assert.deepEqual(relatedIds(a, [a, b]), ['a']);
+  assert.deepEqual(relatedIds(b, [a, b]), ['b']);
+});
+
+test('two groups created in the same millisecond get different lineage ids', () => {
+  const ids = new Set(Array.from({ length: 50 }, () => newPlanGroupId(1_000)));
+  assert.equal(ids.size, 50);
+  for (const id of ids) assert.match(id, /^grp_1000_[a-z0-9]{6,}$/);
+});
+
+test('a shared timestamp alone does not relate plans with different names', () => {
+  const a = plan('a', 'aluno_a');
+  const b = plan('b', 'aluno_a', { title: 'Treino B' });
+  const c = plan('c', 'aluno_a', { splitLabel: 'Pernas' });
+  assert.deepEqual(relatedIds(a, [a, b, c]), ['a']);
+});
+
+test('a missing creation timestamp is never treated as the same batch', () => {
+  const a = plan('a', 'aluno_a', { createdAtMillis: 0 });
+  const b = plan('b', 'aluno_b', { createdAtMillis: 0 });
+  assert.deepEqual(relatedIds(a, [a, b]), ['a']);
+});
+
+test('an unassigned model is never related to a student plan by name or time', () => {
+  const model = plan('model', '');
+  const assigned = plan('assigned', 'aluno_a');
+  assert.deepEqual(relatedIds(model, [model, assigned]), ['model']);
+  assert.deepEqual(relatedIds(assigned, [model, assigned]), ['assigned']);
+});

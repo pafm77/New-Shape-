@@ -1831,7 +1831,11 @@ class NewShapeViewModel(
                         "Plano \"${plan.title}\" apagado da plataforma."
                     }
                 }
-                .onFailure { _statusBanner.value = it.localizedMessage }
+                .onFailure {
+                    // Earlier batches may be committed: reload so the screen shows what is left.
+                    ensureTrainingLoaded(force = true)
+                    _statusBanner.value = it.localizedMessage
+                }
         }
     }
 

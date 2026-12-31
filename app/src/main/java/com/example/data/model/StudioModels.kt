@@ -291,25 +291,63 @@ fun WorkoutPlanRecord.isExpiredForStudent(todayIso: String = currentLocalIsoDate
 fun WorkoutPlanRecord.isAvailableToStudent(todayIso: String = currentLocalIsoDate()): Boolean =
     !isUnassignedDraft() && !isScheduledForFuture(todayIso) && !isExpiredForStudent(todayIso)
 
+data class PlanDeletionBatch(val planIds: List<String>, val itemIds: List<String>)
+
+/**
+ * Groups plan deletions so that each plan and its exercises commit atomically.
+ * A plan too large for one batch loses its plan document only in the last one.
+ * [items] are (itemId, planId) pairs.
+ */
+fun buildPlanDeletionBatches(
+    planIds: List<String>,
+    items: List<Pair<String, String>>,
+    maxWrites: Int = 400
+): List<PlanDeletionBatch> {
+    val itemsByPlan = LinkedHashMap<String, LinkedHashSet<String>>()
+    planIds.forEach { itemsByPlan[it] = LinkedHashSet() }
+    items.forEach { (itemId, planId) -> itemsByPlan[planId]?.add(itemId) }
+
+    val batches = mutableListOf<PlanDeletionBatch>()
+    var batchPlans = mutableListOf<String>()
+    var batchItems = mutableListOf<String>()
+    fun size() = batchPlans.size + batchItems.size
+    fun flush() {
+        if (size() > 0) batches += PlanDeletionBatch(batchPlans, batchItems)
+        batchPlans = mutableListOf()
+        batchItems = mutableListOf()
+    }
+
+    itemsByPlan.forEach { (planId, itemIds) ->
+        if (size() + itemIds.size + 1 > maxWrites) flush()
+        itemIds.forEach { itemId ->
+            if (size() >= maxWrites) flush()
+            batchItems += itemId
+        }
+        if (size() >= maxWrites) flush()
+        batchPlans += planId
+    }
+    flush()
+    return batches
+}
+
 fun findRelatedWorkoutPlans(
     targetPlan: WorkoutPlanRecord,
     allPlans: List<WorkoutPlanRecord>
 ): List<WorkoutPlanRecord> {
+    // Only the lineage recorded in sourcePlanId links plans. Name and creation time
+    // are never proof, so older copies without it are removed one by one.
     val rootId = targetPlan.sourcePlanId.trim().ifBlank { targetPlan.id }
-    val targetTitle = targetPlan.title.trim().lowercase(java.util.Locale.ROOT)
-    val targetSplit = targetPlan.splitLabel.trim().lowercase(java.util.Locale.ROOT)
 
     return allPlans.filter { p ->
         if (p.id == targetPlan.id) return@filter true
         val pSource = p.sourcePlanId.trim()
-        if (rootId.isNotBlank() && (p.id == rootId || pSource == rootId || pSource == targetPlan.id)) {
-            return@filter true
-        }
-        val pTitle = p.title.trim().lowercase(java.util.Locale.ROOT)
-        val pSplit = p.splitLabel.trim().lowercase(java.util.Locale.ROOT)
-        targetTitle.isNotBlank() && pTitle == targetTitle && pSplit == targetSplit
+        rootId.isNotEmpty() && (p.id == rootId || pSource == rootId || pSource == targetPlan.id)
     }
 }
+
+/** Lineage id shared by the copies of one group creation. Random, so two groups never merge. */
+fun newPlanGroupId(now: Long): String =
+    "grp_${now}_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
 @Keep
 @IgnoreExtraProperties

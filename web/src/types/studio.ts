@@ -290,24 +290,59 @@ export function findRelatedWorkoutPlans(
   targetPlan: WorkoutPlanRecord,
   allPlans: WorkoutPlanRecord[]
 ): WorkoutPlanRecord[] {
+  // Only the lineage recorded in sourcePlanId links plans. Name and creation time
+  // are never proof, so older copies without it are removed one by one.
   const rootId = (targetPlan.sourcePlanId || '').trim() || targetPlan.id;
-  const targetTitle = targetPlan.title.trim().toLowerCase();
-  const targetSplit = (targetPlan.splitLabel || '').trim().toLowerCase();
 
   return allPlans.filter((p) => {
     if (p.id === targetPlan.id) return true;
     const pSource = (p.sourcePlanId || '').trim();
-    if (rootId && (p.id === rootId || pSource === rootId || pSource === targetPlan.id)) {
-      return true;
-    }
-    // Legacy fallback for plans created/assigned before sourcePlanId existed
-    const pTitle = p.title.trim().toLowerCase();
-    const pSplit = (p.splitLabel || '').trim().toLowerCase();
-    if (targetTitle && pTitle === targetTitle && pSplit === targetSplit) {
-      return true;
-    }
-    return false;
+    return Boolean(rootId) && (p.id === rootId || pSource === rootId || pSource === targetPlan.id);
   });
+}
+
+/** Lineage id shared by the copies of one group creation. Random, so two groups never merge. */
+export function newPlanGroupId(now: number): string {
+  const random = Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(36)).join('');
+  return `grp_${now}_${random}`;
+}
+
+export interface PlanDeletionBatch {
+  planIds: string[];
+  itemIds: string[];
+}
+
+/**
+ * Groups plan deletions so that each plan and its exercises commit atomically.
+ * A plan too large for one batch loses its plan document only in the last one.
+ */
+export function buildPlanDeletionBatches(
+  planIds: string[],
+  items: Array<{ id: string; planId: string }>,
+  maxWrites = 400
+): PlanDeletionBatch[] {
+  const itemsByPlan = new Map<string, Set<string>>(planIds.map((id) => [id, new Set<string>()]));
+  items.forEach((item) => itemsByPlan.get(item.planId)?.add(item.id));
+
+  const batches: PlanDeletionBatch[] = [];
+  let current: PlanDeletionBatch = { planIds: [], itemIds: [] };
+  const size = () => current.planIds.length + current.itemIds.length;
+  const flush = () => {
+    if (size() > 0) batches.push(current);
+    current = { planIds: [], itemIds: [] };
+  };
+
+  itemsByPlan.forEach((itemIds, planId) => {
+    if (size() + itemIds.size + 1 > maxWrites) flush();
+    itemIds.forEach((itemId) => {
+      if (size() >= maxWrites) flush();
+      current.itemIds.push(itemId);
+    });
+    if (size() >= maxWrites) flush();
+    current.planIds.push(planId);
+  });
+  flush();
+  return batches;
 }
 
 export interface WorkoutPlanItemRecord {
