@@ -4,34 +4,47 @@ on:
     branches:
       - development/new-shape-2
       - development/antigravity
-    paths:
-      - 'web/**'
-      - 'app/**'
-      - 'gradle/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'firestore.test.js'
-      - 'security/student-read-policy*'
-      - 'security/student-access-*'
-      - 'security/pin-verification-prototype*'
-      - 'security/pin-attempt-store-prototype*'
-      - 'security/student-binding-prototype*'
-      - 'scripts/firestore-test-target*.cjs'
-      - 'scripts/synthetic-recovery*.cjs'
-      - 'scripts/synthetic-auth-recovery.cjs'
-      - 'scripts/training-query-benchmark.test.cjs'
-      - 'scripts/ns-ag-006-benchmark.test.cjs'
-      - 'firestore.rules'
-      - 'firebase.test.json'
-      - 'scripts/verify-sandbox-apk.py'
-      - 'scripts/android-emulator-smoke.sh'
-      - 'scripts/check-android-build.sh'
-      - 'scripts/check-android-build.test.cjs'
-      - '.github/workflows/new-shape-isolated.yml'
+      - development/claude-actions # validation of this proposal; remove when applied
+      - 'release/**'
 permissions:
   contents: read
+# A newer push makes an older quick run obsolete. A full run is never cancelled.
+# Nothing here deploys.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ (contains(github.event.head_commit.message, '[full-ci]') || startsWith(github.ref, 'refs/heads/release/')) && github.sha || 'quick' }}
+  cancel-in-progress: true
+# Everything, Android emulators included: a `release/**` branch, or [full-ci] in
+# the message of the last commit pushed. Required before approving a candidate.
+env:
+  FULL_CI: ${{ startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[full-ci]') }}
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to find the last run that passed on this branch
+    outputs:
+      web: ${{ steps.decide.outputs.web }}
+      data: ${{ steps.decide.outputs.data }}
+      android: ${{ steps.decide.outputs.android }}
+      full: ${{ steps.decide.outputs.full }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: node --test scripts/ci-changes.test.cjs
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/new-shape-isolated.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty') || BASE=''
+          echo "Comparing with the last commit that passed: ${BASE:-none, everything runs}"
+          BASE="$BASE" HEAD="$GITHUB_SHA" bash scripts/ci-changes.sh | tee -a "$GITHUB_OUTPUT"
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -49,6 +62,8 @@ jobs:
         working-directory: web
       - run: node web/tests/check-portal-bundle.mjs
   firestore:
+    needs: changes
+    if: needs.changes.outputs.data == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -119,6 +134,8 @@ jobs:
           "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --import="$work/backup" \
             'node scripts/synthetic-recovery.cjs verify-final && node scripts/synthetic-auth-recovery.cjs verify "$NS_RECOVERY_IDENTITY"'
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -137,6 +154,8 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$APK" > "$RUNNER_TEMP/ns-manifest.xml"
           python3 scripts/verify-sandbox-apk.py "$RUNNER_TEMP/ns-manifest.xml"
   web-runtime:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -164,6 +183,8 @@ jobs:
           export FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
           "$NS_TOOLS/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node web/tests/browser-smoke.mjs"
   android-runtime:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:

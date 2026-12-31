@@ -8,7 +8,8 @@
   "git": {
     "deploymentEnabled": {
       "development/new-shape-2": false,
-      "development/antigravity": false
+      "development/antigravity": false,
+      "development/claude-actions": false
     }
   }
 }
