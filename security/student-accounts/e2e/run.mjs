@@ -390,6 +390,37 @@ try {
   check('the trainer gets the plan sheet with its exercise', /Exercicio do plano \d+/.test(planText), planText.split('\n')[0]);
   await planSheet.close();
 
+  // A brand new student registers from the generic invite, without e-mail.
+  await pt.goto(`${APP}/painel`);
+  await pt.getByRole('button', { name: /Definições/ }).first().click();
+  await pt.getByRole('button', { name: 'Criar convite' }).click();
+  const registration = pt.getByText(/\/aluno\/convite/);
+  await registration.waitFor();
+  const newcomer = await (await phoneContext()).newPage(); watch(newcomer, 'novo');
+  await newcomer.goto((await registration.innerText()).trim());
+  await newcomer.getByRole('heading', { name: 'Criar registo' }).waitFor();
+  await newcomer.getByLabel('Nome completo').fill('Rui Ficticio');
+  await newcomer.getByLabel('Número de telemóvel').fill('910 000 009');
+  await newcomer.getByLabel('Palavra-passe', { exact: false }).first().fill('palavra-ficticia-9');
+  await newcomer.getByLabel('Repetir palavra-passe').fill('palavra-ficticia-9');
+  const newRecords = async () => {
+    let found;
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      found = (await ctx.firestore().collection(`users/${PT}/clients`).get()).docs.map((d) => d.data()).filter((c) => c.name === 'Rui Ficticio');
+    });
+    return found;
+  };
+  await newcomer.getByRole('button', { name: 'Criar registo' }).click();
+  await newcomer.getByRole('alert').waitFor();
+  check('registration needs the consent box', (await newRecords()).length === 0);
+  const consent = newcomer.getByRole('checkbox');
+  check('the consent names the physical assessments', (await newcomer.locator('label', { has: consent }).innerText()).includes('avaliações físicas'));
+  await consent.check();
+  await newcomer.getByRole('button', { name: 'Criar registo' }).click();
+  for (let n = 0; n < 60 && !(await newRecords()).length; n += 1) await newcomer.waitForTimeout(250);
+  check('a new student registers from the invite and the consent is recorded', (await newRecords()).length === 1 && (await newRecords())[0].notes.startsWith('RGPD aceite em'));
+  await newcomer.close();
+
   // Deleting the student with the app's own function leaves no trace of the login.
   const leftovers = async () => {
     const found = [];

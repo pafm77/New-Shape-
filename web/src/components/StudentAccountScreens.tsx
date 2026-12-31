@@ -223,7 +223,9 @@ export const StudentAccountGate: React.FC<{
         {registering && (
           <label className="flex items-start gap-2 text-xs text-[#A1A1AA]">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#EAB308]" />
-            Autorizo o tratamento dos meus dados para gerir os meus treinos (RGPD).
+            Autorizo o tratamento dos meus dados pessoais (nome, telemóvel, marcações,
+            treinos e avaliações físicas) pelo estúdio New Shape, nos termos
+            do Regulamento Geral sobre a Proteção de Dados (RGPD).
           </label>
         )}
         <GoldButton type="submit" fullWidth disabled={busy}>{busy ? 'A criar...' : registering ? 'Criar registo' : 'Ativar conta'}</GoldButton>
