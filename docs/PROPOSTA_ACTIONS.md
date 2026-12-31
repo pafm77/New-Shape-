@@ -29,14 +29,20 @@ medido (282 min) e até 30 min de pushes só com documentos.
 | 6 | cerca de 1 500 min |
 
 Sem a proposta: cerca de 2 565 min. A quota gratuita de um repositório privado é de
-2 000 min. A meta de menos de 1 500 min só se cumpre com **até 5 execuções completas
-por mês**. A estimativa anterior, de 1 020 min, estava errada: a regra antiga
+2 000 min. A meta de menos de 1 500 min só se cumpre com **até 6 execuções completas
+por mês**, e com 6 não sobra margem. A estimativa anterior, de 1 020 min, estava errada: a regra antiga
 deixava ficheiros por testar e não contava os jobs que voltam a correr depois de um
 cancelamento.
 
 Limites: a atividade de dezembro concentrou-se em três semanas; um mês inteiro ao
 mesmo ritmo gasta mais. Os minutos são calculados a partir das durações, não lidos
 da faturação.
+
+## Comprovado no GitHub
+
+- Execução completa (52975074729): os oito jobs passaram, em 10 minutos de relógio.
+- Commit só com documentos (52978321523): correu apenas `changes`; os restantes
+  ficaram como não executados.
 
 ## Para aplicar
 
