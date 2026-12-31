@@ -1,0 +1,343 @@
+name: New Shape 2 - isolated checks
+on:
+  push:
+    branches:
+      - development/new-shape-2
+      - development/antigravity
+      - 'release/**'
+    paths:
+      - 'web/**'
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'firestore.test.js'
+      - 'security/student-read-policy*'
+      - 'security/student-access-*'
+      - 'security/pin-verification-prototype*'
+      - 'security/pin-attempt-store-prototype*'
+      - 'security/student-binding-prototype*'
+      - 'scripts/firestore-test-target*.cjs'
+      - 'scripts/synthetic-recovery*.cjs'
+      - 'scripts/synthetic-auth-recovery.cjs'
+      - 'scripts/training-query-benchmark.test.cjs'
+      - 'scripts/ns-ag-006-benchmark.test.cjs'
+      - 'firestore.rules'
+      - 'firebase.test.json'
+      - 'scripts/verify-sandbox-apk.py'
+      - 'scripts/android-emulator-smoke.sh'
+      - 'scripts/check-android-build.sh'
+      - 'scripts/check-android-build.test.cjs'
+      - '.github/workflows/new-shape-isolated.yml'
+permissions:
+  contents: read
+# A newer push on the same branch makes the older run obsolete. Nothing here deploys.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+# Everything, emulator matrix included: a `release/**` branch, or [full-ci] in the
+# message of the last commit pushed. Required before approving a candidate.
+env:
+  FULL_CI: ${{ startsWith(github.ref, 'refs/heads/release/') || contains(github.event.head_commit.message, '[full-ci]') }}
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      web: ${{ steps.diff.outputs.web }}
+      data: ${{ steps.diff.outputs.data }}
+      android: ${{ steps.diff.outputs.android }}
+      full: ${{ steps.diff.outputs.full }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # An unknown previous commit (new branch, force push) runs every job but the matrix.
+          if ! files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" 2>/dev/null); then files=.github/; fi
+          touched() { if [ "$FULL_CI" = true ] || grep -qE "^($1|\.github/)" <<<"$files"; then echo true; else echo false; fi; }
+          {
+            echo "web=$(touched 'web/|scripts/check-android|firestore|security/')"
+            echo "data=$(touched 'firestore|firebase\.test|security/|scripts/|web/src/services/')"
+            echo "android=$(touched 'app/|gradle|build\.gradle|settings\.gradle|scripts/(android|check-android|verify-sandbox)')"
+            echo "full=$FULL_CI"
+          } >> "$GITHUB_OUTPUT"
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node --test scripts/check-android-build.test.cjs
+      - run: node --experimental-strip-types --test web/tests/localFirebaseConfig.test.mjs web/tests/pin-compatibility.test.mjs web/tests/request-gate.test.mjs web/tests/pt-approval-state.test.mjs web/tests/pt-dashboard-stats.test.mjs web/tests/live-coaching.test.mjs web/tests/message-templates.test.mjs web/tests/workout-plan-share.test.mjs web/tests/secondary-bundle-demand.test.mjs web/tests/secondary-bundle-patch.test.mjs web/tests/achievement-attendance.test.mjs web/tests/booking-changes.test.mjs web/tests/booking-selection.test.mjs web/tests/student-week-service.test.mjs web/tests/rep-average.test.mjs
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: node web/tests/check-portal-bundle.mjs
+  firestore:
+    needs: changes
+    if: needs.changes.outputs.data == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+      GCP_PROJECT: demo-new-shape
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8085
+      FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify synthetic target and recovery checks without SDK or network
+        run: node --test scripts/firestore-test-target.test.cjs scripts/synthetic-recovery.test.cjs
+      - name: Test trusted PIN verification primitives without network
+        run: node --test security/pin-verification-prototype.test.cjs security/student-access-emulator.test.cjs
+      - name: Install test dependencies
+        run: npm install --prefix "$RUNNER_TEMP/ns-tools" --no-audit --no-fund --save-exact firebase-tools@14.27.0 firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
+      - name: Run existing rules tests on loopback only
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test firestore.test.js"
+      - name: Validate independent student read-policy prototype
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node --test --test-concurrency=1 --test-reporter=./security/student-access-report.cjs security/student-read-policy.test.cjs security/student-access-policy.test.cjs"
+      - name: Verify experimental atomic PIN attempt reservations
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test security/pin-attempt-store-prototype.test.cjs"
+      - name: Verify experimental student binding
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test security/student-binding-prototype.test.cjs"
+      - name: Compare scoped training query result sizes on loopback
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          "$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only firestore "node --test scripts/training-query-benchmark.test.cjs && node --test scripts/ns-ag-006-benchmark.test.cjs"
+      - name: Rehearse synthetic Firestore backup and restore
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NODE_PATH="$RUNNER_TEMP/ns-tools/node_modules"
+          CLI="$RUNNER_TEMP/ns-tools/node_modules/.bin/firebase"
+          work="$(mktemp -d "$RUNNER_TEMP/ns-recovery.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          export NS_RECOVERY_IDENTITY="$work/identity.json"
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --export-on-exit="$work/backup" \
+            'node scripts/synthetic-recovery.cjs seed && node scripts/synthetic-auth-recovery.cjs seed "$NS_RECOVERY_IDENTITY" && node scripts/synthetic-recovery.cjs export-active'
+          test -s "$work/active/firebase-export-metadata.json"
+          test -s "$work/backup/firebase-export-metadata.json"
+          test -s "$NS_RECOVERY_IDENTITY"
+          test -s "$work/final-revision.json"
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --import="$work/active" \
+            'node scripts/synthetic-recovery.cjs verify-active && node scripts/synthetic-auth-recovery.cjs verify "$NS_RECOVERY_IDENTITY"'
+          "$CLI" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore --import="$work/backup" \
+            'node scripts/synthetic-recovery.cjs verify-final && node scripts/synthetic-auth-recovery.cjs verify "$NS_RECOVERY_IDENTITY"'
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build sandbox debug only
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager "platforms;android-36.1"
+          bash scripts/check-android-build.sh unit
+      - name: Verify packaged Android manifest
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$APK" > "$RUNNER_TEMP/ns-manifest.xml"
+          python3 scripts/verify-sandbox-apk.py "$RUNNER_TEMP/ns-manifest.xml"
+  web-runtime:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+      GCP_PROJECT: demo-new-shape
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - name: Prepare local test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ns-runtime" --no-audit --no-fund --save-exact firebase-tools@14.27.0 playwright@1.56.1 firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
+          "$RUNNER_TEMP/ns-runtime/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run SDK and browser smoke tests in synthetic project
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export NS_TOOLS="$RUNNER_TEMP/ns-runtime"
+          export FIRESTORE_EMULATOR_HOST=127.0.0.1:8085
+          export FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+          "$NS_TOOLS/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "node web/tests/browser-smoke.mjs"
+  android-runtime:
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - release: '14'
+            api: '34'
+            image: android-34;google_apis
+            installation: fresh
+          - release: '17'
+            api: '37'
+            image: android-37.2;default
+            installation: fresh
+          - release: '17'
+            api: '37'
+            image: android-37.2;default
+            installation: update
+    env:
+      CI: 'true'
+      GCP_PROJECT: demo-new-shape
+      NS_ANDROID_RELEASE: ${{ matrix.release }}
+      NS_INSTALLATION: ${{ matrix.installation }}
+      NS_ANDROID_API: ${{ matrix.api }}
+      NS_SYSTEM_IMAGE: system-images;${{ matrix.image }};x86_64
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Prepare disposable emulator and local Firebase tools
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager "platforms;android-36.1" "emulator" "$NS_SYSTEM_IMAGE"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/ns-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          device_args=()
+          if [[ "$NS_ANDROID_API" == 37 ]]; then device_args=(--device pixel_6); fi
+          echo no | avdmanager create avd --force --name ns_sandbox --package "$NS_SYSTEM_IMAGE" --path "$ANDROID_AVD_HOME/ns_sandbox.avd" "${device_args[@]}"
+          test -f "$ANDROID_AVD_HOME/ns_sandbox.ini"
+          config="$ANDROID_AVD_HOME/ns_sandbox.avd/config.ini"
+          test -f "$config"
+          if [[ "$NS_ANDROID_API" == 37 ]]; then
+            # The generic API 37 profile booted with a 64 MB Dalvik heap.
+            sed -i -E '/^(vm\.heapSize|hw\.ramSize|hw\.cpu\.ncore|disk\.dataPartition\.size)\s*=/d' "$config"
+            printf '\nvm.heapSize=512\nhw.ramSize=4096\nhw.cpu.ncore=2\ndisk.dataPartition.size=6G\n' >> "$config"
+          fi
+          emulator -list-avds | grep -Fx ns_sandbox
+          npm install --prefix "$RUNNER_TEMP/ns-android" --no-audit --no-fund --save-exact firebase-tools@14.27.0
+          bash scripts/check-android-build.sh device
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/ns-android-manifest.xml"
+          python3 scripts/verify-sandbox-apk.py "$RUNNER_TEMP/ns-android-manifest.xml"
+      - name: Fetch the pinned earlier sandbox for the Android 17 update test
+        if: matrix.installation == 'update'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 227318beec4794ec6ee186d892ef35575da57bf5
+          path: previous-sandbox
+          persist-credentials: false
+      - name: Build and verify the earlier sandbox with the same debug key
+        if: matrix.installation == 'update'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          (cd previous-sandbox && bash scripts/check-android-build.sh device)
+          apk=previous-sandbox/app/build/outputs/apk/debug/app-debug.apk
+          apkanalyzer manifest print "$apk" > "$RUNNER_TEMP/ns-previous-manifest.xml"
+          python3 scripts/verify-sandbox-apk.py "$RUNNER_TEMP/ns-previous-manifest.xml"
+      - name: Test Android SDK on local emulators only
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          test "$ANDROID_AVD_HOME" = "$RUNNER_TEMP/ns-avds"
+          test -f "$ANDROID_AVD_HOME/ns_sandbox.ini"
+          emulator -list-avds | grep -Fx ns_sandbox
+          emulator -accel-check
+          adb start-server
+          device_args=(-gpu software)
+          # Use software GLES for the headless Android 17 UI tests.
+          if [[ "$NS_ANDROID_API" == 37 ]]; then device_args=(-partition-size 6144 -gpu swiftshader -feature -Vulkan); fi
+          emulator -avd ns_sandbox -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -wipe-data -show-kernel "${device_args[@]}" > "$RUNNER_TEMP/ns-emulator.log" 2>&1 &
+          EMULATOR_PID=$!
+          started=$SECONDS
+          trap 'timeout 10 adb -s emulator-5554 emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
+          export ANDROID_SERIAL=emulator-5554
+          for i in $(seq 1 150); do
+            kill -0 "$EMULATOR_PID" || break
+            if [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then break; fi
+            if (( i % 30 == 0 )) && adb devices | grep -Eq '^emulator-5554[[:space:]]+offline'; then
+              timeout 10 adb reconnect offline || true
+            fi
+            sleep 2
+          done
+          if [ "$(timeout 5 adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]; then
+            echo "::error::Android $NS_ANDROID_RELEASE did not finish booting before APK install"
+            grep -Ei 'panic|out of memory|fatal|failed to mount|heapsize|boot failed|^ERROR|killed process|invalid opcode|rebooting|not supported' "$RUNNER_TEMP/ns-emulator.log" | tail -25 || true
+            exit 1
+          fi
+          release=$(adb shell getprop ro.build.version.release | tr -d '\r')
+          api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+          test "$release" = "$NS_ANDROID_RELEASE"
+          test "$api" = "$NS_ANDROID_API"
+          echo "Verified Android $release (API $api) on the running emulator"
+          adb shell df -k /data
+          if [[ "$NS_ANDROID_API" == 37 ]]; then
+            # A previous image lost ActivityManager 90 seconds after launch.
+            # Check system services beyond that window before installing anything.
+            stable=0
+            previous=''
+            while (( SECONDS - started < 300 )); do
+              pid=$(timeout 5 adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)
+              if [[ "$pid" =~ ^[0-9]+$ && "$pid" == "$previous" ]] &&
+                 timeout 5 adb shell am get-current-user 2>/dev/null | tr -d '\r' | grep -Fxq 0 &&
+                 timeout 5 adb shell pm path android 2>/dev/null | grep -q '^package:'; then
+                stable=$((stable + 1))
+                if (( stable >= 4 && SECONDS - started >= 110 )); then break; fi
+              else
+                stable=0
+              fi
+              previous=$pid
+              sleep 5
+            done
+            if (( stable < 4 )); then echo '::error::Android services did not stabilize'; exit 1; fi
+            echo 'PASS: activity and package managers ready on Android 17'
+          fi
+          "$RUNNER_TEMP/ns-android/node_modules/.bin/firebase" emulators:exec --config firebase.test.json --project demo-new-shape --only auth,firestore "bash scripts/android-emulator-smoke.sh"

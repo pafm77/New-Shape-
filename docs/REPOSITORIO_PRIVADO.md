@@ -19,7 +19,37 @@ Para caber na quota (a fazer antes de mudar):
 2. Correr os ensaios Android em emulador só a pedido.
 3. Filtrar por caminhos, para alterações só de documentação não lançarem testes.
 
-Atualização (NS-CLAUDE-003): 2 530 minutos em dezembro. Os pontos 1 e 3 já estão no CI do Claude; falta o workflow dos outros agentes ([detalhe](NS-CLAUDE-003.md#github-actions)).
+Atualização (NS-CLAUDE-003): 2 530 minutos estimados em dezembro. Os pontos 1 e 3 já estão no CI do Claude; falta o workflow dos outros agentes ([detalhe](NS-CLAUDE-003.md#github-actions)).
+
+## Plano para ficar abaixo de 1 500 minutos (NS-CLAUDE-004)
+
+Dezembro, contado job a job: **2 507 minutos** (2 283 do workflow dos outros
+agentes, 224 do CI do Claude). Os ensaios Android em emulador são 1 266.
+
+Repetição de dezembro com cada medida, pela mesma ordem (só o workflow dos
+outros agentes):
+
+| Medida | Minutos |
+|---|---|
+| Como está | 2 283 |
+| Cancelar execuções ultrapassadas | 1 893 |
+| Mais: cada job só quando os seus ficheiros mudam | 1 450 |
+| Mais: matriz Android em emulador só para candidatas | 693 |
+
+Com a terceira medida, mais cerca de 99 minutos do job que decide o que corre e
+os 224 do CI do Claude, o total fica perto de **1 020 minutos**. É uma simulação
+sobre um mês concreto, não uma garantia: não conta as execuções `[full-ci]` que
+venham a ser pedidas (cerca de 30 minutos cada).
+
+Proposta para revisão: [`actions/new-shape-isolated.proposed.yml`](actions/new-shape-isolated.proposed.yml).
+Não está ativa e não mexi nas branches dos outros agentes. O filtro foi ensaiado
+em local; o ficheiro nunca correu no GitHub.
+
+Nenhum teste é apagado. Os ensaios em emulador Android, incluindo a instalação
+por cima da versão anterior, correm com `[full-ci]` na mensagem do último commit
+ou numa branch `release/**`, e são **obrigatórios antes de aprovar uma
+candidata**. Quem aplica a proposta: o agente dono do workflow, ou o Claude com
+autorização tua.
 
 ## Vercel
 
