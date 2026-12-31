@@ -1,0 +1,162 @@
+rules_version = '2';
+// PROTOTYPE, emulator only. Individual student accounts without a server: the
+// personal trainer issues a single-use invite, and one atomic batch links the
+// account to one student record. Never deploy this file as it is: the trainer
+// rule is simplified and agenda booking is not covered.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owner(studio) { return signedIn() && request.auth.uid == studio; }
+    function validId(id) { return id is string && id.matches('^[a-zA-Z0-9_-]{1,128}$'); }
+    function path(studio, col, id) { return /databases/$(database)/documents/users/$(studio)/$(col)/$(id); }
+    function grantPath(studio) { return path(studio, 'student_access', request.auth.uid); }
+
+    // ---- Who the signed-in student is ----
+    function current(grant, client) {
+      return grant.active == true && client.active == true &&
+        grant.accessVersion == client.get('accessVersion', 0);
+    }
+    function student(studio, clientId) {
+      return signedIn() && validId(clientId) && exists(grantPath(studio)) &&
+        get(grantPath(studio)).data.clientId == clientId &&
+        current(get(grantPath(studio)).data, get(path(studio, 'clients', clientId)).data);
+    }
+    function anyStudent(studio) {
+      return signedIn() && exists(grantPath(studio)) &&
+        student(studio, get(grantPath(studio)).data.clientId);
+    }
+    function studentPlan(studio, planId) {
+      return signedIn() && validId(planId) && exists(path(studio, 'workout_plans', planId)) &&
+        student(studio, get(path(studio, 'workout_plans', planId)).data.clientId);
+    }
+
+    // ---- Linking an account ----
+    // No link yet, or one the trainer revoked.
+    function unbound(studio) {
+      return !exists(grantPath(studio)) || get(grantPath(studio)).data.active == false;
+    }
+    function openInvite(invite) {
+      return invite.usedBy == null && request.time < invite.expiresAt;
+    }
+    function claimsInvite(studio) {
+      let data = request.resource.data;
+      let invite = get(path(studio, 'invites', data.inviteId)).data;
+      let client = getAfter(path(studio, 'clients', data.clientId)).data;
+      return data.keys().hasOnly(['clientId', 'active', 'accessVersion', 'inviteId', 'createdAt']) &&
+        data.active == true && validId(data.clientId) && validId(data.inviteId) &&
+        openInvite(invite) &&
+        getAfter(path(studio, 'invites', data.inviteId)).data.usedBy == request.auth.uid &&
+        getAfter(path(studio, 'client_accounts', data.clientId)).data.uid == request.auth.uid &&
+        current(data, client) &&
+        ((invite.type == 'claim' && invite.clientId == data.clientId) ||
+         (invite.type == 'register' && !exists(path(studio, 'clients', data.clientId)) &&
+          get(path(studio, 'studio_flags', 'registration')).data.phoneIndexReady == true));
+    }
+    function registers(studio, clientId) {
+      let data = request.resource.data;
+      let grant = getAfter(grantPath(studio)).data;
+      return signedIn() && grant.clientId == clientId &&
+        get(path(studio, 'invites', grant.inviteId)).data.type == 'register' &&
+        openInvite(get(path(studio, 'invites', grant.inviteId)).data) &&
+        data.keys().hasOnly(['userId', 'name', 'phone', 'notes', 'active', 'newClient', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['userId', 'name', 'phone', 'notes', 'active', 'newClient', 'createdAt', 'updatedAt']) &&
+        data.userId == studio && data.active == true && data.newClient == true &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.phone is string && data.phone.matches('^[29][0-9]{8}$') &&
+        getAfter(path(studio, 'phone_index', data.phone)).data.clientId == clientId &&
+        data.createdAt == request.time && data.updatedAt == request.time;
+    }
+
+    match /users/{studio} {
+      match /invites/{inviteId} {
+        // The id is the secret: whoever holds it may read that one invite.
+        allow get: if signedIn();
+        allow list, create, delete: if owner(studio);
+        allow update: if owner(studio) || (signedIn() && unbound(studio) && openInvite(resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']) &&
+          request.resource.data.usedBy == request.auth.uid && request.resource.data.usedAt == request.time &&
+          getAfter(grantPath(studio)).data.inviteId == inviteId);
+      }
+      match /student_access/{member} {
+        allow get: if owner(studio) || (signedIn() && request.auth.uid == member);
+        allow list, delete: if owner(studio);
+        allow create: if owner(studio) || (signedIn() && request.auth.uid == member && claimsInvite(studio));
+        allow update: if owner(studio) || (signedIn() && request.auth.uid == member &&
+          resource.data.active == false && claimsInvite(studio));
+      }
+      match /client_accounts/{clientId} {
+        allow get: if owner(studio) || (signedIn() && resource.data.uid == request.auth.uid);
+        allow list, update, delete: if owner(studio);
+        allow create: if owner(studio) || (signedIn() && unbound(studio) &&
+          request.resource.data.keys().hasOnly(['uid', 'inviteId', 'createdAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          getAfter(grantPath(studio)).data.clientId == clientId &&
+          getAfter(grantPath(studio)).data.inviteId == request.resource.data.inviteId);
+      }
+      // One record per phone. Only the trainer can read it.
+      match /phone_index/{phone} {
+        allow get, list, update, delete: if owner(studio);
+        allow create: if owner(studio) || (signedIn() &&
+          request.resource.data.keys().hasOnly(['clientId', 'createdAt']) &&
+          !exists(path(studio, 'clients', request.resource.data.clientId)) &&
+          getAfter(path(studio, 'clients', request.resource.data.clientId)).data.phone == phone &&
+          getAfter(grantPath(studio)).data.clientId == request.resource.data.clientId);
+      }
+      match /studio_flags/{flag} {
+        allow read, write: if owner(studio);
+      }
+
+      // ---- Studio data ----
+      match /clients/{clientId} {
+        allow get: if owner(studio) || student(studio, clientId);
+        allow list, update, delete: if owner(studio);
+        allow create: if owner(studio) || registers(studio, clientId);
+      }
+      match /workout_plans/{id} {
+        allow read: if owner(studio) || student(studio, resource.data.clientId);
+        allow write: if owner(studio);
+      }
+      match /workout_plan_items/{id} {
+        allow read: if owner(studio) || studentPlan(studio, resource.data.planId);
+        allow write: if owner(studio);
+      }
+      match /payments/{id} {
+        allow read: if owner(studio) || student(studio, resource.data.clientId);
+        allow write: if owner(studio);
+      }
+      match /physical_assessments/{id} {
+        allow read: if owner(studio) || student(studio, resource.data.clientId);
+        allow write: if owner(studio);
+      }
+      match /workout_load_logs/{id} {
+        allow read: if owner(studio) || student(studio, resource.data.clientId);
+        allow write: if owner(studio);
+      }
+      match /workout_feedback/{id} {
+        allow read: if owner(studio) || student(studio, resource.data.clientId);
+        allow write: if owner(studio);
+      }
+      match /bookings/{id} {
+        allow read: if owner(studio) || student(studio, resource.data.clientId);
+        allow write: if owner(studio);
+      }
+      match /week_responses/{id} {
+        allow read: if owner(studio) || student(studio, resource.data.clientId);
+        allow write: if owner(studio);
+      }
+      match /fidelizacoes/{id} {
+        allow read: if owner(studio) || student(studio, resource.data.clientId);
+        allow write: if owner(studio);
+      }
+      match /exercises/{id} {
+        allow read: if owner(studio) || anyStudent(studio);
+        allow write: if owner(studio);
+      }
+      match /settings/{id} {
+        allow read: if owner(studio) || anyStudent(studio);
+        allow write: if owner(studio);
+      }
+    }
+  }
+}

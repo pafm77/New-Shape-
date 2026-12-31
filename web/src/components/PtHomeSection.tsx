@@ -3007,14 +3007,16 @@ const PtSettingsView: React.FC<{
   );
 };
 
-const PortalLinksCard: React.FC<{
+export const PortalLinksCard: React.FC<{
   uid: string;
   settings: StudioSettingsRecord;
   templates?: MessageTemplateRecord[];
   showRegenerate?: boolean;
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
-}> = ({ uid, settings, templates = [], showRegenerate = false, onOpenWhatsApp, onBanner }) => {
+  /** Extra link rows below the current ones. No screen passes it yet. */
+  accountLinks?: React.ReactNode;
+}> = ({ uid, settings, templates = [], showRegenerate = false, onOpenWhatsApp, onBanner, accountLinks }) => {
   const [regenerating, setRegenerating] = useState(false);
   const [confirmRegenOpen, setConfirmRegenOpen] = useState(false);
   const [syncingDomain, setSyncingDomain] = useState(false);
@@ -3165,6 +3167,7 @@ const PortalLinksCard: React.FC<{
             </a>
           </div>
         </div>
+        {accountLinks}
       </div>
 
       <Modal
