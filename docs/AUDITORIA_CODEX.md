@@ -23,7 +23,7 @@ Os commits de `development/claude` posteriores a `48e59d0` não tocam na app
 Confirmar com `git diff --name-only 48e59d0 origin/development/claude`.
 
 A proposta de índices (NS-CLAUDE-007) está em `development/claude-indices`,
-`f0fe431`, sobre `c531a56`. Não altera a app e não cria índices.
+`6228987`, sobre `c531a56`. Não altera a app e não cria índices.
 
 Há uma terceira proposta, separada das duas e sem código da aplicação: a dos
 minutos de CI, em `development/claude-actions`.
@@ -189,7 +189,7 @@ nem cria índices. As contas do Firebase Auth não vão na cópia Firestore.
 
 O estado do CI no GitHub vê-se no separador Actions para o SHA acima.
 
-NS-CLAUDE-007, em `development/claude-indices` (`f0fe431`), só local porque o CI
+NS-CLAUDE-007, em `development/claude-indices` (`6228987`; testes corridos em `f0fe431`, depois só mudou texto), só local porque o CI
 não corre nessa branch:
 
 | Conjunto | Resultado |

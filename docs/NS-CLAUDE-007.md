@@ -13,7 +13,7 @@ nada em 30 dias. 411 000 leituras e 99 000 escritas por mês; pico de cerca de
 
 | Ponto | Resultado | Onde |
 |---|---|---|
-| 1. Auditar consultas | 41 entradas, Web e Android, `main` e candidata; teste contra campos esquecidos | `indices/consultas.json` |
+| 1. Auditar consultas | 41 entradas da app Web (`main` e candidata); o Android usa os mesmos campos; um teste apanha campos esquecidos | `indices/consultas.json` |
 | 2–3. Índices e prioridades | 9 recomendados (aluno), 3 a criar primeiro; grupo que depende dos dados; grupo a não criar | [índices][doc] |
 | 4. Particularidades Enterprise | um campo chega; sem `__name__` automático; densos por omissão; documento via índice paga 1 unidade ou mais | [índices][doc] |
 | 5. Configuração isolada | ficheiro proposto, fora do `firebase.json`; deploy Vercel bloqueado na branch | `development/claude-indices` |
