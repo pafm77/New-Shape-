@@ -77,14 +77,15 @@ export const server = http.createServer(async (req, res) => {
 // --- web app, with its Firebase module replaced by the emulator one ---
 const from = async (name) => import(pathToFileURL(web.resolve(name)).href);
 const { createServer } = await from('vite');
-export const startWeb = async (accountsOn) => {
+export const startWeb = async (accountsOn, { plugins = [], alias = [] } = {}) => {
   if (accountsOn) process.env.VITE_STUDENT_AUTH_URL = WORKER;
   else delete process.env.VITE_STUDENT_AUTH_URL;
   const server = await createServer({
   configFile: false,
   root: WEB,
-  plugins: [(await from('@vitejs/plugin-react')).default(), (await from('@tailwindcss/vite')).default()],
+  plugins: [(await from('@vitejs/plugin-react')).default(), (await from('@tailwindcss/vite')).default(), ...plugins],
   resolve: { alias: [
+    ...alias,
     { find: /^xlsx$/, replacement: `${HERE}/xlsx-stub.js` },
     { find: /^(\.\.?\/)+firebase$/, replacement: `${HERE}/firebase-emulator.ts` },
     ...['app', 'auth', 'firestore'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: web.resolve(`firebase/${m}`) })),
