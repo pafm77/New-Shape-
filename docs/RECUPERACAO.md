@@ -18,9 +18,26 @@ Testado apenas no emulador, com dados fictícios. **A cópia dos dados reais ain
 
 Não entram as datas internas que o Firestore guarda por documento. Os campos `createdAt` e `updatedAt` da app entram. Ficheiros em Firebase Storage: a app não usa.
 
+## Antes de começar
+
+| Preciso de | Detalhe |
+|---|---|
+| Computador teu, com palavra-passe de sessão e disco cifrado (BitLocker, FileVault) | a cópia tem dados de saúde |
+| Node.js 22 e Google Cloud CLI | passo 1 |
+| A conta dona do projeto Firebase | passo 3 |
+| 200 MB livres | um registo típico ocupa cerca de 0,7 KB; 40 000 registos são cerca de 30 MB |
+| Um gestor de palavras-passe | para a frase de cifra e os parâmetros |
+| 20 a 30 minutos, numa hora sem utilização | |
+
 ## Custo e limites
 
-0 €. A cópia gasta uma leitura por documento, das 50 000 gratuitas por dia, e a ferramenta mostra o total antes de ler. As contas Auth não gastam leituras. Se o total passar de 40 000, parar e avisar.
+A cópia gasta uma leitura por documento e a ferramenta mostra o total antes de ler. As contas Auth não gastam leituras. Se o total passar de 40 000, parar e avisar.
+
+Antes do passo 5, ver na consola o plano do projeto ([porquê](CONSUMO_FIREBASE.md#confirmar-primeiro-o-plano)): no Spark ou dentro das 50 000 leituras gratuitas o custo é 0 €. Se for Blaze e a base de dados não tiver quota gratuita, estas leituras são faturadas: poucos cêntimos, mas não zero, e a decisão é tua.
+
+## Se a recuperação for das contas
+
+A cópia guarda as contas com os resumos das palavras-passe, nunca as palavras-passe. Para as repor é preciso, além do ficheiro, os parâmetros do passo 6. Sem eles, cada pessoa teria de redefinir a palavra-passe. Contas com Google voltam a entrar pelo Google. A importação para um projeto real nunca foi ensaiada.
 
 ## Passo a passo (computador do Pedro)
 
