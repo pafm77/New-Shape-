@@ -12,13 +12,13 @@ regras.
 | | A. Correção urgente de perda de planos | B. Candidata 2.0.1 com login individual |
 |---|---|---|
 | Onde | PR #5 (rascunho), `claude/wizardly-brown-r7jd5x` | `development/claude` |
-| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `cac6c2dd4c8afd61fbde1797cd39e197a168ce06` |
+| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `ebd46b673044bf9e15670510aafdefc13e7e3a5c` |
 | Base | `main` `3f5f76d` | `main` `3f5f76d`, com 2.0.1 (`bf59112`) e A |
 | Publicar exige | merge e APK | o mesmo, mais regras, Worker, convites e transição |
 | Depende da outra | **não** | contém A |
 
-Os commits de `development/claude` posteriores a `cac6c2d` só mudam documentação.
-Confirmar com `git diff --name-only cac6c2d origin/development/claude`.
+Os commits de `development/claude` posteriores a `ebd46b6` só mudam documentação.
+Confirmar com `git diff --name-only ebd46b6 origin/development/claude`.
 
 **A pode ser aprovada sozinha.**
 
@@ -125,7 +125,7 @@ de 50 a 80% não está demonstrada.
 o restauro só aceita o emulador. Ensaiada com dados fictícios. **Nunca correu
 contra um projeto real.** As contas do Firebase Auth não vão na cópia Firestore.
 
-## Testes em `cac6c2d`
+## Testes em `ebd46b6`
 
 | Conjunto | Resultado local | No CI |
 |---|---|---|
@@ -133,7 +133,7 @@ contra um projeto real.** As contas do Firebase Auth não vão na cópia Firesto
 | `firestore.test.js` com regras de produção | 16/16 | sim |
 | `firestore.test.js` com regras geradas | 16/16 | sim |
 | Web, unitários | 46/46 | sim |
-| Browser (Chromium) e emuladores | 54/54, 0 erros de página | **não** |
+| Browser (Chromium) e emuladores | 56/56, 0 erros de página (duas execuções) | **não** |
 | Android: compilação e JUnit | — | sim |
 | Android em emulador (arranque e atualização) | **não corrido nesta candidata** | o workflow só existe nas branches dos outros agentes |
 

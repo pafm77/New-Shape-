@@ -9,7 +9,7 @@
 | 4. Autenticação e transição | concluído em emulador | e-mail numa caixa real; publicação |
 | 5. Cópia real | preparada | confirmação e execução pelo Pedro |
 | 6. Actions | proposta preparada | aplicar no workflow dos outros agentes |
-| 7. Validação final | parcial | telemóveis reais, iPhone, APK, emulador Android; aviso de fim de descanso e PDF do plano de treino no browser |
+| 7. Validação final | parcial | telemóveis reais, iPhone, APK, emulador Android |
 | 8. Auditoria independente | dossiê pronto | auditoria do Codex |
 
 ## Ferramentas efetivamente usadas
