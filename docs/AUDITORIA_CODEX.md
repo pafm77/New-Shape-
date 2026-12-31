@@ -1,7 +1,7 @@
 # Dossiê para auditoria independente (Codex)
 
 31 de dezembro de 2026. Preparado pelo Claude na NS-CLAUDE-004 e atualizado na
-NS-CLAUDE-005 e NS-CLAUDE-006. Nada foi
+NS-CLAUDE-005, 006 e 007. Nada foi
 publicado, integrado na `main` ou aplicado a dados reais.
 
 O repositório é público: a fragilidade de privacidade do acesso atual dos alunos
@@ -18,9 +18,12 @@ regras.
 | Publicar exige | merge e APK | o mesmo, mais regras, Worker, convites e transição |
 | Depende da outra | **não** | contém A |
 
-Os commits de `development/claude` posteriores a `48e59d0` só mudam
-documentação. Confirmar com
-`git diff --name-only 48e59d0 origin/development/claude`.
+Os commits de `development/claude` posteriores a `48e59d0` não tocam na app
+(`app/`, `web/`, regras): mudam documentação, o modelo de custos e um teste.
+Confirmar com `git diff --name-only 48e59d0 origin/development/claude`.
+
+A proposta de índices (NS-CLAUDE-007) está em `development/claude-indices`,
+`f0fe431`, sobre `c531a56`. Não altera a app e não cria índices.
 
 Há uma terceira proposta, separada das duas e sem código da aplicação: a dos
 minutos de CI, em `development/claude-actions`.
@@ -128,16 +131,29 @@ tentativas, que um terceiro que saiba o número pode provocar.
 
 ### Consumo Firebase
 
-[`CONSUMO_FIREBASE.md`](CONSUMO_FIREBASE.md) e [índices propostos](INDICES_FIRESTORE.md).
+[`CONSUMO_FIREBASE.md`](CONSUMO_FIREBASE.md) e
+[índices](https://github.com/pafm77/New-Shape-/blob/development/claude-indices/docs/INDICES_FIRESTORE.md).
+O Pedro confirmou que a base **não tem índices**.
+
+**Correção à 006:** um documento encontrado por um índice paga pelo menos 1
+unidade; a 006 somava-os. As estimativas "com índices" estavam baixas.
+
 Confirmado pelo Pedro: Spark, Firestore Enterprise, quota AI Studio partilhada
 por três bases (50 000 leituras, 40 000 escritas, 50 000 em tempo real por dia).
 New Shape em 30 dias: 411 000 leituras, pico de cerca de 44 000 num dia.
 
 - O login individual soma 1 500 a 15 400 unidades por dia com 100 alunos e até 8
   planos cada. Com 12 planos e **sem** índice em `workout_plan_items.planId`,
-  123 900 a 370 300: o índice é condição para o lançar.
+  123 900 a 370 300; com índice, 13 400 a 38 800. O índice é condição para o
+  lançar.
 - A meta de 50 a 80% **não está demonstrada**. Os índices não foram criados.
-- Os valores do Enterprise vêm de excertos de pesquisa.
+- A página de preços Enterprise foi lida; os exemplos com índices e o Query
+  Explain vêm de excertos de pesquisa.
+
+**Auditar em especial (007):** a regra de custo em `simulate-reads.mjs` e
+`indices/analisar-copia.cjs`; a escolha dos nove índices em
+`indices/consultas.json`; o risco de um índice tornar uma consulta mais cara; a
+regra das 30 000 escritas antes de construir um índice.
 
 ### Infraestrutura
 
@@ -154,8 +170,9 @@ New Shape em 30 dias: 411 000 leituras, pico de cerca de 44 000 num dia.
 [`RECUPERACAO.md`](RECUPERACAO.md) e [guia simples](GUIA_COPIA_E_CONSUMO.md). Ferramenta cifrada, só de leitura na origem; o
 restauro só aceita o emulador. Faz uma única consulta, recusa quando o dia
 passaria de 35 000 unidades, para sem repetir com a quota esgotada e não grava
-respostas incompletas. **Nunca correu contra um projeto real**, e o emulador não
-tem modo Enterprise. As contas do Firebase Auth não vão na cópia Firestore.
+respostas incompletas. **Nunca correu contra um projeto real**. Os testes da
+ferramenta passam no emulador 1.23.0 em modo Enterprise, que não conta unidades
+nem cria índices. As contas do Firebase Auth não vão na cópia Firestore.
 
 ## Testes em `48e59d0`
 
@@ -171,6 +188,15 @@ tem modo Enterprise. As contas do Firebase Auth não vão na cópia Firestore.
 | Android em emulador (arranque e atualização) | **não corrido** | o workflow só existe nas branches dos outros agentes |
 
 O estado do CI no GitHub vê-se no separador Actions para o SHA acima.
+
+NS-CLAUDE-007, em `development/claude-indices` (`f0fe431`), só local porque o CI
+não corre nessa branch:
+
+| Conjunto | Resultado |
+|---|---|
+| Emuladores 1.23.0 em modo **Enterprise**, com o modelo de custos, a análise e as consultas | 100/100 |
+| O mesmo em modo Standard | 100/100 |
+| Browser em modo Enterprise (código da app igual a `48e59d0`) | 60/60 e 5/5 |
 
 Para repetir os ensaios no browser: emuladores `auth` e `firestore` e depois
 `node --experimental-strip-types security/student-accounts/e2e/run.mjs` ou

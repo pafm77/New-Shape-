@@ -71,3 +71,8 @@ Testes: manter `node --test` (Web) e JUnit (Android), já usados pelo projeto. V
 - Firestore Enterprise, quota diária partilhada por três bases. Uma consulta sem índice percorre a coleção inteira: evitar contagens, páginas e recargas completas. Não criar índices sem autorização.
 - Não escrever `bookedCount` a partir das marcações descarregadas sem confirmar no servidor.
 - Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.
+
+## Estado após NS-CLAUDE-007
+- Ponto de continuação em `docs/NS-CLAUDE-007.md`. Proposta de índices em `development/claude-indices`; nenhum criado.
+- No Enterprise, cada documento encontrado por um índice paga pelo menos 1 unidade: um índice numa consulta que devolve muito fica mais caro. Não criar índices sem autorização nem publicar índices com `firebase deploy`.
+- Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.
