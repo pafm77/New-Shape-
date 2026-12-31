@@ -19,6 +19,8 @@ Para caber na quota (a fazer antes de mudar):
 2. Correr os ensaios Android em emulador só a pedido.
 3. Filtrar por caminhos, para alterações só de documentação não lançarem testes.
 
+Atualização (NS-CLAUDE-003): 2 530 minutos em dezembro. Os pontos 1 e 3 já estão no CI do Claude; falta o workflow dos outros agentes ([detalhe](NS-CLAUDE-003.md#github-actions)).
+
 ## Vercel
 
 - Relatos da comunidade Vercel: no plano Hobby, um repositório privado só publica quando o autor do commit é o dono da conta. Publicações da `main` por merge teu não seriam afetadas; commits de agentes não publicariam. As branches dos agentes já têm a publicação bloqueada. Confirmar com o teu e-mail de commit antes de mudar.

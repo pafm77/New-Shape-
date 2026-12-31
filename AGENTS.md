@@ -42,3 +42,14 @@ Testes: manter `node --test` (Web) e JUnit (Android), já usados pelo projeto. V
 - Ponto de continuação em `docs/NS-CLAUDE-002.md`. Trabalho do Claude em `development/claude` (base 2.0.1); correção de perda de planos no PR #5, em rascunho.
 - `security/student-accounts/` é um protótipo de emulador. Não publicar as suas regras.
 - Cópias de segurança contêm dados pessoais: nunca dentro do repositório (`docs/RECUPERACAO.md`).
+
+## Decisão do Pedro (NS-CLAUDE-003, 2026-12-31): login dos alunos
+- Login = contacto telefónico + palavra-passe. O e-mail serve exclusivamente para recuperar a palavra-passe.
+- Sem SMS e sem serviços pagos. Não substituir o telemóvel pelo e-mail como identificador sem autorização expressa.
+- Protótipo em `security/student-accounts/` (desligado sem `VITE_STUDENT_AUTH_URL`). Não publicar Worker nem regras sem autorização.
+
+## Estado após NS-CLAUDE-003
+- Ponto de continuação em `docs/NS-CLAUDE-003.md`.
+- Ao alterar `firestore.rules`, correr `python3 security/student-accounts/build-rules.py` (o CI confirma).
+- Antes de concluir alterações ao login ou às regras, correr `security/student-accounts/e2e/run.mjs` (browser e emuladores).
+- Ferramentas usadas: Superpowers 7.1.0, UI UX Pro Max 2.15.0 (uma consulta), Stop Slop. Argent não instalado.

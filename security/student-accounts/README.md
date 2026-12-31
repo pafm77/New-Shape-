@@ -1,82 +1,84 @@
-# Contas individuais de aluno (opção B) e convites (NS-AUTH-003)
+# Login dos alunos: telemóvel e palavra-passe
 
-Protótipo. Corre só no emulador, com dados fictícios. Nenhum ficheiro da app o importa e nenhuma regra de produção muda.
+Protótipo desligado por omissão. Sem a variável `VITE_STUDENT_AUTH_URL`, a app comporta-se como hoje. Nada está publicado e todos os ensaios correm em emuladores, com dados fictícios.
 
-## Como funciona
+Decisão do Pedro (NS-CLAUDE-003): o aluno entra com **telemóvel e palavra-passe**. O e-mail serve só para recuperar a palavra-passe.
 
-O plano gratuito não tem código de servidor. A ligação entre uma conta Firebase e uma ficha é garantida pelas regras:
+## Arquitetura
 
-1. O treinador cria um convite de uso único, válido 7 dias. O identificador é aleatório e funciona como segredo. Um convite de ativação novo, ou uma revogação, anula os anteriores desse aluno.
-2. O aluno cria a sua conta (e-mail e palavra-passe) e grava, num só lote atómico, o consumo do convite e a ligação à ficha.
-3. As regras só aceitam o lote completo. Cada ficha fica com uma conta e cada conta com uma ficha.
+O Firebase Authentication não tem entrada nativa por telemóvel e palavra-passe. Um Cloudflare Worker (plano Free) com uma base D1 faz a ponte:
 
-| Documento novo (em `users/{pt}/`) | Para quê |
+1. A app envia telemóvel e palavra-passe ao Worker.
+2. O Worker procura a conta pelo telemóvel (guardado como HMAC) e pede ao Firebase Authentication que confirme a palavra-passe.
+3. Só com a palavra-passe certa devolve o identificador da conta, e a app inicia sessão diretamente no Firebase.
+
+O Firebase continua a guardar e verificar as palavras-passe. O Worker não tem chave de serviço: lê o Firestore com o token de quem pede, sujeito às regras.
+
+### Alternativas avaliadas
+
+| Alternativa | Porque não |
 |---|---|
-| `invites/{segredo}` | convite de ativação (ficha existente) ou de registo (aluno novo) |
-| `student_access/{uid}` | ficha a que a conta pode aceder |
-| `client_accounts/{ficha}` | impede uma segunda conta para a mesma ficha |
-| `phone_index/{telemóvel}` | impede registar um número que já tem ficha |
-| `studio_flags/registration` | o registo fica fechado até o índice de telemóveis estar criado |
+| E-mail inventado a partir do telemóvel | a recuperação por e-mail deixa de funcionar ou o login por telemóvel parte quando o e-mail muda |
+| Consulta pública no Firestore | expõe a ligação entre telemóveis, e-mails e contas |
+| Cloud Functions | exige o plano Blaze (faturação) |
+| Autenticação por SMS do Firebase | paga, e a missão exclui SMS |
+| Palavras-passe próprias no Worker | mecanismo improvisado, e 10 ms de CPU não chegam para um resumo forte |
 
-Nenhum documento existente é alterado. O teste compara todos, antes e depois.
+### Alunos sem e-mail
 
-## Links no perfil do treinador
+A conta Firebase precisa de um endereço. Quem não dá e-mail recebe um endereço aleatório em `@sem-email.invalid` (domínio reservado, nunca entregue). O aluno não o vê nem o usa. Os testes mostram que entra pelo telemóvel, que nenhum correio é enviado para esse endereço e que pode juntar um e-mail real mais tarde sem perder o acesso. **Precisa da aprovação do Pedro**; a alternativa é exigir e-mail na ativação.
 
-- **Entrada na app (alunos já registados):** `/aluno/entrar?pt=…`. Não contém segredos.
-- **Convite para novo aluno:** `/aluno/convite?pt=…#c=…`. Um convite por pessoa. O segredo vai depois do `#`, que o browser não envia ao servidor.
+## Limites do plano gratuito
 
-Componente: `web/src/components/StudentAccountLinks.tsx`, colocado por baixo dos links atuais através da propriedade `accountLinks`. Nenhum ecrã a passa, por isso a app não muda. Os caminhos `/aluno/entrar` e `/aluno/convite` ainda não têm ecrã.
+| Serviço | Limite | Origem |
+|---|---|---|
+| Workers Free | 100 000 pedidos/dia, 10 ms de CPU, 50 subpedidos | documentação oficial (`cloudflare/cloudflare-docs`, commit `a4608d8`) |
+| D1 Free | 5 milhões de linhas lidas e 100 000 escritas por dia, 5 GB | idem |
+| Firebase Auth (Spark) | 150 e-mails de recuperação/dia; 100 contas novas/hora por IP | excertos de pesquisa; **confirmar na consola** |
+| Firestore (Spark) | 50 000 leituras e 20 000 escritas por dia | excertos de pesquisa |
 
-A ativação de um aluno que já tem ficha usa um convite pessoal, gerado a partir da ficha. O botão na ficha do aluno ainda não existe.
+Ultrapassado o limite, o Worker devolve erro e os novos logins falham até ao dia seguinte. As sessões abertas continuam. Os termos de uso comercial da Cloudflare não foram verificados.
+
+## Riscos do desenho
+
+- A palavra-passe passa pelo Worker. A Cloudflare torna-se um novo subcontratante (RGPD) e a conta precisa de verificação em dois passos.
+- O Firebase pode limitar tentativas pelo endereço de saída da Cloudflare. Só se mede depois de publicar.
+- Um abuso pode esgotar a quota diária de escritas do D1.
+- Dois familiares com o mesmo número **e** a mesma palavra-passe são recusados; um deles precisa de recuperar ou de novo convite.
+- Mudar o telemóvel na app Android não atualiza o Worker: o aluno entra com o número antigo até a ficha ser guardada na Web.
+- Um número internacional não se consegue escrever no formulário atual do PT (só nove dígitos). Os dados existentes não mudam.
 
 ## Recuperação de acesso
 
-| Situação | Solução |
+| Situação | Caminho |
 |---|---|
-| Palavra-passe esquecida | e-mail de recuperação do Firebase; o aluno não depende do treinador |
-| Telemóvel novo | entrar com o mesmo e-mail e palavra-passe |
-| Perdeu o acesso ao e-mail | o treinador revoga e envia novo convite |
+| Esqueceu a palavra-passe, tem e-mail | «Esqueci-me da palavra-passe» → telemóvel → mensagem do Firebase |
+| Sem e-mail, ou perdeu o e-mail | o PT usa «Retirar acesso» e envia novo convite (procedimento assistido, a aprovar) |
+| Telemóvel novo | mesmo número e palavra-passe |
+| Mudou de número | o PT corrige a ficha na Web |
 
-## Correr os testes
+## Transição (cada passo de publicação precisa de autorização)
 
-```sh
-npm install --prefix /tmp/ns-tools firebase-tools@14.27.0 firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
-echo '{"emulators":{"firestore":{"host":"127.0.0.1","port":8085},"auth":{"host":"127.0.0.1","port":9099},"ui":{"enabled":false}}}' > /tmp/fb-accounts.json
-cp /tmp/fb-accounts.json ./fb-accounts.tmp.json
-NODE_PATH=/tmp/ns-tools/node_modules /tmp/ns-tools/node_modules/.bin/firebase emulators:exec \
-  --config ./fb-accounts.tmp.json --project demo-new-shape --only auth,firestore \
-  "node --test --test-concurrency=1 --test-force-exit security/student-accounts/accounts.test.cjs"
-rm fb-accounts.tmp.json
-```
-
-14 testes. Para confirmar que não passam por acaso, retiraram-se uma a uma nove proteções das regras (convite de outro aluno, validade, uso único, segunda conta, telemóvel repetido, leitura só da própria ficha, revogação, índice por criar, campos de mensalidade). Cada remoção fez falhar um teste.
-
-## O que falta antes de poder ser usado
-
-- Ecrãs do aluno (entrar, ativar, recuperar) na Web e no Android.
-- Consultas da app filtradas pela ficha do aluno. As regras novas recusam ler coleções inteiras.
-- Agenda e marcações (`sessions`, `weeks`) e as escritas do aluno (marcar, registar cargas, dar feedback). O protótipo só dá leitura ao aluno.
-- A criação de fichas pelo treinador tem de gravar também `phone_index`.
-- A regra do treinador está simplificada. Na integração mantêm-se as validações de campos das regras atuais.
-- Alunos sem e-mail: exige decisão.
-
-## Transição proposta (cada passo de publicação exige autorização)
-
-1. Fazer cópia de segurança e provar o restauro ([RECUPERACAO](../../docs/RECUPERACAO.md)).
-2. Publicar um conjunto de regras combinado: o acesso atual continua e os convites passam a ser aceites.
-3. Publicar a app com os ecrãs novos, a par do link atual.
-4. Criar o índice de telemóveis e resolver números repetidos ou ilegíveis que o relatório indicar. Os PINs e as fichas ficam como estão.
-5. Enviar a cada aluno ativo o seu convite e acompanhar quantos ativaram.
-6. Só então publicar as regras finais, que retiram o acesso pelo link atual. A proteção nova começa neste passo.
+1. Cópia de segurança e prova de restauro ([RECUPERACAO](../../docs/RECUPERACAO.md)).
+2. Confirmar na consola que as regras publicadas são iguais a `firestore.rules`.
+3. Criar a conta Cloudflare, a base D1 e o segredo `PHONE_PEPPER`; publicar o Worker (`worker/wrangler.example.toml`).
+4. Publicar `student-accounts.rules`. O acesso atual continua aberto.
+5. Definir `VITE_STUDENT_AUTH_URL` e publicar a app.
+6. Piloto com 2 ou 3 alunos, depois um convite a cada aluno ativo.
+7. Fechar o acesso antigo: na consola, `users/{pt}/studio_flags/auth` com `legacyAccess: false`. **O isolamento entre alunos só começa aqui**; marcar uma data, de preferência até 30 dias após o passo 6. Depois do fecho, o link antigo abre a entrada nova.
+8. Mais tarde, retirar das regras as cláusulas do acesso antigo.
 
 ## Reversão
 
-Repor as regras e a app anteriores. Como nada existente foi alterado, o link do aluno e o PIN voltam a funcionar de imediato (testado com as regras atuais no emulador). Os documentos novos podem ficar; apagá-los é opcional e exige autorização. As contas criadas no Firebase Auth não dão acesso a nada com as regras anteriores sem o código do estúdio.
+Pela ordem inversa: `legacyAccess: true` (efeito imediato), retirar a variável e voltar a publicar, repor as regras anteriores, apagar o Worker. Nenhum documento existente é alterado; os novos podem ficar. Não foi ensaiado o caso de um aluno já ativado a usar o link antigo com a funcionalidade desligada.
 
-## Consumo no plano gratuito (estimativa, não medida)
+## Ficheiros
 
-- Cada pedido do aluno custa 2 leituras de regras (3 nos exercícios de um plano). Hoje custa 1.
-- Exemplo: 100 alunos, 2 aberturas por dia, 13 pedidos por abertura dá cerca de 2 900 leituras adicionais por dia, perto de 6% das 50 000 gratuitas.
-- Em sentido contrário, o aluno passa a descarregar só os seus documentos. Esse ganho depende das consultas novas e ainda não foi medido.
-- Autenticação: os excertos de pesquisa da documentação indicam, no plano Spark, 150 e-mails de recuperação por dia e 100 contas novas por hora por endereço IP. Confirmar na consola antes de avançar.
-- Custo adicional: 0 €.
+| Ficheiro | Conteúdo |
+|---|---|
+| `worker/` | Worker, esquema D1, exemplo de configuração, testes |
+| `build-rules.py` | gera `student-accounts.rules` a partir de `firestore.rules` (o CI confirma que não divergem) |
+| `rules.test.cjs`, `accounts.test.cjs`, `client.test.mjs` | regras, convites e biblioteca, ponta a ponta nos emuladores |
+| `e2e/run.mjs` | a app inteira num browser, com os pedidos para fora bloqueados (manual, não corre no CI) |
+| `web/src/services/studentAuth*.ts`, `studentAccounts.ts`, `phone.ts` | cliente |
+| `web/src/components/StudentAccount*.tsx` | ecrãs, links e botões do PT |
