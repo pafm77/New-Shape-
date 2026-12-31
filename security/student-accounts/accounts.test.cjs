@@ -226,6 +226,19 @@ test('revoking and reissuing moves access to the new account', async () => {
   await assertFails(fsdk.getDocFromServer(ref(bruno.db, 'clients', 'bruno')));
 });
 
+test('a replaced or revoked invite stops working', async () => {
+  const db = await asOwner();
+  const wrongPerson = await lib.issueActivationInvite(db, STUDIO, 'duarte');
+  const rightPerson = await lib.issueActivationInvite(db, STUDIO, 'duarte');
+  const other = await student('engano@example.invalid');
+  await assert.rejects(lib.activateAccount(other.db, STUDIO, other.uid, wrongPerson));
+  const duarte = await student('duarte@example.invalid');
+  await lib.activateAccount(duarte.db, STUDIO, duarte.uid, rightPerson);
+  const pending = await lib.issueActivationInvite(db, STUDIO, 'duarte');
+  await lib.revokeAccess(db, STUDIO, 'duarte');
+  await assert.rejects(lib.activateAccount(other.db, STUDIO, other.uid, pending));
+});
+
 test('a deactivated or re-versioned record closes access', async () => {
   await env.withSecurityRulesDisabled((ctx) =>
     ctx.firestore().doc(`users/${STUDIO}/clients/ana`).update({ accessVersion: 1 }));

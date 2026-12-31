@@ -2,7 +2,7 @@
 // Prototype for individual student accounts (option B). Emulator only: no app
 // code imports this file. It adds new documents and never rewrites existing ones,
 // except the two cases marked "owner action".
-const { doc, getDoc, getDocs, collection, writeBatch, serverTimestamp, Timestamp, setDoc } =
+const { doc, getDoc, getDocs, collection, query, where, writeBatch, serverTimestamp, Timestamp, setDoc } =
   require('firebase/firestore');
 const { randomBytes } = require('node:crypto');
 
@@ -36,16 +36,26 @@ async function issueInvite(db, studio, fields, days = INVITE_DAYS) {
   });
   return secret;
 }
+// Only the newest activation invite of a student stays usable.
+async function cancelInvites(db, studio, clientId) {
+  const open = await getDocs(query(collection(db, 'users', studio, 'invites'), where('clientId', '==', clientId)));
+  const batch = writeBatch(db);
+  open.docs.filter((d) => d.data().usedBy === null).forEach((d) => batch.delete(d.ref));
+  await batch.commit();
+}
+
 async function issueActivationInvite(db, studio, clientId, days) {
   const client = await getDoc(at(db, studio, 'clients', clientId));
   if (!client.exists()) throw new Error('unknown-client');
   const accessVersion = client.data().accessVersion ?? 0;
+  await cancelInvites(db, studio, clientId);
   return issueInvite(db, studio, { type: 'claim', clientId, accessVersion }, days);
 }
 const issueRegistrationInvite = (db, studio, days) => issueInvite(db, studio, { type: 'register' }, days);
 
 // Owner action: the old account loses access at once; a new invite can follow.
 async function revokeAccess(db, studio, clientId) {
+  await cancelInvites(db, studio, clientId);
   const account = await getDoc(at(db, studio, 'client_accounts', clientId));
   if (!account.exists()) return false;
   const batch = writeBatch(db);

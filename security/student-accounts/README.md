@@ -6,7 +6,7 @@ Protótipo. Corre só no emulador, com dados fictícios. Nenhum ficheiro da app 
 
 O plano gratuito não tem código de servidor. A ligação entre uma conta Firebase e uma ficha é garantida pelas regras:
 
-1. O treinador cria um convite de uso único, válido 7 dias. O identificador é aleatório e funciona como segredo.
+1. O treinador cria um convite de uso único, válido 7 dias. O identificador é aleatório e funciona como segredo. Um convite de ativação novo, ou uma revogação, anula os anteriores desse aluno.
 2. O aluno cria a sua conta (e-mail e palavra-passe) e grava, num só lote atómico, o consumo do convite e a ligação à ficha.
 3. As regras só aceitam o lote completo. Cada ficha fica com uma conta e cada conta com uma ficha.
 
@@ -49,7 +49,7 @@ NODE_PATH=/tmp/ns-tools/node_modules /tmp/ns-tools/node_modules/.bin/firebase em
 rm fb-accounts.tmp.json
 ```
 
-13 testes. Para confirmar que não passam por acaso, retiraram-se uma a uma nove proteções das regras (convite de outro aluno, validade, uso único, segunda conta, telemóvel repetido, leitura só da própria ficha, revogação, índice por criar, campos de mensalidade). Cada remoção fez falhar um teste.
+14 testes. Para confirmar que não passam por acaso, retiraram-se uma a uma nove proteções das regras (convite de outro aluno, validade, uso único, segunda conta, telemóvel repetido, leitura só da própria ficha, revogação, índice por criar, campos de mensalidade). Cada remoção fez falhar um teste.
 
 ## O que falta antes de poder ser usado
 
