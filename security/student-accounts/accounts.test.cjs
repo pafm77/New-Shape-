@@ -102,7 +102,7 @@ let ana, bruno;
 test('an existing student activates an account with a personal invite', async () => {
   const secret = await lib.issueActivationInvite(await asOwner(), STUDIO, 'ana');
   ana = await student('ana@example.invalid');
-  assert.equal(await lib.activateAccount(ana.db, STUDIO, ana.uid, secret), 'ana');
+  assert.equal(await lib.activateAccount(ana.db, STUDIO, ana.uid, secret, '910 000 001'), 'ana');
   assert.equal((await fsdk.getDoc(ref(ana.db, 'clients', 'ana'))).data().campoAntigo, 'preservar');
   for (const col of PRIVATE) assert.ok((await list(ana.db, col, 'clientId', 'ana')).size >= 1, col);
   assert.equal((await list(ana.db, 'workout_plan_items', 'planId', 'workout_plans_ana')).size, 1);
@@ -112,7 +112,7 @@ test('an existing student activates an account with a personal invite', async ()
 test('a student cannot reach another student', async () => {
   bruno = await student('bruno@example.invalid');
   await lib.activateAccount(bruno.db, STUDIO, bruno.uid,
-    await lib.issueActivationInvite(await asOwner(), STUDIO, 'bruno'));
+    await lib.issueActivationInvite(await asOwner(), STUDIO, 'bruno'), '910000002');
   await assertFails(fsdk.getDoc(ref(ana.db, 'clients', 'bruno')));
   for (const col of PRIVATE) {
     await assertFails(list(ana.db, col, 'clientId', 'bruno'));
@@ -120,7 +120,7 @@ test('a student cannot reach another student', async () => {
     await assertFails(fsdk.getDoc(ref(ana.db, col, `${col}_bruno`)));
   }
   await assertFails(list(ana.db, 'workout_plan_items', 'planId', 'workout_plans_bruno'));
-  for (const col of ['clients', 'invites', 'phone_index', 'client_accounts', 'student_access']) {
+  for (const col of ['clients', 'invites', 'invite_checks', 'phone_index', 'client_accounts', 'student_access']) {
     await assertFails(list(ana.db, col));
   }
   await assertFails(fsdk.setDoc(ref(ana.db, 'clients', 'ana'), { userId: STUDIO, name: 'x' }));
@@ -153,20 +153,23 @@ test('an invite works once, expires, and cannot be split or redirected', async (
     b.set(ref(intruder.db, 'client_accounts', 'duarte'), { uid: intruder.uid, inviteId: secret, createdAt: stamp() });
   }));
   const expired = await lib.issueActivationInvite(db, STUDIO, 'duarte', -1);
-  await assertFails(lib.activateAccount(intruder.db, STUDIO, intruder.uid, expired));
+  await assertFails(lib.activateAccount(intruder.db, STUDIO, intruder.uid, expired, '910000004'));
 
   const carla = await student('carla@example.invalid');
-  await lib.activateAccount(carla.db, STUDIO, carla.uid, secret);
-  await assertFails(lib.activateAccount(intruder.db, STUDIO, intruder.uid, secret));
+  // Holding the link is not enough: the phone on the record is also needed.
+  await assertFails(lib.activateAccount(carla.db, STUDIO, carla.uid, secret, '910000009'));
+  await assertFails(fsdk.getDoc(ref(carla.db, 'invite_checks', secret)));
+  await lib.activateAccount(carla.db, STUDIO, carla.uid, secret, '910000003');
+  await assertFails(lib.activateAccount(intruder.db, STUDIO, intruder.uid, secret, '910000003'));
 });
 
 test('no duplicates: one account per student, one student per account, one account per e-mail', async () => {
   const db = await asOwner();
   const second = await student('ana2@example.invalid');
   await assertFails(lib.activateAccount(second.db, STUDIO, second.uid,
-    await lib.issueActivationInvite(db, STUDIO, 'ana')));
+    await lib.issueActivationInvite(db, STUDIO, 'ana'), '910000001'));
   await assertFails(lib.activateAccount(ana.db, STUDIO, ana.uid,
-    await lib.issueActivationInvite(db, STUDIO, 'duarte')));
+    await lib.issueActivationInvite(db, STUDIO, 'duarte'), '910000004'));
   await assert.rejects(student('ana@example.invalid'), /auth\/email-already-in-use/);
 });
 
@@ -221,7 +224,7 @@ test('revoking and reissuing moves access to the new account', async () => {
   assert.equal(await lib.revokeAccess(db, STUDIO, 'bruno'), true);
   await assertFails(fsdk.getDocFromServer(ref(bruno.db, 'clients', 'bruno')));
   const again = await student('bruno-novo@example.invalid');
-  await lib.activateAccount(again.db, STUDIO, again.uid, await lib.issueActivationInvite(db, STUDIO, 'bruno'));
+  await lib.activateAccount(again.db, STUDIO, again.uid, await lib.issueActivationInvite(db, STUDIO, 'bruno'), '910000002');
   await assertSucceeds(fsdk.getDocFromServer(ref(again.db, 'clients', 'bruno')));
   await assertFails(fsdk.getDocFromServer(ref(bruno.db, 'clients', 'bruno')));
 });
@@ -231,12 +234,12 @@ test('a replaced or revoked invite stops working', async () => {
   const wrongPerson = await lib.issueActivationInvite(db, STUDIO, 'duarte');
   const rightPerson = await lib.issueActivationInvite(db, STUDIO, 'duarte');
   const other = await student('engano@example.invalid');
-  await assert.rejects(lib.activateAccount(other.db, STUDIO, other.uid, wrongPerson));
+  await assert.rejects(lib.activateAccount(other.db, STUDIO, other.uid, wrongPerson, '910000004'));
   const duarte = await student('duarte@example.invalid');
-  await lib.activateAccount(duarte.db, STUDIO, duarte.uid, rightPerson);
+  await lib.activateAccount(duarte.db, STUDIO, duarte.uid, rightPerson, '910000004');
   const pending = await lib.issueActivationInvite(db, STUDIO, 'duarte');
   await lib.revokeAccess(db, STUDIO, 'duarte');
-  await assert.rejects(lib.activateAccount(other.db, STUDIO, other.uid, pending));
+  await assert.rejects(lib.activateAccount(other.db, STUDIO, other.uid, pending, '910000004'));
 });
 
 test('a deactivated or re-versioned record closes access', async () => {

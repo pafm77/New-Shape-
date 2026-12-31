@@ -1,0 +1,20 @@
+# Example only. Deploying needs Pedro's approval, a Cloudflare account and the
+# real values. Nothing in CI or in this repository deploys it.
+name = "newshape-student-login"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "newshape-student-login"
+database_id = "<created by wrangler d1 create>"
+
+[vars]
+PROJECT_ID = "<firebase project>"
+DATABASE_ID = "<firestore database>"
+STUDIOS = "<trainer uid>"
+ALLOWED_ORIGINS = "<web app origin>"
+IDENTITY_URL = "https://identitytoolkit.googleapis.com/v1"
+FIRESTORE_URL = "https://firestore.googleapis.com/v1"
+FIREBASE_API_KEY = "<public web API key>"
+# PHONE_PEPPER is a secret: wrangler secret put PHONE_PEPPER

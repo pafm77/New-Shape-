@@ -25,6 +25,8 @@ const accessLink = (siteUrl, studio) => `${base(siteUrl)}/aluno/entrar?pt=${enco
 const inviteLink = (siteUrl, studio, secret) =>
   `${base(siteUrl)}/aluno/convite?pt=${encodeURIComponent(studio)}#c=${secret}`;
 
+const e164 = async (input) => (await import('../../web/src/services/phone.ts')).toE164(input);
+
 // ---- Owner (personal trainer) ----
 async function issueInvite(db, studio, fields, days = INVITE_DAYS) {
   const secret = newId();
@@ -40,7 +42,10 @@ async function issueInvite(db, studio, fields, days = INVITE_DAYS) {
 async function cancelInvites(db, studio, clientId) {
   const open = await getDocs(query(collection(db, 'users', studio, 'invites'), where('clientId', '==', clientId)));
   const batch = writeBatch(db);
-  open.docs.filter((d) => d.data().usedBy === null).forEach((d) => batch.delete(d.ref));
+  open.docs.filter((d) => d.data().usedBy === null).forEach((d) => {
+    batch.delete(d.ref);
+    batch.delete(at(db, studio, 'invite_checks', d.id));
+  });
   await batch.commit();
 }
 
@@ -48,8 +53,13 @@ async function issueActivationInvite(db, studio, clientId, days) {
   const client = await getDoc(at(db, studio, 'clients', clientId));
   if (!client.exists()) throw new Error('unknown-client');
   const accessVersion = client.data().accessVersion ?? 0;
+  const phone = await e164(client.data().phone);
+  if (!phone) throw new Error('client-phone-invalid'); // the trainer fixes the record first
   await cancelInvites(db, studio, clientId);
-  return issueInvite(db, studio, { type: 'claim', clientId, accessVersion }, days);
+  const secret = await issueInvite(db, studio, { type: 'claim', clientId, accessVersion }, days);
+  // Readable by the trainer and by the rules only.
+  await setDoc(at(db, studio, 'invite_checks', secret), { phone });
+  return secret;
 }
 const issueRegistrationInvite = (db, studio, days) => issueInvite(db, studio, { type: 'register' }, days);
 
@@ -88,21 +98,25 @@ async function backfillPhoneIndex(db, studio) {
 }
 
 // ---- Student ----
-function bind(batch, db, studio, uid, secret, clientId, accessVersion) {
+function bind(batch, db, studio, uid, secret, clientId, accessVersion, phone) {
   batch.update(at(db, studio, 'invites', secret), { usedBy: uid, usedAt: serverTimestamp() });
   batch.set(at(db, studio, 'student_access', uid), {
     clientId, active: true, accessVersion, inviteId: secret, createdAt: serverTimestamp(),
+    ...(phone ? { phone } : {}),
   });
   batch.set(at(db, studio, 'client_accounts', clientId), { uid, inviteId: secret, createdAt: serverTimestamp() });
 }
 
-// Links the signed-in account to an existing student record.
-async function activateAccount(db, studio, uid, secret) {
+// Links the signed-in account to an existing student record. The student types
+// the phone on the record: the link alone is not enough.
+async function activateAccount(db, studio, uid, secret, typedPhone) {
+  const phone = await e164(typedPhone);
+  if (!phone) throw new Error('invalid-phone');
   const invite = await getDoc(at(db, studio, 'invites', secret));
   if (!invite.exists() || invite.data().type !== 'claim') throw new Error('invalid-invite');
   const { clientId, accessVersion = 0 } = invite.data();
   const batch = writeBatch(db);
-  bind(batch, db, studio, uid, secret, clientId, accessVersion);
+  bind(batch, db, studio, uid, secret, clientId, accessVersion, phone);
   await batch.commit();
   return clientId;
 }
