@@ -180,7 +180,7 @@ export function createStudentAuthClient(deps: Dependencies) {
       (uid) => accounts.activateAccount(db, studio, uid, secret, phone));
   };
 
-  const register = ({ secret, name, phone, password, email }: { secret: string; name: string; phone: string; password: string; email?: string }) => {
+  const register = ({ secret, name, phone, password, email, notes }: { secret: string; name: string; phone: string; password: string; email?: string; notes?: string }) => {
     if (!toE164(phone)) return Promise.reject(new StudentAuthError('phone'));
     // One message for any refusal with a live invite: never "this phone exists".
     const refused = async (): Promise<StudentAuthCode> => {
@@ -189,7 +189,7 @@ export function createStudentAuthClient(deps: Dependencies) {
       return open ? 'register' : 'invite';
     };
     return withAccount(secret, password, email, refused,
-      (uid) => accounts.registerStudent(db, studio, uid, secret, { name, phone }));
+      (uid) => accounts.registerStudent(db, studio, uid, secret, { name, phone, notes }));
   };
 
   async function recover(phone: string) {

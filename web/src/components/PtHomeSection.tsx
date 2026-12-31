@@ -1,4 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { trainerAccounts } from '../services/studentAccountRuntime';
+import { StudentAccountLinks } from './StudentAccountLinks';
 import { scrollPageToTop } from './ScrollToTopButton';
 import {
   AlertTriangle,
@@ -3014,9 +3016,9 @@ export const PortalLinksCard: React.FC<{
   showRegenerate?: boolean;
   onOpenWhatsApp: (phone: string | null, msg: string) => void;
   onBanner: (msg: string) => void;
-  /** Extra link rows below the current ones. No screen passes it yet. */
-  accountLinks?: React.ReactNode;
-}> = ({ uid, settings, templates = [], showRegenerate = false, onOpenWhatsApp, onBanner, accountLinks }) => {
+}> = ({ uid, settings, templates = [], showRegenerate = false, onOpenWhatsApp, onBanner }) => {
+  // Null while individual student accounts are switched off.
+  const accounts = trainerAccounts(uid);
   const [regenerating, setRegenerating] = useState(false);
   const [confirmRegenOpen, setConfirmRegenOpen] = useState(false);
   const [syncingDomain, setSyncingDomain] = useState(false);
@@ -3167,7 +3169,14 @@ export const PortalLinksCard: React.FC<{
             </a>
           </div>
         </div>
-        {accountLinks}
+        {accounts && (
+          <StudentAccountLinks
+            accessLink={accounts.accessLink(settings.siteBaseUrl)}
+            onCreateInvite={() => accounts.registrationLink(settings.siteBaseUrl)}
+            onOpenWhatsApp={onOpenWhatsApp}
+            onBanner={onBanner}
+          />
+        )}
       </div>
 
       <Modal

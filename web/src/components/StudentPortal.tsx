@@ -159,6 +159,8 @@ interface StudentPortalProps {
   initialWeekSlug?: string;
   showInstallPrompt?: boolean;
   onUpdateStudentPin: (loginPinHash: string) => Promise<void>;
+  /** Set for individual accounts: replaces the PIN and the student switcher. */
+  accountSection?: React.ReactNode;
   onSwitchStudent: () => void;
   onSwitchToPt?: () => void;
   onSignOut: () => void;
@@ -191,6 +193,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
   initialWeekSlug,
   showInstallPrompt = false,
   onUpdateStudentPin,
+  accountSection,
   onSwitchStudent,
   onSwitchToPt,
   onSignOut,
@@ -738,6 +741,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
             )}
           </button>
+          {!accountSection && (
           <button
             type="button"
             onClick={onSwitchStudent}
@@ -746,6 +750,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             <Users className="h-4 w-4 text-[#EAB308]" />
             Mudar de aluno
           </button>
+          )}
           {onSwitchToPt && (
             <button
               type="button"
@@ -801,7 +806,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
             </button>
             <button
               type="button"
-              onClick={onSwitchStudent}
+              onClick={accountSection ? () => setShowSettingsModal(true) : onSwitchStudent}
               className="rounded-xl border border-[#323238] bg-[#1B1B1E] px-2.5 py-1.5 text-xs font-bold text-[#F4F4F5]"
             >
               {firstName}
@@ -1737,7 +1742,9 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
               </div>
             </div>
 
+            {accountSection}
             {/* PIN de 4 Dígitos */}
+            {!accountSection && (
             <div className="rounded-2xl border border-[#323238] bg-[#242429] p-3.5 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2.5">
@@ -1933,6 +1940,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({
                 </form>
               )}
             </div>
+            )}
 
             {/* Data de Nascimento */}
             <div className="rounded-2xl border border-[#323238] bg-[#242429] p-3.5 space-y-2.5">

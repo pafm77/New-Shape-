@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { accountEntry } from './services/studentAccountMode';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -115,6 +116,12 @@ const StudentPortal = lazy(() =>
   import('./components/StudentPortal').then((m) => ({ default: m.StudentPortal }))
 );
 
+const StudentAccountGate = lazy(() =>
+  import('./components/StudentAccountScreens').then((m) => ({ default: m.StudentAccountGate }))
+);
+const StudentAccountSection = lazy(() =>
+  import('./components/StudentAccountScreens').then((m) => ({ default: m.StudentAccountSection }))
+);
 const SectionLoadingFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = false }) => (
   <div
     className={
@@ -205,7 +212,19 @@ function mapFirebaseAuthError(err: unknown): string {
 }
 
 export function App() {
+  // Individual student accounts (phone + password). Null unless switched on.
+  const account = useMemo(() => accountEntry(), []);
+  const [accountReady, setAccountReady] = useState(false);
   const pathInfo = useMemo(() => {
+    if (account) {
+      return {
+        routeType: 'STUDENT' as const,
+        weekSlug: undefined,
+        portalPtUid: account.studio,
+        portalCode: '',
+        initialStudentId: '',
+      };
+    }
     const p = window.location.pathname.toLowerCase();
     const search = new URLSearchParams(window.location.search);
     const urlPt = search.get('pt')?.trim() || '';
@@ -280,7 +299,7 @@ export function App() {
   const [authInfo, setAuthInfo] = useState<string | null>(null);
 
   const isPortalAuthAccount = Boolean(authUser?.email?.endsWith('@portal.newshape.local'));
-  const hasStudentInviteParams = Boolean(pathInfo.portalPtUid && pathInfo.portalCode);
+  const hasStudentInviteParams = Boolean(pathInfo.portalPtUid && (pathInfo.portalCode || account));
   const isStudentRoute =
     pathInfo.routeType === 'STUDENT' ||
     pathInfo.routeType === 'STUDENT_WEEK' ||
@@ -303,7 +322,7 @@ export function App() {
     return 'NONE';
   });
   const [studentId, setStudentId] = useState<string | null>(
-    () => pathInfo.initialStudentId || safeGetStorage('newshape_student_id') || null
+    () => (account ? null : pathInfo.initialStudentId || safeGetStorage('newshape_student_id') || null)
   );
 
   // Firestore synced collections
@@ -416,7 +435,7 @@ export function App() {
 
   // Keep student URL & dynamic PWA manifest synced so "Add to Home Screen" always opens Student Portal directly
   useEffect(() => {
-    if (!isExternalStudentPortal) return;
+    if (!isExternalStudentPortal || account) return;
     safeSetStorage(LS_LAST_MODE, 'STUDENT');
     syncStudentPwaUrlAndManifest(pathInfo.portalPtUid, pathInfo.portalCode, studentId);
     if (studentId && role === 'NONE') {
@@ -442,7 +461,7 @@ export function App() {
 
   // Automatic portal session & studio join when opening a Student Link (/aluno?pt=...&code=...)
   useEffect(() => {
-    if (!authReady || !isExternalStudentPortal) return;
+    if (!authReady || !isExternalStudentPortal || account) return;
     let cancelled = false;
 
     const connectPortal = async () => {
@@ -622,7 +641,7 @@ export function App() {
     rawSelectedStudent && (isStudioOwner || rawSelectedStudent.active) ? rawSelectedStudent : null;
 
   const isStudentPinVerified = (c: ClientRecord | null): boolean => {
-    if (!c || !c.loginPinHash) return true;
+    if (account || !c || !c.loginPinHash) return true;
     try {
       return localStorage.getItem(`${LS_PIN_OK_PREFIX}${c.id}`) === c.loginPinHash;
     } catch {
@@ -633,7 +652,7 @@ export function App() {
   const activeStudentPinOk = activeStudent !== null && isStudentPinVerified(activeStudent);
 
   useEffect(() => {
-    if (!studioUid || !authUser || isStudioOwner || !activeStudent || !activeStudentPinOk) return;
+    if (account || !studioUid || !authUser || isStudioOwner || !activeStudent || !activeStudentPinOk) return;
     repo.updatePortalMemberClientId(studioUid, authUser.uid, activeStudent.id).catch(() => {});
   }, [studioUid, authUser, isStudioOwner, activeStudent, activeStudentPinOk, pinCheckTick]);
 
@@ -1103,6 +1122,11 @@ export function App() {
     localStorage.removeItem('newshape_student_id');
     setStudentId(null);
     setRole('NONE');
+    if (account) {
+      await signOut(auth);
+      window.location.reload();
+      return;
+    }
     if (isExternalStudentPortal) {
       syncStudentPwaUrlAndManifest(pathInfo.portalPtUid, pathInfo.portalCode, null);
     } else {
@@ -1132,6 +1156,33 @@ export function App() {
     return (
       <div className="min-h-screen bg-[#121214] flex items-center justify-center text-sm text-[#A1A1AA]">
         A carregar New Shape...
+      </div>
+    );
+  }
+
+  if (account && !accountReady) {
+    return (
+      <Suspense fallback={<SectionLoadingFallback fullScreen />}>
+        <StudentAccountGate
+          entry={account}
+          onSession={({ clientId }) => {
+            setStudentId(clientId);
+            setRole('STUDENT');
+            setPortalJoinState('joined');
+            setAccountReady(true);
+          }}
+        />
+      </Suspense>
+    );
+  }
+  // The only screen an account can be on is its own: no phone lookup, no PIN.
+  if (account && !activeStudent) {
+    return (
+      <div className="min-h-screen bg-[#121214] flex flex-col items-center justify-center gap-3 text-sm text-[#A1A1AA]">
+        A carregar os teus dados...
+        <button type="button" onClick={handleSignOut} className="text-xs text-[#EAB308] hover:underline">
+          Terminar sessão
+        </button>
       </div>
     );
   }
@@ -1508,6 +1559,7 @@ export function App() {
           initialWeekSlug={pathInfo.weekSlug}
           showInstallPrompt={isExternalStudentPortal}
           onUpdateStudentPin={(hash) => handleSetStudentPin(activeStudent.id, hash)}
+          accountSection={account ? <StudentAccountSection studio={account.studio} /> : undefined}
           onSwitchStudent={() => {
             localStorage.removeItem('newshape_student_id');
             setStudentId(null);
@@ -2012,6 +2064,7 @@ export function App() {
                 setPtTab('training');
               }}
               onBanner={showBanner}
+              siteUrl={effectiveSettings.siteBaseUrl}
             />
           )}
 

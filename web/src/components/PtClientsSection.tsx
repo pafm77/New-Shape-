@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { StudentAccountActions } from './StudentAccountActions';
+import { trainerAccounts } from '../services/studentAccountRuntime';
 import {
   ArrowLeft,
   CalendarCheck,
@@ -91,6 +93,7 @@ interface PtClientsSectionProps {
   workoutLoadLogs: WorkoutLoadLogRecord[];
   onJumpToWorkout: (clientId: string) => void;
   onBanner: (msg: string) => void;
+  siteUrl: string;
 }
 
 export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
@@ -109,6 +112,7 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
   workoutLoadLogs,
   onJumpToWorkout,
   onBanner,
+  siteUrl,
 }) => {
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -261,6 +265,7 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
             onBack={() => setSelectedClientId(null)}
             onJumpToWorkout={() => onJumpToWorkout(selectedClient.id)}
             onBanner={onBanner}
+            siteUrl={siteUrl}
           />
         </div>
       </div>
@@ -658,6 +663,7 @@ const ClientProfileView: React.FC<{
   onBack: () => void;
   onJumpToWorkout: () => void;
   onBanner: (msg: string) => void;
+  siteUrl: string;
 }> = ({
   uid,
   isSuperAdmin,
@@ -679,6 +685,7 @@ const ClientProfileView: React.FC<{
   onBack,
   onJumpToWorkout,
   onBanner,
+  siteUrl,
 }) => {
   const [profileTab, setProfileTab] = useState<'profile' | 'attendance'>('profile');
   const [name, setName] = useState(client.name);
@@ -823,6 +830,7 @@ const ClientProfileView: React.FC<{
             type="button"
             onClick={async () => {
               await repo.updateClient(uid, { ...client, active: !client.active });
+              void trainerAccounts(uid)?.sync(client.id).catch(() => {});
               onBanner(client.active ? 'Aluno desativado.' : 'Aluno reativado.');
             }}
             className={`text-xs font-bold ${
@@ -833,6 +841,8 @@ const ClientProfileView: React.FC<{
           </button>
         </div>
       </div>
+
+      <StudentAccountActions uid={uid} client={client} siteUrl={siteUrl} onBanner={onBanner} />
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <SecondaryButton onClick={onJumpToWorkout}>
@@ -1375,6 +1385,7 @@ const ClientProfileView: React.FC<{
                 birthDate,
                 weeklyGoalSessions,
               });
+              void trainerAccounts(uid)?.sync(client.id).catch(() => {});
               onBanner('Perfil do aluno guardado!');
             }}
           >
