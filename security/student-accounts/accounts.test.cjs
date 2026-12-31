@@ -270,9 +270,9 @@ test('rollback: the current production rules and student link still work', async
   await previous.cleanup();
 });
 
-test('links: the access link holds no secret; the invite secret stays in the fragment', () => {
-  assert.equal(lib.accessLink('https://exemplo.invalid/', STUDIO), 'https://exemplo.invalid/aluno/entrar?pt=pt_ficticio');
-  const url = new URL(lib.inviteLink('https://exemplo.invalid', STUDIO, 'segredo'));
+test('links: the access link holds no secret; the invite secret stays in the fragment', async () => {
+  assert.equal(await lib.accessLink('https://exemplo.invalid/', STUDIO), 'https://exemplo.invalid/aluno/entrar?pt=pt_ficticio');
+  const url = new URL(await lib.inviteLink('https://exemplo.invalid', STUDIO, 'segredo'));
   assert.equal(url.hash, '#c=segredo');
   assert.ok(!url.search.includes('segredo'));
 });
