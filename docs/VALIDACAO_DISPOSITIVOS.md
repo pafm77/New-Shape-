@@ -49,34 +49,11 @@ A linha `SHA-256` tem de ser igual. Se não for, **parar**: o Android recusaria 
 atualização, e desinstalar apaga as preferências do telemóvel. A chave e as
 palavras-passe nunca vêm para o chat nem para o GitHub.
 
-## Android real: instalar por cima
+## Passos nos aparelhos
 
-1. Anotar na app atual: versão, número de alunos, um plano de um aluno, a agenda.
-2. `adb install -r app\build\outputs\apk\release\app-release.apk`
-   (ou abrir o ficheiro no telemóvel e escolher *Atualizar*).
-3. Sem desinstalar. Confirmar que a sessão continua e que o que anotaste está lá.
-4. Lembretes: marcar uma aula para daqui a 1 hora e confirmar a notificação, com
-   o ecrã desligado.
-5. Fim de descanso: iniciar um temporizador e confirmar o aviso.
-6. Relatório PDF de um aluno: gerar e abrir.
-
-## iPhone (Safari) e Android (Chrome), depois de haver ambiente de ensaio
-
-Repetir no browser e com a app adicionada ao ecrã principal.
-
-| Passo | Esperado |
-|---|---|
-| Abrir o convite recebido no WhatsApp | Ecrã «Ativar a tua conta» |
-| Ativar com o telemóvel da ficha e uma palavra-passe de 8 ou mais | Área do aluno com os dados |
-| Fechar e reabrir | Continua com sessão |
-| Sair e entrar com telemóvel e palavra-passe | Entra; não há campo de e-mail |
-| «Esqueci-me da palavra-passe» | Mensagem na caixa de ensaio, fora do lixo; a nova palavra-passe funciona |
-| Entrar num segundo aparelho | Mesmos dados |
-| Aluno sem e-mail: «Repor acesso sem e-mail» | Novo convite; a conta antiga deixa de entrar |
-| Mudar o telemóvel na ficha (Web) | Entra com o número novo e não com o antigo |
-| Desativar o aluno | Deixa de ver dados |
-| Relatório PDF | No iPhone, confirmar que a janela abre e permite guardar |
-| Notificações | No iPhone só existem com a app no ecrã principal; confirmar |
+A [lista de validação](LISTA_VALIDACAO.md) tem os passos para marcar, um a um.
+No Android, instalar com `adb install -r app\build\outputs\apk\release\app-release.apk`
+(ou abrir o ficheiro no telemóvel e escolher *Atualizar*), **sem desinstalar**.
 
 ## Atualização
 
