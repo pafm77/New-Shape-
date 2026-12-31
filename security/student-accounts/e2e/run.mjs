@@ -380,6 +380,16 @@ try {
   let notices = [];
   for (let n = 0; n < 40 && !notices.length; n += 1) { await phone.waitForTimeout(250); notices = await notified(); }
   check('the class reminder reaches the system notifications', notices.some((n) => n.startsWith('Lembrete de Treino')), notices[0] ?? 'none');
+  // End of the rest between sets: same system notifications, clock fast-forwarded.
+  await tab(phone, 'Treino');
+  await phone.getByText(/Plano Ficticio/).first().waitFor();
+  await phone.clock.install();
+  await phone.getByRole('button', { name: 'Executar Treino' }).first().click();
+  await phone.getByRole('button', { name: 'Descanso 60s' }).first().click();
+  await phone.clock.runFor(62000);
+  let rest = [];
+  for (let n = 0; n < 40 && !rest.length; n += 1) { await phone.clock.runFor(250); rest = (await notified()).filter((t) => t.startsWith('Descanso terminado')); }
+  check('the end of rest reaches the system notifications', rest.length > 0, rest[0] ?? 'none');
   await full.close();
 
   // An activated student must never be taken for someone asking to be a trainer.
@@ -399,6 +409,7 @@ try {
 
   // Rollback: the same build with the feature switched off, old access still closed.
   await signInStudent(second, 'palavra-nova-22');
+  await second.goto('about:blank');
   await vite.close();
   vite = await startWeb(false);
   await second.goto(`${APP}/`);
@@ -414,6 +425,7 @@ try {
   check('rollback: still no trainer request', await trainerRequests() === 1);
 
   // Forward again: the same phone and password, the same data.
+  await second.goto('about:blank');
   await vite.close();
   vite = await startWeb(true);
   await signInStudent(second, 'palavra-nova-22');
@@ -446,6 +458,16 @@ try {
   await tab(fresh, 'Treino');
   await fresh.getByText(/Plano Ficticio/).first().waitFor();
   check('after recovery the same record and plans are there', true);
+
+  // The trainer's plan sheet for printing.
+  await pt.getByRole('button', { name: /Treino/ }).first().click();
+  const sheet = pt.waitForEvent('popup');
+  await pt.getByTitle('Gerar ficha em PDF / imprimir').first().click();
+  const planSheet = await sheet;
+  await planSheet.waitForLoadState();
+  const planText = await planSheet.locator('body').innerText();
+  check('the trainer gets the plan sheet with its exercise', /Exercicio do plano \d+/.test(planText), planText.split('\n')[0]);
+  await planSheet.close();
 } catch (error) {
   check('run finished', false, error.message.split('\n')[0]);
   for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: `${SHOTS}/falha-${browser.contexts().indexOf(c)}-${i}.png` }).catch(() => {});
