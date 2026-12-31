@@ -749,8 +749,9 @@ export async function fetchTrainingBundle(
   } else if (scopedClientId && workoutPlans.length > 0) {
     const planIds = Array.from(new Set(workoutPlans.map((p) => p.id)));
     const chunks: string[][] = [];
-    for (let i = 0; i < planIds.length; i += 30) {
-      chunks.push(planIds.slice(i, i + 30));
+    // 8 per query: per-student rules check each plan, and allow 10 checks.
+    for (let i = 0; i < planIds.length; i += 8) {
+      chunks.push(planIds.slice(i, i + 8));
     }
     const itemSnaps = await Promise.all(
       chunks.map((chunk) =>

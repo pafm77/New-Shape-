@@ -1,0 +1,42 @@
+      match /invites/{inviteId} {
+        // The id is the secret: whoever holds it may read that one invite.
+        allow get: if isSignedIn();
+        allow list, create, delete: if isOwner(userId);
+        allow update: if isOwner(userId) || (isSignedIn() && unbound(userId) && openInvite(resource.data) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']) &&
+          request.resource.data.usedBy == request.auth.uid && request.resource.data.usedAt == request.time &&
+          getAfter(grantPath(userId)).data.inviteId == inviteId);
+      }
+      // The phone each activation invite expects. Students can never read it.
+      match /invite_checks/{inviteId} {
+        allow read, write: if isOwner(userId);
+      }
+      match /student_access/{member} {
+        allow get: if isOwner(userId) || (isSignedIn() && request.auth.uid == member);
+        allow list, delete: if isOwner(userId);
+        allow create: if isOwner(userId) || (isSignedIn() && request.auth.uid == member && claimsInvite(userId));
+        allow update: if isOwner(userId) || (isSignedIn() && request.auth.uid == member &&
+          resource.data.active == false && claimsInvite(userId));
+      }
+      match /client_accounts/{clientId} {
+        allow get: if isOwner(userId) || (isSignedIn() && resource.data.uid == request.auth.uid);
+        allow list, update, delete: if isOwner(userId);
+        allow create: if isOwner(userId) || (isSignedIn() && unbound(userId) &&
+          request.resource.data.keys().hasOnly(['uid', 'inviteId', 'createdAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          getAfter(grantPath(userId)).data.clientId == clientId &&
+          getAfter(grantPath(userId)).data.inviteId == request.resource.data.inviteId);
+      }
+      // One record per phone. Only the trainer can read it.
+      match /phone_index/{phone} {
+        allow get, list, update, delete: if isOwner(userId);
+        allow create: if isOwner(userId) || (isSignedIn() &&
+          request.resource.data.keys().hasOnly(['clientId', 'createdAt']) &&
+          !exists(studioPath(userId, 'clients', request.resource.data.clientId)) &&
+          getAfter(studioPath(userId, 'clients', request.resource.data.clientId)).data.phone == phone &&
+          getAfter(grantPath(userId)).data.clientId == request.resource.data.clientId);
+      }
+      match /studio_flags/{flag} {
+        allow read, write: if isOwner(userId);
+      }
+

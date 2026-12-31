@@ -1,0 +1,74 @@
+    // ---- Legacy shared-code access ----
+    // Open until the trainer sets studio_flags/auth.legacyAccess to false.
+    function legacyOpen(userId) {
+      let flag = /databases/$(database)/documents/users/$(userId)/studio_flags/auth;
+      return !exists(flag) || get(flag).data.get('legacyAccess', true) != false;
+    }
+    function isStudioMember(userId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/users/$(userId)/portal_members/$(request.auth.uid)) &&
+             legacyOpen(userId);
+    }
+
+    // ---- Individual student accounts ----
+    function studioPath(userId, col, id) {
+      return /databases/$(database)/documents/users/$(userId)/$(col)/$(id);
+    }
+    function grantPath(userId) {
+      return studioPath(userId, 'student_access', request.auth.uid);
+    }
+    function current(grant, client) {
+      return grant.active == true && client.active == true &&
+        grant.accessVersion == client.get('accessVersion', 0);
+    }
+    function ownStudent(userId, clientId) {
+      return isSignedIn() && isValidId(clientId) && exists(grantPath(userId)) &&
+        get(grantPath(userId)).data.clientId == clientId &&
+        current(get(grantPath(userId)).data, get(studioPath(userId, 'clients', clientId)).data);
+    }
+    function anyStudent(userId) {
+      return isSignedIn() && exists(grantPath(userId)) &&
+        ownStudent(userId, get(grantPath(userId)).data.clientId);
+    }
+    function studentPlan(userId, planId) {
+      return isSignedIn() && isValidId(planId) && exists(studioPath(userId, 'workout_plans', planId)) &&
+        ownStudent(userId, get(studioPath(userId, 'workout_plans', planId)).data.clientId);
+    }
+
+    // ---- Linking an account ----
+    function unbound(userId) {
+      return !exists(grantPath(userId)) || get(grantPath(userId)).data.active == false;
+    }
+    function openInvite(invite) {
+      return invite.usedBy == null && request.time < invite.expiresAt;
+    }
+    function claimsInvite(userId) {
+      let data = request.resource.data;
+      let invite = get(studioPath(userId, 'invites', data.inviteId)).data;
+      let client = getAfter(studioPath(userId, 'clients', data.clientId)).data;
+      return data.keys().hasOnly(['clientId', 'active', 'accessVersion', 'inviteId', 'createdAt', 'phone']) &&
+        data.active == true && isValidId(data.clientId) && isValidId(data.inviteId) &&
+        openInvite(invite) &&
+        getAfter(studioPath(userId, 'invites', data.inviteId)).data.usedBy == request.auth.uid &&
+        getAfter(studioPath(userId, 'client_accounts', data.clientId)).data.uid == request.auth.uid &&
+        current(data, client) &&
+        ((invite.type == 'claim' && invite.clientId == data.clientId &&
+          data.phone == get(studioPath(userId, 'invite_checks', data.inviteId)).data.phone) ||
+         (invite.type == 'register' && !exists(studioPath(userId, 'clients', data.clientId)) &&
+          get(studioPath(userId, 'studio_flags', 'registration')).data.phoneIndexReady == true));
+    }
+    function registers(userId, clientId) {
+      let data = request.resource.data;
+      let grant = getAfter(grantPath(userId)).data;
+      return isSignedIn() && grant.clientId == clientId &&
+        get(studioPath(userId, 'invites', grant.inviteId)).data.type == 'register' &&
+        openInvite(get(studioPath(userId, 'invites', grant.inviteId)).data) &&
+        data.keys().hasOnly(['userId', 'name', 'phone', 'notes', 'active', 'newClient', 'createdAt', 'updatedAt']) &&
+        data.keys().hasAll(['userId', 'name', 'phone', 'notes', 'active', 'newClient', 'createdAt', 'updatedAt']) &&
+        data.userId == userId && data.active == true && data.newClient == true &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.phone is string && data.phone.matches('^([29][0-9]{8}|[+][1-9][0-9]{7,14})$') &&
+        getAfter(studioPath(userId, 'phone_index', data.phone)).data.clientId == clientId &&
+        data.createdAt == request.time && data.updatedAt == request.time;
+    }

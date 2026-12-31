@@ -19,7 +19,7 @@ const [emulatorHost, emulatorPortStr] = (
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
 before(async () => {
-  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  const rules = fs.readFileSync(process.env.RULES_FILE || "./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
     firestore: {
