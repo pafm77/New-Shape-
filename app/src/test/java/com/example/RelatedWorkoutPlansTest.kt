@@ -80,4 +80,19 @@ class RelatedWorkoutPlansTest {
         val b = plan("b", "aluno_b", createdAtMillis = 0L)
         assertEquals(listOf("a"), relatedIds(a, listOf(a, b)))
     }
+
+    @Test
+    fun sameNameAndTimestampForOneStudentIsKeptApart() {
+        val a = plan("a", "aluno_a")
+        val b = plan("b", "aluno_a")
+        assertEquals(listOf("a"), relatedIds(a, listOf(a, b)))
+    }
+
+    @Test
+    fun unassignedModelIsNeverRelatedByTimestamp() {
+        val model = plan("model", "")
+        val assigned = plan("assigned", "aluno_a")
+        assertEquals(listOf("model"), relatedIds(model, listOf(model, assigned)))
+        assertEquals(listOf("assigned"), relatedIds(assigned, listOf(model, assigned)))
+    }
 }

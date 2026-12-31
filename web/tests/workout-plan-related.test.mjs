@@ -62,3 +62,18 @@ test('a missing creation timestamp is never treated as the same batch', () => {
   const b = plan('b', 'aluno_b', { createdAtMillis: 0 });
   assert.deepEqual(relatedIds(a, [a, b]), ['a']);
 });
+
+// The only writers that stamp several copies with one createdAtMillis
+// (group creation and "assign to students") always target different students.
+test('same name and timestamp for one student is ambiguous and kept apart', () => {
+  const a = plan('a', 'aluno_a');
+  const b = plan('b', 'aluno_a');
+  assert.deepEqual(relatedIds(a, [a, b]), ['a']);
+});
+
+test('an unassigned model is never related to a student plan by timestamp', () => {
+  const model = plan('model', '');
+  const assigned = plan('assigned', 'aluno_a');
+  assert.deepEqual(relatedIds(model, [model, assigned]), ['model']);
+  assert.deepEqual(relatedIds(assigned, [model, assigned]), ['assigned']);
+});
