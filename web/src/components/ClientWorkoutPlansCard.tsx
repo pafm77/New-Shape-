@@ -314,6 +314,14 @@ export const ClientWorkoutPlansCard: React.FC<ClientWorkoutPlansCardProps> = ({
                   onClick={async () => {
                     setDeletingPlanId(deleteTargetPlan.id);
                     try {
+                      // No copy was shown, so remove only this plan: a copy created
+                      // meanwhile on another device must survive.
+                      if (!hasOtherCopies) {
+                        await repo.deleteWorkoutPlan(uid, deleteTargetPlan.id, workoutPlanItems);
+                        setDeleteTargetPlan(null);
+                        onBanner(`Plano "${deleteTargetPlan.title}" removido.`);
+                        return;
+                      }
                       const res = await repo.deleteWorkoutPlanFromPlatform(
                         uid,
                         deleteTargetPlan,

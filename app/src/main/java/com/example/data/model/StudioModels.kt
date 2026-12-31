@@ -334,29 +334,20 @@ fun findRelatedWorkoutPlans(
     targetPlan: WorkoutPlanRecord,
     allPlans: List<WorkoutPlanRecord>
 ): List<WorkoutPlanRecord> {
+    // Only the lineage recorded in sourcePlanId links plans. Name and creation time
+    // are never proof, so older copies without it are removed one by one.
     val rootId = targetPlan.sourcePlanId.trim().ifBlank { targetPlan.id }
-    val targetTitle = targetPlan.title.trim().lowercase(java.util.Locale.ROOT)
-    val targetSplit = targetPlan.splitLabel.trim().lowercase(java.util.Locale.ROOT)
 
     return allPlans.filter { p ->
         if (p.id == targetPlan.id) return@filter true
         val pSource = p.sourcePlanId.trim()
-        if (rootId.isNotBlank() && (p.id == rootId || pSource == rootId || pSource == targetPlan.id)) {
-            return@filter true
-        }
-        // Legacy copies have no sourcePlanId. A matching name is not proof of a link.
-        // Accept only the signature of the old batch writers: same millisecond, different
-        // students. Anything less certain is left in place.
-        if (pSource.isNotBlank() || targetPlan.sourcePlanId.isNotBlank()) return@filter false
-        if (targetPlan.createdAtMillis == 0L || p.createdAtMillis != targetPlan.createdAtMillis) return@filter false
-        val client = p.clientId.trim()
-        val targetClient = targetPlan.clientId.trim()
-        if (client.isEmpty() || targetClient.isEmpty() || client == targetClient) return@filter false
-        val pTitle = p.title.trim().lowercase(java.util.Locale.ROOT)
-        val pSplit = p.splitLabel.trim().lowercase(java.util.Locale.ROOT)
-        targetTitle.isNotBlank() && pTitle == targetTitle && pSplit == targetSplit
+        rootId.isNotEmpty() && (p.id == rootId || pSource == rootId || pSource == targetPlan.id)
     }
 }
+
+/** Lineage id shared by the copies of one group creation. Random, so two groups never merge. */
+fun newPlanGroupId(now: Long): String =
+    "grp_${now}_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
 
 @Keep
 @IgnoreExtraProperties
