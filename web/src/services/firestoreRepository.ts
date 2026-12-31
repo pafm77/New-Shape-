@@ -47,6 +47,7 @@ import {
   WorkoutLoadLogRecord,
   WorkoutPlanItemRecord,
   WorkoutPlanRecord,
+  buildPlanDeletionBatches,
   findRelatedWorkoutPlans,
   isPtOnlyPersonalSession,
   isSuperAdminEmail,
@@ -3346,9 +3347,9 @@ export async function deleteWorkoutPlanFromPlatform(
   }
 
   const planIds = Array.from(new Set(plansToDelete.map((p) => p.id)));
-  const itemIdsToDelete = new Set<string>();
+  const planIdByItemId = new Map<string, string>();
   knownItems.forEach((item) => {
-    if (planIds.includes(item.planId)) itemIdsToDelete.add(item.id);
+    if (planIds.includes(item.planId)) planIdByItemId.set(item.id, item.planId);
   });
 
   // Also query Firestore for all items belonging to these planIds (in chunks of 30)
@@ -3357,27 +3358,31 @@ export async function deleteWorkoutPlanFromPlatform(
     const snap = await getDocs(
       query(subcol(uid, 'workout_plan_items'), where('planId', 'in', chunk))
     );
-    snap.docs.forEach((d) => itemIdsToDelete.add(d.id));
+    snap.docs.forEach((d) => planIdByItemId.set(d.id, String(d.data().planId ?? '')));
   }
 
-  const refsToDelete: DocumentReference[] = [];
-  itemIdsToDelete.forEach((itemId) => {
-    refsToDelete.push(doc(subcol(uid, 'workout_plan_items'), itemId));
-  });
-  planIds.forEach((pid) => {
-    refsToDelete.push(doc(subcol(uid, 'workout_plans'), pid));
-  });
-
-  for (let i = 0; i < refsToDelete.length; i += 400) {
-    const batch = writeBatch(db);
-    refsToDelete.slice(i, i + 400).forEach((ref) => batch.delete(ref));
-    await batch.commit();
+  const itemIdsToDelete = Array.from(planIdByItemId.keys());
+  const batches = buildPlanDeletionBatches(
+    planIds,
+    Array.from(planIdByItemId, ([id, planId]) => ({ id, planId }))
+  );
+  try {
+    for (const { planIds: batchPlanIds, itemIds } of batches) {
+      const batch = writeBatch(db);
+      itemIds.forEach((id) => batch.delete(doc(subcol(uid, 'workout_plan_items'), id)));
+      batchPlanIds.forEach((id) => batch.delete(doc(subcol(uid, 'workout_plans'), id)));
+      await batch.commit();
+    }
+  } catch (err) {
+    // Earlier batches are already committed: reload so the screen shows what is left.
+    notifyBundleDirty('training');
+    throw err;
   }
 
   notifyBundlePatch('training', {
     kind: 'plansDelete',
     planIds,
-    itemIds: Array.from(itemIdsToDelete),
+    itemIds: itemIdsToDelete,
   });
 
   const affectedClientIds = new Set(

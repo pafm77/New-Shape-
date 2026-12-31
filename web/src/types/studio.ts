@@ -300,14 +300,56 @@ export function findRelatedWorkoutPlans(
     if (rootId && (p.id === rootId || pSource === rootId || pSource === targetPlan.id)) {
       return true;
     }
-    // Legacy copies have no sourcePlanId. A matching name is not proof of a link:
-    // only plans written in the same batch share createdAtMillis to the millisecond.
+    // Legacy copies have no sourcePlanId. A matching name is not proof of a link.
+    // Accept only the signature of the old batch writers: same millisecond, different
+    // students. Anything less certain is left in place.
     if (pSource || (targetPlan.sourcePlanId || '').trim()) return false;
     if (!targetPlan.createdAtMillis || p.createdAtMillis !== targetPlan.createdAtMillis) return false;
+    const client = (p.clientId || '').trim();
+    const targetClient = (targetPlan.clientId || '').trim();
+    if (!client || !targetClient || client === targetClient) return false;
     const pTitle = p.title.trim().toLowerCase();
     const pSplit = (p.splitLabel || '').trim().toLowerCase();
     return Boolean(targetTitle) && pTitle === targetTitle && pSplit === targetSplit;
   });
+}
+
+export interface PlanDeletionBatch {
+  planIds: string[];
+  itemIds: string[];
+}
+
+/**
+ * Groups plan deletions so that each plan and its exercises commit atomically.
+ * A plan too large for one batch loses its plan document only in the last one.
+ */
+export function buildPlanDeletionBatches(
+  planIds: string[],
+  items: Array<{ id: string; planId: string }>,
+  maxWrites = 400
+): PlanDeletionBatch[] {
+  const itemsByPlan = new Map<string, Set<string>>(planIds.map((id) => [id, new Set<string>()]));
+  items.forEach((item) => itemsByPlan.get(item.planId)?.add(item.id));
+
+  const batches: PlanDeletionBatch[] = [];
+  let current: PlanDeletionBatch = { planIds: [], itemIds: [] };
+  const size = () => current.planIds.length + current.itemIds.length;
+  const flush = () => {
+    if (size() > 0) batches.push(current);
+    current = { planIds: [], itemIds: [] };
+  };
+
+  itemsByPlan.forEach((itemIds, planId) => {
+    if (size() + itemIds.size + 1 > maxWrites) flush();
+    itemIds.forEach((itemId) => {
+      if (size() >= maxWrites) flush();
+      current.itemIds.push(itemId);
+    });
+    if (size() >= maxWrites) flush();
+    current.planIds.push(planId);
+  });
+  flush();
+  return batches;
 }
 
 export interface WorkoutPlanItemRecord {
