@@ -19,7 +19,7 @@ Branch `development/claude`. PR [#5](https://github.com/pafm77/New-Shape-/pull/5
 ## Evidência
 
 - Testes Web: 44.
-- Emuladores (contas, Worker, regras, cliente, cópia): 57, mais os 16 de `firestore.test.js` contra as regras atuais e contra as novas.
+- Emuladores (contas, Worker, regras, cliente, cópia): 59, mais os 16 de `firestore.test.js` contra as regras atuais e contra as novas.
 - Browser, app completa (`security/student-accounts/e2e/run.mjs`): 41 verificações, incluindo cada escrita da área do aluno com o acesso antigo fechado. Com a funcionalidade desligada, mais 4 verificações confirmam o comportamento de hoje.
 - CI verde em `06f591e` (Web com build de produção, Firestore, Android). Sem estados de publicação da Vercel.
 
