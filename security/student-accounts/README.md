@@ -55,9 +55,10 @@ CPU, capacidade, segurança, falhas e RGPD: [avaliação do Worker](../../docs/A
 | Situação | Caminho |
 |---|---|
 | Esqueceu a palavra-passe, tem e-mail | «Esqueci-me da palavra-passe» → telemóvel → mensagem do Firebase |
-| Sem e-mail, ou perdeu o e-mail | o PT usa «Retirar acesso» e envia novo convite (procedimento assistido, a aprovar) |
+| Sem e-mail, ou perdeu o e-mail | o PT usa «Repor acesso sem e-mail»: confirma a identidade presencialmente ou por videochamada, a conta antiga perde o acesso e segue um convite para o número da ficha. Fica registado no convite como foi confirmada. O PT nunca vê nem define palavras-passe |
 | Telemóvel novo | mesmo número e palavra-passe |
-| Mudou de número | o PT corrige a ficha na Web |
+| Mudou de número | o PT confirma a identidade e corrige a ficha na Web |
+| Aparelho partilhado ou sessão esquecida | «Retirar acesso», ou o aluno muda a palavra-passe, que termina as outras sessões |
 
 ## Transição (cada passo de publicação precisa de autorização)
 
@@ -67,12 +68,18 @@ CPU, capacidade, segurança, falhas e RGPD: [avaliação do Worker](../../docs/A
 4. Publicar `student-accounts.rules`. O acesso atual continua aberto.
 5. Definir `VITE_STUDENT_AUTH_URL` e publicar a app.
 6. Piloto com 2 ou 3 alunos, depois um convite a cada aluno ativo.
-7. Fechar o acesso antigo: na consola, `users/{pt}/studio_flags/auth` com `legacyAccess: false`. **O isolamento entre alunos só começa aqui**; marcar uma data, de preferência até 30 dias após o passo 6. Depois do fecho, o link antigo abre a entrada nova.
+7. Fechar o acesso antigo no painel do PT, em **Passagem para contas individuais**: mostra quem ainda não tem conta e pede que escrevas `FECHAR`. A app **não permite reabrir**. **O isolamento entre alunos só começa aqui**; marcar uma data, de preferência até 30 dias após o passo 6. Depois do fecho, o link antigo abre a entrada nova.
 8. Mais tarde, retirar das regras as cláusulas do acesso antigo.
 
 ## Reversão
 
-Pela ordem inversa: `legacyAccess: true` (efeito imediato), retirar a variável e voltar a publicar, repor as regras anteriores, apagar o Worker. Nenhum documento existente é alterado; os novos podem ficar. Não foi ensaiado o caso de um aluno já ativado a usar o link antigo com a funcionalidade desligada.
+A tabela completa está em [validação em aparelhos](../../docs/VALIDACAO_DISPOSITIVOS.md#reversão). O essencial:
+
+- **Link antigo aberto:** retirar a variável e publicar o mesmo código. Os alunos usam o link antigo como hoje.
+- **Não voltar a uma versão anterior ao login** depois de haver alunos ativados: esse código toma a sessão de um aluno por um pedido de treinador.
+- **Link antigo fechado:** corrigir para a frente. Reabrir só é possível na consola (`legacyAccess: true`) e volta a expor os dados; é decisão do Pedro.
+
+Nenhum documento existente é alterado; os novos podem ficar. O ensaio no browser cobre um aluno ativado com a funcionalidade desligada: não cria pedidos de treinador, o link fechado não mostra dados de outros, e ao voltar a ligar entra com a mesma palavra-passe.
 
 ## Ficheiros
 
@@ -80,7 +87,7 @@ Pela ordem inversa: `legacyAccess: true` (efeito imediato), retirar a variável 
 |---|---|
 | `worker/` | Worker, esquema D1, exemplo de configuração, testes |
 | `build-rules.py` | gera `student-accounts.rules` a partir de `firestore.rules` (o CI confirma que não divergem) |
-| `rules.test.cjs`, `accounts.test.cjs`, `client.test.mjs` | regras, convites e biblioteca, ponta a ponta nos emuladores |
+| `rules.test.cjs`, `rule-reads.test.cjs`, `accounts.test.cjs`, `client.test.mjs` | regras, convites e biblioteca, ponta a ponta nos emuladores |
 | `e2e/run.mjs` | a app inteira num browser, com os pedidos para fora bloqueados (manual, não corre no CI) |
 | `web/src/services/studentAuth*.ts`, `studentAccounts.ts`, `phone.ts` | cliente |
 | `web/src/components/StudentAccount*.tsx` | ecrãs, links e botões do PT |

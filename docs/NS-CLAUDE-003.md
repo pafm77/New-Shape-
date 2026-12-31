@@ -59,7 +59,7 @@ Recomendação ao responsável pelo outro workflow: `concurrency` com `cancel-in
 
 **Atualizar:** cópia de segurança → merge autorizado → a Vercel publica a Web → APK assinado para Android.
 
-**Reverter:** *Instant Rollback* na Vercel para a versão de `3f5f76d`, ou `git revert`. O APK anterior não instala por cima de um `versionCode` maior sem desinstalar; publicar uma correção com `versionCode` 3. Planos já apagados não voltam sem cópia.
+**Reverter:** ver a [tabela atualizada](VALIDACAO_DISPOSITIVOS.md#reversão) (NS-CLAUDE-004); o *Instant Rollback* deixa de ser seguro quando houver alunos ativados. O APK anterior não instala por cima de um `versionCode` maior sem desinstalar; publicar uma correção com `versionCode` 3. Planos já apagados não voltam sem cópia.
 
 **APK (no computador do Pedro):**
 
