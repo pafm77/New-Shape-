@@ -199,6 +199,31 @@ test('an old device can learn that the shared access closed, and nothing else', 
   await fsdk.setDoc(ref(as(PT), 'studio_flags', 'auth'), { legacyAccess: true });
 });
 
+test('the app can look up its own notice confirmation before creating it', async () => {
+  // markAnnouncementRead reads `<notice>_<client>` first, to keep createdAt.
+  await fsdk.setDoc(ref(as(PT), 'studio_flags', 'auth'), { legacyAccess: false });
+  const ana = as('uid_ana');
+  await assertSucceeds(fsdk.getDoc(ref(ana, 'announcement_reads', 'novo_aviso_ana')));
+  await assertFails(fsdk.getDoc(ref(ana, 'announcement_reads', 'novo_aviso_bruno')));
+  await assertFails(fsdk.getDoc(ref(as('uid_stranger'), 'announcement_reads', 'novo_aviso_ana')));
+  await assertFails(fsdk.getDoc(ref(as('uid_antigo'), 'announcement_reads', 'novo_aviso_ana')));
+});
+
+test('booking a week removes a "not this week" answer that usually does not exist', async () => {
+  // submitStudentBookings always deletes `<week>_<client>` in the same batch as the new booking.
+  await fsdk.setDoc(ref(as(PT), 'studio_flags', 'auth'), { legacyAccess: false });
+  const book = (db, client) => {
+    const batch = fsdk.writeBatch(db);
+    batch.delete(ref(db, 'week_responses', `2026-W02_${client}`));
+    batch.set(ref(db, 'bookings', `nova_${client}`), { userId: PT, sessionId: 'aula', weekKey: '2026-W02', clientId: client, status: 'PENDING', requestedAtMillis: 1, createdAt: fsdk.serverTimestamp(), updatedAt: fsdk.serverTimestamp() });
+    return batch.commit();
+  };
+  await assertSucceeds(book(as('uid_ana'), 'ana'));
+  await assertFails(book(as('uid_ana'), 'bruno'));
+  await assertFails(fsdk.deleteDoc(ref(as('uid_ana'), 'week_responses', '2026-W03_bruno')));
+  await assertFails(fsdk.deleteDoc(ref(as('uid_stranger'), 'week_responses', '2026-W03_ana')));
+});
+
 test('plans are asked for in groups small enough for the rules', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     for (let n = 0; n < 40; n += 1) await fsdk.setDoc(ref(ctx.firestore(), 'workout_plans', `p${n}`), READ_ONLY.workout_plans('ana'));

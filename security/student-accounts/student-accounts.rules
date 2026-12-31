@@ -66,6 +66,11 @@ service cloud.firestore {
       return isSignedIn() && exists(grantPath(userId)) &&
         ownStudent(userId, get(grantPath(userId)).data.clientId);
     }
+    // A record with a predictable id (`<something>_<client>`) that does not exist yet.
+    function missingOwn(userId, docId) {
+      return resource == null && anyStudent(userId) &&
+        docId.matches('.*_' + get(grantPath(userId)).data.clientId);
+    }
     function studentPlan(userId, planId) {
       return isSignedIn() && isValidId(planId) && exists(studioPath(userId, 'workout_plans', planId)) &&
         ownStudent(userId, get(studioPath(userId, 'workout_plans', planId)).data.clientId);
@@ -554,7 +559,7 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          isValidTimestamp(incoming().updatedAt) &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
-        allow delete: if (canAccessStudio(userId) || ownStudent(userId, existing().clientId)) && isValidId(responseId);
+        allow delete: if (missingOwn(userId, responseId) || canAccessStudio(userId) || ownStudent(userId, existing().clientId)) && isValidId(responseId);
       }
 
       match /payments/{paymentId} {
@@ -840,7 +845,7 @@ service cloud.firestore {
       }
 
       match /announcement_reads/{readId} {
-        allow get: if (canAccessStudio(userId) || ownStudent(userId, existing().clientId)) && isValidId(readId);
+        allow get: if (missingOwn(userId, readId) || canAccessStudio(userId) || ownStudent(userId, existing().clientId)) && isValidId(readId);
         allow list: if (canAccessStudio(userId) || ownStudent(userId, existing().clientId));
         allow create: if (canAccessStudio(userId) || ownStudent(userId, incoming().clientId)) && isValidId(readId) &&
                          incoming().userId == userId &&

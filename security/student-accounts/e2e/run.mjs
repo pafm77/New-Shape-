@@ -36,6 +36,7 @@ const signUp = async (email, password) => (await (await fetch(`${AUTH}/identityt
 const PT = await signUp('pt@example.invalid', 'treinador-ficticio-1');
 const env = await initializeTestEnvironment({ projectId: PROJECT, firestore: { host: '127.0.0.1', port: 8085, rules: fs.readFileSync(`${REPO}/security/student-accounts/student-accounts.rules`, 'utf8') } });
 const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+let weekKey; // next week, ISO
 await env.withSecurityRulesDisabled(async (ctx) => {
   const db = ctx.firestore();
   const at = new Date(Date.now() - 60000);
@@ -50,6 +51,17 @@ await env.withSecurityRulesDisabled(async (ctx) => {
     await put(`${u}/workout_plans/plano_${n}`, { userId: PT, clientId: 'ana', title: `Plano Ficticio ${n}`, splitLabel: 'A', createdAtMillis: n });
     await put(`${u}/workout_plan_items/item_${n}`, { userId: PT, planId: `plano_${n}`, exerciseId: 'e1', exerciseName: `Exercicio do plano ${n}`, muscleGroup: 'PERNAS', sets: 3, reps: '10', loadKg: '40', restSeconds: 60, notes: '', orderIndex: 0 });
   }
+  // The rest of what a student uses: next week's class, an assessment, a payment, a notice.
+  const next = new Date(monday); next.setDate(next.getDate() + 7);
+  const thursday = new Date(next); thursday.setDate(next.getDate() + 3);
+  const week = 1 + Math.round((thursday - new Date(thursday.getFullYear(), 0, 4) - ((thursday.getDay() + 6) % 7 - (new Date(thursday.getFullYear(), 0, 4).getDay() + 6) % 7) * 86400000) / 604800000);
+  weekKey = `${thursday.getFullYear()}-W${String(week).padStart(2, '0')}`;
+  const start = new Date(next); start.setHours(10);
+  await put(`${u}/weeks/${weekKey}`, { userId: PT, weekKey, label: 'Semana ficticia', startDateMillis: next.getTime(), published: true });
+  await put(`${u}/sessions/aula`, { userId: PT, weekKey, dayOfWeek: 1, dateLabel: 'Segunda', timeLabel: '10:00', durationMinutes: 60, capacity: 8, note: '', startMillis: start.getTime(), bookedCount: 0 });
+  await put(`${u}/physical_assessments/av1`, { userId: PT, clientId: 'ana', dateMillis: Date.now() - 86400000, weightKg: 61.5, ageYears: 36, heightCm: 168, sex: 'F', bodyFatPct: 22, muscleMassKg: 27, visceralFat: 4, bmi: 21.8, bmrKcal: 1380, notes: '' });
+  await put(`${u}/payments/pag1`, { userId: PT, clientId: 'ana', monthYear: '2026-12', monthLabel: 'Dezembro', amountEur: 30, paid: false, paidAtMillis: 0, note: '' });
+  await put(`${u}/studio_announcements/aviso`, { userId: PT, title: 'Aviso ficticio', message: 'Texto ficticio', durationDays: 7, createdAtMillis: Date.now(), expiresAtMillis: Date.now() + 86400000, active: true });
   await put(`${u}/workout_plans/plano_bruno`, { userId: PT, clientId: 'bruno', title: 'Plano do Bruno', splitLabel: 'A', createdAtMillis: 1 });
 });
 
@@ -98,8 +110,10 @@ async function context(options) {
   return c;
 }
 const errors = [];
-const watch = (page, who) => { page.addLocatorHandler(page.getByRole('button', { name: /Bom Ano Novo/ }), (popup) => popup.click()); page.on('pageerror', (e) => errors.push(`${who}: ${e.message}`)); page.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|Failed to load resource/.test(m.text())) errors.push(`${who}: ${m.text().slice(0, 200)}`); }); };
+const refused = [];
+const watch = (page, who) => { page.on('console', (m) => { if (/permission|insufficient/i.test(m.text())) refused.push(`${who}: ${m.text().slice(0, 200)}`); }); page.addLocatorHandler(page.getByRole('button', { name: /Bom Ano Novo/ }), (popup) => popup.click()); page.addLocatorHandler(page.getByRole('button', { name: 'Li e compreendi' }), (popup) => popup.click({ timeout: 1000 }).catch(() => {}), { noWaitAfter: true }); page.on('pageerror', (e) => errors.push(`${who}: ${e.message}`)); page.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|Failed to load resource/.test(m.text())) errors.push(`${who}: ${m.text().slice(0, 200)}`); }); };
 const phoneContext = () => context({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+const tab = (page, name) => page.getByLabel('Navegação do aluno').getByRole('button', { name }).click();
 const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
 
 try {
@@ -159,7 +173,7 @@ try {
   check('the same student signs in on a second device', true);
 
   // All 12 plans and their exercises load (more than one group of 8).
-  await second.getByRole('button', { name: /Treino/ }).first().click();
+  await tab(second, 'Treino');
   await second.getByText(/Plano Ficticio/).first().waitFor();
   await second.waitForTimeout(1500);
   await shot(second, 'treino');
@@ -229,7 +243,7 @@ try {
   await second.locator('input[autocomplete=current-password]').fill('palavra-nova-22');
   await second.getByRole('button', { name: 'Entrar', exact: true }).click();
   await second.getByRole('button', { name: 'Definições' }).waitFor();
-  await second.getByRole('button', { name: /Treino/ }).first().click();
+  await tab(second, 'Treino');
   await second.getByText(/Plano Ficticio/).first().waitFor();
   check('an activated student keeps everything after the old access closes', true);
   const old = await (await phoneContext()).newPage(); watch(old, 'antigo');
@@ -237,6 +251,76 @@ try {
   await old.waitForTimeout(6000);
   await shot(old, 'link-antigo-fechado');
   check('the old link leads to the new login once closed', await old.getByRole('heading', { name: 'Entrar', exact: true }).count() === 1);
+
+  // Everyday use with the individual rules alone (old access closed).
+  refused.length = 0;
+  const stored = async (col) => {
+    let docs;
+    await env.withSecurityRulesDisabled(async (ctx) => { docs = (await ctx.firestore().collection(`users/${PT}/${col}`).get()).docs.map((d) => ({ id: d.id, ...d.data() })); });
+    return docs;
+  };
+  const eventually = async (test) => { for (let n = 0; n < 40; n += 1) { if (await test()) return true; await second.waitForTimeout(250); } return false; };
+
+  await tab(second, 'Agenda');
+  await second.getByText('até 11:00').click();
+  await second.getByRole('button', { name: /Marcar treinos \(1\)/ }).click();
+  check('books next week\'s class', await eventually(async () => (await stored('bookings')).some((b) => b.clientId === 'ana' && b.sessionId === 'aula')
+));
+  await second.waitForTimeout(800);
+  await shot(second, 'agenda');
+
+  await tab(second, 'Treino');
+  const load = second.getByLabel('Peso (kg) para Exercicio do plano 12');
+  if (!await load.isVisible()) await second.getByRole('button', { name: 'Maximizar plano' }).first().click();
+  await load.fill('45');
+  await second.getByRole('button', { name: 'Guardar', exact: true }).first().click();
+  check('logs a load on the own plan', await eventually(async () => (await stored('workout_load_logs')).some((l) => l.clientId === 'ana' && /45/.test(l.loadKg))));
+  await shot(second, 'carga');
+
+  await tab(second, 'Avaliação');
+  await second.getByText(/61[.,]5/).first().waitFor();
+  check('sees the own physical assessment', true);
+  await shot(second, 'avaliacao');
+  // Every write the student area can make, through the app's own functions, old access closed.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const at = new Date();
+    const one = (await ctx.firestore().doc(`users/${PT}/sessions/aula`).get()).data();
+    await ctx.firestore().doc(`users/${PT}/sessions/aula2`).set({ ...one, dayOfWeek: 2, dateLabel: 'Terca', startMillis: one.startMillis + 86400000, createdAt: at, updatedAt: at });
+  });
+  const writes = await second.evaluate(async ({ PT, weekKey }) => {
+    const repo = await import('/src/services/firestoreRepository.ts');
+    const { db } = await import('/src/firebase.ts').catch(() => ({}));
+    const results = [];
+    const attempt = async (name, run) => { try { await run(); results.push([name, '']); } catch (e) { results.push([name, String(e.message || e).slice(0, 160)]); } };
+    const sessions = new Map([['aula', { id: 'aula', bookedCount: 1 }], ['aula2', { id: 'aula2', bookedCount: 0 }]]);
+    const book = (ids) => repo.submitStudentBookings(PT, weekKey, 'ana', new Set(ids), []);
+    await attempt('change a booking to another day', () => book(['aula2']));
+    await attempt('drop every booking of the week', () => book([]));
+    await attempt('book again', () => book(['aula']));
+    await attempt('say "not this week"', () => repo.markStudentUnavailable(PT, weekKey, 'ana', [], sessions));
+    await attempt('book after "not this week"', () => book(['aula']));
+    await attempt('join the waiting list', () => repo.joinWaitlist(PT, 'aula2', weekKey, 'ana'));
+    await attempt('leave the waiting list', () => repo.leaveWaitlist(PT, 'aula2_ana'));
+    await attempt('notify the trainer', () => repo.createPtNotification(PT, { clientId: 'ana', clientName: 'Ana', type: 'ALTERED', summary: 'x', weekKey }));
+    await attempt('send workout feedback', () => repo.addWorkoutFeedback(PT, { clientId: 'ana', clientName: 'Ana', planId: 'plano_12', planTitle: 'Plano', rpe: 7, feeling: 'IDEAL', note: '' }));
+    await attempt('save a load and reps', () => repo.updateWorkoutPlanItemLoad(PT, 'item_11', '47 kg', '40', { clientId: 'ana', planId: 'plano_11', exerciseId: 'e1', exerciseName: 'Agachamento' }, '8'));
+    await attempt('add an assessment', () => repo.addPhysicalAssessment(PT, { clientId: 'ana', dateMillis: Date.now(), weightKg: 61, ageYears: 36, heightCm: 168, sex: 'F', bodyFatPct: 21, muscleMassKg: 27, visceralFat: 4, notes: '' }));
+    await attempt('delete an assessment', () => repo.deletePhysicalAssessment(PT, 'av1'));
+    await attempt('change the birth date', () => repo.updateClientBirthDate(PT, 'ana', '1990-02-02'));
+    await attempt('confirm a new notice', () => repo.markAnnouncementRead(PT, { announcementId: 'aviso2', clientId: 'ana', clientName: 'Ana' }));
+    await attempt('confirm the same notice again', () => repo.markAnnouncementRead(PT, { announcementId: 'aviso2', clientId: 'ana', clientName: 'Ana' }));
+    await attempt('REFUSED book for another student', () => repo.submitStudentBookings(PT, weekKey, 'bruno', new Set(['aula']), []));
+    await attempt('REFUSED save a load on another plan', () => repo.updateWorkoutPlanItemLoad(PT, 'item_1', '1', '1', { clientId: 'bruno', planId: 'plano_bruno', exerciseId: 'e1', exerciseName: 'x' }));
+    return results;
+  }, { PT, weekKey });
+  for (const [name, error] of writes) check(`write: ${name}`, name.startsWith('REFUSED') ? Boolean(error) : !error, name.startsWith('REFUSED') ? '' : error);
+  check('the trainer got the feedback notice', (await stored('pt_notifications')).some((n) => n.type === 'FEEDBACK'));
+  refused.length = 0;
+  await second.reload();
+  await second.getByRole('button', { name: 'Definições' }).waitFor();
+  for (const name of ['Agenda', 'Treino', 'Avaliação']) { await tab(second, name); await second.waitForTimeout(1200); }
+  check('confirms the studio notice', (await stored('announcement_reads')).some((r) => r.clientId === 'ana'));
+  check('nothing is refused while browsing every tab', refused.length === 0, [...new Set(refused)].slice(0, 3).join(' | '));
 } catch (error) {
   check('run finished', false, error.message.split('\n')[0]);
   for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: `${SHOTS}/falha-${browser.contexts().indexOf(c)}-${i}.png` }).catch(() => {});

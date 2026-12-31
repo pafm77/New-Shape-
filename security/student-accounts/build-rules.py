@@ -73,6 +73,11 @@ for name in OWN:
         lines[n] = line
     rules = rules[:start] + '\n'.join(lines) + rules[end:]
 
+# The app reads its notice confirmation before creating it, and deletes the week's
+# "not this week" answer (which usually does not exist) together with every booking.
+edit('announcement_reads', 'allow get: if (', 'allow get: if (missingOwn(userId, readId) || ')
+edit('week_responses', 'allow delete: if (', 'allow delete: if (missingOwn(userId, responseId) || ')
+
 # Plan items carry no clientId: ownership comes from their plan.
 edit('workout_plan_items', 'allow get: if canAccessStudio(userId)', 'allow get: if (canAccessStudio(userId) || studentPlan(userId, existing().planId))')
 edit('workout_plan_items', 'allow list: if canAccessStudio(userId);', 'allow list: if canAccessStudio(userId) || studentPlan(userId, existing().planId);')

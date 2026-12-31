@@ -30,6 +30,11 @@
       return isSignedIn() && exists(grantPath(userId)) &&
         ownStudent(userId, get(grantPath(userId)).data.clientId);
     }
+    // A record with a predictable id (`<something>_<client>`) that does not exist yet.
+    function missingOwn(userId, docId) {
+      return resource == null && anyStudent(userId) &&
+        docId.matches('.*_' + get(grantPath(userId)).data.clientId);
+    }
     function studentPlan(userId, planId) {
       return isSignedIn() && isValidId(planId) && exists(studioPath(userId, 'workout_plans', planId)) &&
         ownStudent(userId, get(studioPath(userId, 'workout_plans', planId)).data.clientId);
