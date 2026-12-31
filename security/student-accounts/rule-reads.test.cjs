@@ -31,6 +31,10 @@ const REQUESTS = [
   ['own notice confirmations', (db) => mine(db, 'announcement_reads')],
   ['own payments', (db) => mine(db, 'payments')],
   ['own plans', (db) => mine(db, 'workout_plans')],
+  ['own loyalty points', (db) => mine(db, 'fidelizacoes')],
+  ['own assessments', (db) => mine(db, 'physical_assessments')],
+  ['own feedback', (db) => mine(db, 'workout_feedback')],
+  ['own load logs', (db) => mine(db, 'workout_load_logs')],
   ['items of 8 plans', (db) => fsdk.getDocs(fsdk.query(col(db, 'workout_plan_items'), fsdk.where('planId', 'in', plans)))],
 ];
 
