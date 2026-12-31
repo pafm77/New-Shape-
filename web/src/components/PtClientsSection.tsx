@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StudentAccountActions } from './StudentAccountActions';
 import { trainerAccounts } from '../services/studentAccountRuntime';
 import {
@@ -91,6 +91,10 @@ interface PtClientsSectionProps {
   workoutPlans: WorkoutPlanRecord[];
   workoutPlanItems: WorkoutPlanItemRecord[];
   workoutLoadLogs: WorkoutLoadLogRecord[];
+  /** Plans, loads and assessments are only read once a record is opened. */
+  plansReady: boolean;
+  reportReady: boolean;
+  onOpenRecord: () => void;
   onJumpToWorkout: (clientId: string) => void;
   onBanner: (msg: string) => void;
   siteUrl: string;
@@ -110,6 +114,9 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
   workoutPlans,
   workoutPlanItems,
   workoutLoadLogs,
+  plansReady,
+  reportReady,
+  onOpenRecord,
   onJumpToWorkout,
   onBanner,
   siteUrl,
@@ -130,6 +137,11 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
   const currentMonthLabel = recentMonths[0].monthLabel;
 
   const selectedClient = selectedClientId ? clients.find((c) => c.id === selectedClientId) || null : null;
+
+  const recordOpen = selectedClient !== null;
+  useEffect(() => {
+    if (recordOpen) onOpenRecord();
+  }, [recordOpen, selectedClientId, onOpenRecord]);
 
   const clientFidMonthsMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -260,6 +272,8 @@ export const PtClientsSection: React.FC<PtClientsSectionProps> = ({
             workoutPlans={workoutPlans}
             workoutPlanItems={workoutPlanItems}
             workoutLoadLogs={workoutLoadLogs}
+            plansReady={plansReady}
+            reportReady={reportReady}
             currentMonthYear={currentMonthYear}
             currentMonthLabel={currentMonthLabel}
             onBack={() => setSelectedClientId(null)}
@@ -658,6 +672,8 @@ const ClientProfileView: React.FC<{
   workoutPlans: WorkoutPlanRecord[];
   workoutPlanItems: WorkoutPlanItemRecord[];
   workoutLoadLogs: WorkoutLoadLogRecord[];
+  plansReady: boolean;
+  reportReady: boolean;
   currentMonthYear: string;
   currentMonthLabel: string;
   onBack: () => void;
@@ -680,6 +696,8 @@ const ClientProfileView: React.FC<{
   workoutPlans,
   workoutPlanItems,
   workoutLoadLogs,
+  plansReady,
+  reportReady,
   currentMonthYear,
   currentMonthLabel,
   onBack,
@@ -850,6 +868,7 @@ const ClientProfileView: React.FC<{
           Treino
         </SecondaryButton>
         <GoldButton
+          disabled={!reportReady}
           onClick={() => {
             const ok = openStudentEvolutionPdfReport({
               client,
@@ -1072,15 +1091,23 @@ const ClientProfileView: React.FC<{
         )}
       </BrandCard>
 
-      <ClientWorkoutPlansCard
-        uid={uid}
-        client={client}
-        allClients={allClients}
-        workoutPlans={workoutPlans}
-        workoutPlanItems={workoutPlanItems}
-        onJumpToWorkout={onJumpToWorkout}
-        onBanner={onBanner}
-      />
+      {plansReady ? (
+        <ClientWorkoutPlansCard
+          uid={uid}
+          client={client}
+          allClients={allClients}
+          workoutPlans={workoutPlans}
+          workoutPlanItems={workoutPlanItems}
+          onJumpToWorkout={onJumpToWorkout}
+          onBanner={onBanner}
+        />
+      ) : (
+        <BrandCard>
+          <p className="text-xs text-[#A1A1AA]" role="status">
+            A carregar planos de treino…
+          </p>
+        </BrandCard>
+      )}
 
       {(isSuperAdmin || (client.fixedSlots?.length ?? 0) > 0) && (
         <BrandCard highlight={(client.fixedSlots?.length ?? 0) > 0}>

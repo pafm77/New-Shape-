@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromCache,
   getDocsFromServer,
   runTransaction,
   increment,
@@ -24,6 +25,7 @@ import { db } from '../firebase';
 import { eraseStudentAccess } from './studentAccountRuntime';
 import { confirmedBySession, type OccupancyCandidate } from './occupancy';
 import { planItemBatches } from './planItemBatches';
+import { loadSnapshots } from './bundleCache';
 import { plansAddPatch, type SecondaryBundlePatch } from './secondaryBundlePatch';
 import {
   AnnouncementReadRecord,
@@ -663,18 +665,48 @@ export function subscribeStudioData(
   };
 }
 
+/**
+ * A trainer's module: the copy on the device if it was fetched moments ago
+ * (see bundleCache), the server otherwise. Students always ask the server.
+ */
+function readTrainerModule(
+  uid: string,
+  bundle: 'training' | 'assessments',
+  sources: Array<Query | null>,
+  fresh: boolean
+) {
+  return loadSnapshots({
+    key: `ns_module_copy:${uid}:${bundle}`,
+    sources,
+    storage: typeof localStorage === 'undefined' ? undefined : localStorage,
+    fromCache: (source) => getDocsFromCache(source),
+    fromServer: (source) => getDocs(source),
+    now: Date.now(),
+    reloaded:
+      (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type ===
+      'reload',
+    fresh,
+  });
+}
+
 /** One-time fetch (getDocs): Exercises (PT only), Workout Plans & Items, Load Logs, and Feedback. */
 export async function fetchTrainingBundle(
   uid: string,
-  options: { scopedClientId?: string | null; includeExercises?: boolean; checkedPerPlan?: boolean } = {}
+  options: {
+    scopedClientId?: string | null;
+    includeExercises?: boolean;
+    checkedPerPlan?: boolean;
+    fresh?: boolean;
+  } = {}
 ): Promise<{
+  fetchedAt: number | null;
   exercises: ExerciseRecord[];
   workoutPlans: WorkoutPlanRecord[];
   workoutPlanItems: WorkoutPlanItemRecord[];
   workoutLoadLogs: WorkoutLoadLogRecord[];
   workoutFeedback: WorkoutFeedbackRecord[];
 }> {
-  const { scopedClientId = null, includeExercises = false, checkedPerPlan = false } = options;
+  const { scopedClientId = null, includeExercises = false, checkedPerPlan = false, fresh = false } = options;
 
   const workoutPlanItemMapper = (id: string, d: Record<string, unknown>): WorkoutPlanItemRecord => ({
     id,
@@ -707,16 +739,21 @@ export async function fetchTrainingBundle(
     ? query(subcol(uid, 'workout_feedback'), where('clientId', '==', scopedClientId))
     : query(subcol(uid, 'workout_feedback'), orderBy('timestampMillis', 'desc'), limit(120));
 
-  const [exSnap, plansSnap, loadLogsSnap, feedbackSnap, ptItemsSnap] =
-    await Promise.all([
-      includeExercises
-        ? getDocs(query(subcol(uid, 'exercises'), where('custom', '==', true)))
-        : Promise.resolve(null),
-      getDocs(plansSource),
-      getDocs(loadLogsSource),
-      getDocs(feedbackSource),
-      !scopedClientId ? getDocs(subcol(uid, 'workout_plan_items')) : Promise.resolve(null),
-    ]);
+  const sources: Array<Query | null> = [
+    includeExercises ? query(subcol(uid, 'exercises'), where('custom', '==', true)) : null,
+    plansSource,
+    loadLogsSource,
+    feedbackSource,
+    !scopedClientId ? subcol(uid, 'workout_plan_items') : null,
+  ];
+  const { snapshots, fetchedAt } = scopedClientId
+    ? {
+        snapshots: await Promise.all(sources.map((s) => (s ? getDocs(s) : Promise.resolve(null)))),
+        fetchedAt: null,
+      }
+    : await readTrainerModule(uid, 'training', sources, fresh);
+  const [exSnap, , , , ptItemsSnap] = snapshots;
+  const [plansSnap, loadLogsSnap, feedbackSnap] = [snapshots[1]!, snapshots[2]!, snapshots[3]!];
 
   const exercises: ExerciseRecord[] = exSnap
     ? mergeExercisesWithDefaults(
@@ -812,6 +849,7 @@ export async function fetchTrainingBundle(
     .sort((a, b) => b.timestampMillis - a.timestampMillis);
 
   return {
+    fetchedAt,
     exercises,
     workoutPlans,
     workoutPlanItems,
@@ -820,16 +858,21 @@ export async function fetchTrainingBundle(
   };
 }
 
-/** One-time fetch (getDocs): Physical Assessments (opened only when visiting Avaliação / Alunos). */
+/** One-time fetch (getDocs): Physical Assessments (opened on Avaliação or a student's record). */
 export async function fetchAssessmentsBundle(
   uid: string,
-  scopedClientId: string | null = null
-): Promise<PhysicalAssessmentRecord[]> {
-  const source = scopedClientId
-    ? query(subcol(uid, 'physical_assessments'), where('clientId', '==', scopedClientId))
-    : subcol(uid, 'physical_assessments');
-  const snap = await getDocs(source);
-  return snap.docs
+  scopedClientId: string | null = null,
+  fresh = false
+): Promise<{ assessments: PhysicalAssessmentRecord[]; fetchedAt: number | null }> {
+  const { snapshots, fetchedAt } = scopedClientId
+    ? {
+        snapshots: [
+          await getDocs(query(subcol(uid, 'physical_assessments'), where('clientId', '==', scopedClientId))),
+        ],
+        fetchedAt: null,
+      }
+    : await readTrainerModule(uid, 'assessments', [subcol(uid, 'physical_assessments')], fresh);
+  const assessments: PhysicalAssessmentRecord[] = snapshots[0]!.docs
     .map((docSnap) => {
       const d = docSnap.data() as Record<string, unknown>;
       return {
@@ -850,6 +893,7 @@ export async function fetchAssessmentsBundle(
       };
     })
     .sort((a, b) => a.dateMillis - b.dateMillis);
+  return { assessments, fetchedAt };
 }
 
 /** One-time fetch (getDocs): Payments (PT on Pagamentos/Alunos/Resumo; student on Mensalidade). */
@@ -1640,11 +1684,12 @@ export async function deleteClientAccount(uid: string, clientId: string): Promis
     const plansSnap = await getDocs(
       query(subcol(uid, 'workout_plans'), where('clientId', '==', clientId))
     );
-    for (const planDoc of plansSnap.docs) {
-      refsToDelete.push(planDoc.ref);
+    plansSnap.docs.forEach((planDoc) => refsToDelete.push(planDoc.ref));
+    // One query per group of plans: without an index each query reads every item.
+    for (const chunk of planItemBatches(plansSnap.docs.map((d) => d.id), false)) {
       try {
         const itemsSnap = await getDocs(
-          query(subcol(uid, 'workout_plan_items'), where('planId', '==', planDoc.id))
+          query(subcol(uid, 'workout_plan_items'), where('planId', 'in', chunk))
         );
         itemsSnap.forEach((itemDoc) => refsToDelete.push(itemDoc.ref));
       } catch {

@@ -69,6 +69,7 @@ import {
 import * as repo from './services/firestoreRepository';
 import { occupancyCandidates } from './services/occupancy';
 import { createRequestGate } from './services/requestGate';
+import { newestEvent } from './services/bundleCache';
 import {
   applyAssessmentsPatch,
   applyExercisesPatch,
@@ -379,6 +380,8 @@ export function App() {
   // One request per module at a time, with at most one trailing refresh.
   const bundleGate = useMemo(() => createRequestGate<repo.SecondaryBundleKey>(), []);
   const lastBookedSyncSigRef = useRef<string>('');
+  // Modules shown from the copy on this device, and when that copy was fetched.
+  const [deviceCopy, setDeviceCopy] = useState<{ training?: number | null; assessments?: number | null }>({});
   const [requestedHomeSubTab, setRequestedHomeSubTab] = useState<{
     tab: PtHomeSubTab;
     nonce: number;
@@ -771,6 +774,7 @@ export function App() {
     bundleGate.activate();
     loadedBundlesRef.current = { training: false, assessments: false, payments: false, templates: false, announcements: false };
     lastBookedSyncSigRef.current = '';
+    setDeviceCopy({});
     setExercises([]);
     setWorkoutPlans([]);
     setWorkoutPlanItems([]);
@@ -809,17 +813,20 @@ export function App() {
             scopedClientId: externalScopedClientId,
             includeExercises: isStudioOwner,
             checkedPerPlan: Boolean(account),
+            fresh: force,
           });
           if (!current()) return;
+          setDeviceCopy((prev) => ({ ...prev, training: res.fetchedAt }));
           setExercises(res.exercises);
           setWorkoutPlans(res.workoutPlans);
           setWorkoutPlanItems(res.workoutPlanItems);
           setWorkoutLoadLogs(res.workoutLoadLogs);
           setWorkoutFeedback(res.workoutFeedback);
         } else if (bundle === 'assessments') {
-          const list = await repo.fetchAssessmentsBundle(studioUid, externalScopedClientId);
+          const res = await repo.fetchAssessmentsBundle(studioUid, externalScopedClientId, force);
           if (!current()) return;
-          setAssessments(list);
+          setDeviceCopy((prev) => ({ ...prev, assessments: res.fetchedAt }));
+          setAssessments(res.assessments);
         } else if (bundle === 'payments') {
           if (externalScopedClientId) {
             const res = await repo.fetchStudentFinanceBundle(studioUid, externalScopedClientId);
@@ -889,6 +896,22 @@ export function App() {
     });
   }, [loadSecondaryBundle]);
 
+  // A student's new feedback or assessment is newer than the copy on this device.
+  useEffect(() => {
+    const kinds = [
+      ['training', 'FEEDBACK'],
+      ['assessments', 'ASSESSMENT'],
+    ] as const;
+    for (const [bundle, type] of kinds) {
+      const copiedAt = deviceCopy[bundle];
+      // Two minutes of slack for the clock of the student's phone.
+      if (copiedAt && newestEvent(ptNotifications, type) > copiedAt - 120_000) {
+        setDeviceCopy((prev) => ({ ...prev, [bundle]: null }));
+        void loadSecondaryBundle(bundle, true);
+      }
+    }
+  }, [ptNotifications, deviceCopy, loadSecondaryBundle]);
+
   // Apply server-confirmed single/bounded mutations directly in memory (0 extra Firestore reads)
   useEffect(() => {
     return repo.onSecondaryBundlePatch((bundle, patch) => {
@@ -912,13 +935,13 @@ export function App() {
   useEffect(() => {
     if (!canFetchSecondary) return;
     if (
-      (role === 'PT' && (ptTab === 'clients' || ptTab === 'training' || ptTab === 'assessment')) ||
+      (role === 'PT' && (ptTab === 'training' || ptTab === 'assessment')) ||
       (role === 'STUDENT' && (studentTab === 'treino' || studentTab === 'avaliacao'))
     ) {
       void loadSecondaryBundle('training');
     }
     if (
-      (role === 'PT' && (ptTab === 'clients' || ptTab === 'assessment')) ||
+      (role === 'PT' && ptTab === 'assessment') ||
       (role === 'STUDENT' && studentTab === 'avaliacao')
     ) {
       void loadSecondaryBundle('assessments');
@@ -944,6 +967,12 @@ export function App() {
     isSuperAdmin,
     loadSecondaryBundle,
   ]);
+
+  // The student list needs none of the training data: a record does.
+  const loadStudentRecord = useCallback(() => {
+    void loadSecondaryBundle('training');
+    void loadSecondaryBundle('assessments');
+  }, [loadSecondaryBundle]);
 
   // Repair the places taken in upcoming classes. The downloaded bookings only
   // flag a class; the server is asked before anything is written.
@@ -2076,6 +2105,9 @@ export function App() {
               workoutPlans={workoutPlans}
               workoutPlanItems={workoutPlanItems}
               workoutLoadLogs={workoutLoadLogs}
+              plansReady={loadedBundles.training}
+              reportReady={loadedBundles.training && loadedBundles.assessments}
+              onOpenRecord={loadStudentRecord}
               onJumpToWorkout={(cid) => {
                 setJumpClientId(cid);
                 setPtTab('training');
