@@ -33,7 +33,7 @@ A conta Firebase precisa de um endereço. Quem não dá e-mail recebe um endere�
 | Serviço | Limite | Origem |
 |---|---|---|
 | Workers Free | 100 000 pedidos/dia, 10 ms de CPU, 50 subpedidos | documentação oficial (`cloudflare/cloudflare-docs`, commit `a4608d8`) |
-| D1 Free | 5 milhões de linhas lidas e 100 000 escritas por dia, 5 GB | idem |
+| D1 Free | 5 milhões de linhas lidas e 100 000 escritas por dia; 500 MB por base, 5 GB por conta | idem |
 | Firebase Auth (Spark) | 150 e-mails de recuperação/dia; 100 contas novas/hora por IP | excertos de pesquisa; **confirmar na consola** |
 | Firestore (Spark) | 50 000 leituras e 20 000 escritas por dia | excertos de pesquisa |
 
@@ -47,6 +47,8 @@ Ultrapassado o limite, o Worker devolve erro e os novos logins falham até ao di
 - Dois familiares com o mesmo número **e** a mesma palavra-passe são recusados; um deles precisa de recuperar ou de novo convite.
 - Mudar o telemóvel na app Android não atualiza o Worker: o aluno entra com o número antigo até a ficha ser guardada na Web.
 - Um número internacional não se consegue escrever no formulário atual do PT (só nove dígitos). Os dados existentes não mudam.
+
+CPU, capacidade, segurança, falhas e RGPD: [avaliação do Worker](../../docs/AVALIACAO_WORKER.md).
 
 ## Recuperação de acesso
 

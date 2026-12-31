@@ -1,5 +1,8 @@
 # Avaliação técnica — Cloudflare Workers Free para autenticação segura (2.0.1)
 
+> **Desenho substituído.** Este documento avalia o login antigo por telemóvel e
+> PIN. A avaliação do desenho atual está em [AVALIACAO_WORKER](AVALIACAO_WORKER.md).
+
 > **Estado:** avaliação e protótipo isolado apenas. **Nada foi provisionado,
 > publicado nem ligado à app.** Orçamento: **0 €**. Nenhuma alteração em `main`,
 > Firebase de produção, Vercel ou domínio.

@@ -257,3 +257,23 @@ test('the store holds no password and no phone number', async () => {
   assert.ok(!dump.includes(PASSWORD) && !dump.includes('errada-123456'));
   assert.ok(!dump.includes('910000001'));
 });
+
+test('attempt counters are deleted after a day', async () => {
+  await call('/v1/login', { phone: '910000001', password: 'errada-123456' });
+  sql.prepare('UPDATE attempts SET window_start = window_start - ?').run(25 * 60 * 60 * 1000);
+  await call('/v1/login', { phone: '910000002', password: 'errada-123456' }, { ip: '203.0.113.7' });
+  await worker.scheduled({}, workerEnv());
+  // Only the three counters of the recent attempt remain.
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM attempts').get().n, 3);
+});
+
+test('one phone cannot use up the daily recovery mails', async () => {
+  await activate('ana', '910000001', 'ana@example.invalid');
+  await fetch(`${AUTH}/emulator/v1/projects/${target.projectId}/oobCodes`, { method: 'DELETE' });
+  for (let n = 0; n < 5; n += 1) {
+    assert.equal((await call('/v1/recover', { phone: '910000001' }, { ip: `203.0.113.${20 + n}` })).status, 202);
+    // An hour later each time.
+    sql.prepare('UPDATE attempts SET window_start = window_start - ?').run(61 * 60 * 1000);
+  }
+  assert.equal((await oobCodes()).length, 3);
+});

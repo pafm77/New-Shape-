@@ -8,6 +8,7 @@ import { toE164 } from '../../../web/src/services/phone.ts';
 const PLACEHOLDER = '@sem-email.invalid'; // accounts of students without email
 const QUARTER = 15 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR; // the longest window: older counters are useless
 
 const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, '0')).join('');
 async function hmac(env, text) {
@@ -100,7 +101,8 @@ async function recover(env, request, { studio, phone }, context) {
   const e164 = typeof phone === 'string' ? toE164(phone) : null;
   const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (!(await allowed(env, `recover-ip:${ip}`, 10, HOUR))) return [429, { error: 'too-many' }];
-  if (!e164 || !(await allowed(env, `recover:${studio}:${e164}`, 3, HOUR))) return accepted;
+  // Firebase sends 150 recovery mails a day for the whole project.
+  if (!e164 || !(await allowed(env, `recover:${studio}:${e164}`, 3, DAY))) return accepted;
   context.waitUntil((async () => {
     const { results } = await env.DB.prepare('SELECT email, pending_email FROM logins WHERE studio = ?1 AND phone = ?2 LIMIT 4')
       .bind(studio, await hmac(env, e164)).all();
@@ -172,6 +174,12 @@ const ROUTES = {
 };
 
 export default {
+  // Cron trigger: the counters are keyed by phone and address, so keep them only
+  // while they limit something.
+  async scheduled(event, env) {
+    await env.DB.prepare('DELETE FROM attempts WHERE window_start <= ?1').bind(Date.now() - DAY).run();
+  },
+
   async fetch(request, env, context) {
     // Browsers send an Origin; the Android app does not.
     const origin = request.headers.get('Origin');
