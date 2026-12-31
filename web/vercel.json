@@ -7,7 +7,9 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "development/new-shape-2.0.1": false
+      "development/new-shape-2.0.1": false,
+      "claude/wizardly-brown-r7jd5x": false,
+      "development/claude": false
     }
   }
 }

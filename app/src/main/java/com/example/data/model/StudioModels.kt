@@ -291,6 +291,45 @@ fun WorkoutPlanRecord.isExpiredForStudent(todayIso: String = currentLocalIsoDate
 fun WorkoutPlanRecord.isAvailableToStudent(todayIso: String = currentLocalIsoDate()): Boolean =
     !isUnassignedDraft() && !isScheduledForFuture(todayIso) && !isExpiredForStudent(todayIso)
 
+data class PlanDeletionBatch(val planIds: List<String>, val itemIds: List<String>)
+
+/**
+ * Groups plan deletions so that each plan and its exercises commit atomically.
+ * A plan too large for one batch loses its plan document only in the last one.
+ * [items] are (itemId, planId) pairs.
+ */
+fun buildPlanDeletionBatches(
+    planIds: List<String>,
+    items: List<Pair<String, String>>,
+    maxWrites: Int = 400
+): List<PlanDeletionBatch> {
+    val itemsByPlan = LinkedHashMap<String, LinkedHashSet<String>>()
+    planIds.forEach { itemsByPlan[it] = LinkedHashSet() }
+    items.forEach { (itemId, planId) -> itemsByPlan[planId]?.add(itemId) }
+
+    val batches = mutableListOf<PlanDeletionBatch>()
+    var batchPlans = mutableListOf<String>()
+    var batchItems = mutableListOf<String>()
+    fun size() = batchPlans.size + batchItems.size
+    fun flush() {
+        if (size() > 0) batches += PlanDeletionBatch(batchPlans, batchItems)
+        batchPlans = mutableListOf()
+        batchItems = mutableListOf()
+    }
+
+    itemsByPlan.forEach { (planId, itemIds) ->
+        if (size() + itemIds.size + 1 > maxWrites) flush()
+        itemIds.forEach { itemId ->
+            if (size() >= maxWrites) flush()
+            batchItems += itemId
+        }
+        if (size() >= maxWrites) flush()
+        batchPlans += planId
+    }
+    flush()
+    return batches
+}
+
 fun findRelatedWorkoutPlans(
     targetPlan: WorkoutPlanRecord,
     allPlans: List<WorkoutPlanRecord>
@@ -305,6 +344,14 @@ fun findRelatedWorkoutPlans(
         if (rootId.isNotBlank() && (p.id == rootId || pSource == rootId || pSource == targetPlan.id)) {
             return@filter true
         }
+        // Legacy copies have no sourcePlanId. A matching name is not proof of a link.
+        // Accept only the signature of the old batch writers: same millisecond, different
+        // students. Anything less certain is left in place.
+        if (pSource.isNotBlank() || targetPlan.sourcePlanId.isNotBlank()) return@filter false
+        if (targetPlan.createdAtMillis == 0L || p.createdAtMillis != targetPlan.createdAtMillis) return@filter false
+        val client = p.clientId.trim()
+        val targetClient = targetPlan.clientId.trim()
+        if (client.isEmpty() || targetClient.isEmpty() || client == targetClient) return@filter false
         val pTitle = p.title.trim().lowercase(java.util.Locale.ROOT)
         val pSplit = p.splitLabel.trim().lowercase(java.util.Locale.ROOT)
         targetTitle.isNotBlank() && pTitle == targetTitle && pSplit == targetSplit
