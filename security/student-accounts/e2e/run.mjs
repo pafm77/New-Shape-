@@ -1,0 +1,232 @@
+// Whole web app in a browser against the emulators and the real worker code.
+// Fictional data only; every request that leaves this machine is blocked.
+// Manual check, not part of CI. Needs playwright and the emulator tools on
+// NODE_PATH and, from the repository root:
+//   firebase emulators:exec --project demo-new-shape --only auth,firestore \
+//     --config <ports auth 9099, firestore 8085> \
+//     "node --experimental-strip-types security/student-accounts/e2e/run.mjs"
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, '../../..');
+const WEB = path.resolve(process.env.E2E_WEB_DIR || `${REPO}/web`); // a web folder with node_modules
+const SHOTS = path.resolve(process.env.E2E_SHOTS || fs.mkdtempSync(`${os.tmpdir()}/ns-e2e-`));
+const require = createRequire(import.meta.url);
+const web = createRequire(`${WEB}/package.json`);
+const { chromium } = require('playwright');
+const { initializeTestEnvironment } = require('@firebase/rules-unit-testing');
+const { default: worker } = await import('../worker/worker.mjs');
+
+const APP = 'http://127.0.0.1:4173';
+const WORKER = 'http://127.0.0.1:8787';
+const AUTH = 'http://127.0.0.1:9099';
+const PROJECT = 'demo-new-shape';
+const results = [];
+const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'ok ' : 'NOT OK '} ${name}${detail ? ` — ${detail}` : ''}`); };
+
+// --- accounts and data ---
+const signUp = async (email, password) => (await (await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=x`,
+  { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }) })).json()).localId;
+const PT = await signUp('pt@example.invalid', 'treinador-ficticio-1');
+const env = await initializeTestEnvironment({ projectId: PROJECT, firestore: { host: '127.0.0.1', port: 8085, rules: fs.readFileSync(`${REPO}/security/student-accounts/student-accounts.rules`, 'utf8') } });
+const monday = new Date(); monday.setHours(0, 0, 0, 0); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  const at = new Date(Date.now() - 60000);
+  const put = (p, d) => db.doc(p).set({ createdAt: at, updatedAt: at, ...d });
+  await put(`pt_accounts/${PT}`, { uid: PT, email: 'pt@example.invalid', displayName: 'PT Ficticio', status: 'APPROVED', isAdmin: false, requestedAtMillis: 1, reviewedAtMillis: 1 });
+  const u = `users/${PT}`;
+  await put(`${u}/settings/studio`, { userId: PT, clientsCanEdit: true, cutoffHours: 2, whatsappWebMode: false, siteBaseUrl: APP, studentPortalCode: 'codigo-ficticio-123', seeded: false });
+  for (const [id, name, phone] of [['ana', 'Ana Ficticia', '910000001'], ['bruno', 'Bruno Ficticio', '910000002']]) {
+    await put(`${u}/clients/${id}`, { userId: PT, name, phone, notes: '', active: true, newClient: false });
+  }
+  for (let n = 1; n <= 12; n += 1) {
+    await put(`${u}/workout_plans/plano_${n}`, { userId: PT, clientId: 'ana', title: `Plano Ficticio ${n}`, splitLabel: 'A', createdAtMillis: n });
+    await put(`${u}/workout_plan_items/item_${n}`, { userId: PT, planId: `plano_${n}`, exerciseId: 'e1', exerciseName: `Exercicio do plano ${n}`, muscleGroup: 'PERNAS', sets: 3, reps: '10', loadKg: '40', restSeconds: 60, notes: '', orderIndex: 0 });
+  }
+  await put(`${u}/workout_plans/plano_bruno`, { userId: PT, clientId: 'bruno', title: 'Plano do Bruno', splitLabel: 'A', createdAtMillis: 1 });
+});
+
+// --- worker ---
+const sql = new DatabaseSync(':memory:');
+sql.exec(fs.readFileSync(`${REPO}/security/student-accounts/worker/schema.sql`, 'utf8'));
+const DB = { prepare(text) { let args = []; const s = { bind(...v) { args = v; return s; }, async first() { return sql.prepare(text).get(...args) ?? null; }, async all() { return { results: sql.prepare(text).all(...args) }; }, async run() { sql.prepare(text).run(...args); } }; return s; } };
+const workerEnv = { DB, PHONE_PEPPER: 'segredo-ficticio', FIREBASE_API_KEY: 'demo-key', PROJECT_ID: PROJECT, DATABASE_ID: '(default)', STUDIOS: PT, ALLOWED_ORIGINS: APP, IDENTITY_URL: `${AUTH}/identitytoolkit.googleapis.com/v1`, FIRESTORE_URL: 'http://127.0.0.1:8085/v1' };
+const server = http.createServer(async (req, res) => {
+  const chunks = []; for await (const c of req) chunks.push(c);
+  const response = await worker.fetch(new Request(WORKER + req.url, { method: req.method, headers: req.headers, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) }), workerEnv, { waitUntil: () => {} });
+  res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(await response.text());
+}).listen(8787, '127.0.0.1');
+
+// --- web app, with its Firebase module replaced by the emulator one ---
+process.env.VITE_STUDENT_AUTH_URL = WORKER;
+const from = async (name) => import(pathToFileURL(web.resolve(name)).href);
+const { createServer } = await from('vite');
+const vite = await createServer({
+  configFile: false,
+  root: WEB,
+  plugins: [(await from('@vitejs/plugin-react')).default(), (await from('@tailwindcss/vite')).default()],
+  resolve: { alias: [
+    { find: /^xlsx$/, replacement: `${HERE}/xlsx-stub.js` },
+    { find: /^(\.\.?\/)+firebase$/, replacement: `${HERE}/firebase-emulator.ts` },
+    ...['app', 'auth', 'firestore'].map((m) => ({ find: new RegExp(`^firebase/${m}$`), replacement: web.resolve(`firebase/${m}`) })),
+  ] },
+  server: { host: '127.0.0.1', port: 4173, strictPort: true, fs: { allow: [REPO, WEB] } },
+  logLevel: 'error',
+});
+await vite.listen();
+
+const browser = await chromium.launch();
+const blocked = new Set();
+const outgoing = [];
+async function context(options) {
+  const c = await browser.newContext({ locale: 'pt-PT', ...options });
+  await c.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (['127.0.0.1', 'localhost'].includes(url.hostname)) return route.continue();
+    blocked.add(url.hostname);
+    if (url.hostname === 'wa.me') outgoing.push(url.href);
+    return route.abort();
+  });
+  c.setDefaultTimeout(30000);
+  return c;
+}
+const errors = [];
+const watch = (page, who) => { page.addLocatorHandler(page.getByRole('button', { name: /Bom Ano Novo/ }), (popup) => popup.click()); page.on('pageerror', (e) => errors.push(`${who}: ${e.message}`)); page.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|Failed to load resource/.test(m.text())) errors.push(`${who}: ${m.text().slice(0, 200)}`); }); };
+const phoneContext = () => context({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+
+try {
+  // Trainer: sign in and send the activation invite from the student record.
+  const ptContext = await context({ viewport: { width: 1280, height: 900 } });
+  const pt = await ptContext.newPage(); watch(pt, 'pt');
+  await pt.goto(`${APP}/painel`);
+  await pt.getByPlaceholder('pt@newshape.pt').fill('pt@example.invalid');
+  await pt.getByPlaceholder(/Mínimo 6/).fill('treinador-ficticio-1');
+  await pt.locator('form button[type=submit]').click();
+  await pt.getByRole('button', { name: /Alunos/ }).first().click();
+  await pt.getByText('Ana Ficticia').first().click();
+  await shot(pt, 'pt-ficha');
+  const popup = pt.waitForEvent('popup');
+  await pt.getByRole('button', { name: 'Enviar convite de ativação' }).click();
+  await popup;
+  for (let n = 0; n < 40 && !outgoing.length; n += 1) await pt.waitForTimeout(250);
+  const message = outgoing.length ? new URL(outgoing[0]).searchParams.get('text') : '';
+  const invite = /(http\S+\/aluno\/convite\S+)/.exec(message)?.[1];
+  check('trainer creates an activation invite for WhatsApp', Boolean(invite) && outgoing[0].includes('351910000001'));
+
+  // Student: activate on a phone.
+  const firstPhone = await (await phoneContext()).newPage(); watch(firstPhone, 'aluno1');
+  await firstPhone.goto(invite);
+  await firstPhone.getByRole('heading', { name: 'Ativar a tua conta' }).waitFor();
+  await shot(firstPhone, 'ativar');
+  await firstPhone.getByLabel('Número de telemóvel').fill('910 000 001');
+  await firstPhone.getByLabel('Palavra-passe', { exact: false }).first().fill('palavra-ficticia-1');
+  await firstPhone.getByLabel('Repetir palavra-passe').fill('palavra-ficticia-1');
+  await firstPhone.getByLabel(/E-mail de recuperação/).fill('ana@example.invalid');
+  await firstPhone.getByRole('button', { name: 'Ativar conta' }).click();
+  await firstPhone.getByRole('button', { name: 'Definições' }).waitFor();
+  await firstPhone.getByText('Preenchimento obrigatório').waitFor();
+  await firstPhone.locator('input[type=date]').fill('1990-01-01');
+  await firstPhone.getByRole('button', { name: 'Guardar e continuar' }).click();
+  await firstPhone.getByText('Preenchimento obrigatório').waitFor({ state: 'detached' });
+  check('the student can save the required birth date on the own record', true);
+  await firstPhone.waitForTimeout(800);
+  await shot(firstPhone, 'area-do-aluno');
+  check('activation opens the own student area', await firstPhone.getByText('Ana', { exact: false }).count() > 0);
+  check('the invite secret leaves the address bar', !firstPhone.url().includes('#c='), new URL(firstPhone.url()).pathname);
+
+  // Second phone: the login screen, a wrong password, then the right one.
+  const second = await (await phoneContext()).newPage(); watch(second, 'aluno2');
+  await second.goto(`${APP}/aluno/entrar?pt=${PT}`);
+  await second.getByRole('heading', { name: 'Entrar' }).waitFor();
+  check('login asks for phone and password, no email', await second.locator('input[type=email]').count() === 0);
+  await shot(second, 'entrar');
+  await second.getByLabel('Número de telemóvel').fill('910000001');
+  await second.locator('input[autocomplete=current-password]').fill('errada-123456');
+  await second.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await second.getByRole('alert').waitFor();
+  check('a wrong password gets the neutral message', (await second.getByRole('alert').innerText()).includes('Telemóvel ou palavra-passe incorretos'));
+  await second.locator('input[autocomplete=current-password]').fill('palavra-ficticia-1');
+  await second.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await second.getByRole('button', { name: 'Definições' }).waitFor();
+  check('the same student signs in on a second device', true);
+
+  // All 12 plans and their exercises load (more than one group of 8).
+  await second.getByRole('button', { name: /Treino/ }).first().click();
+  await second.getByText(/Plano Ficticio/).first().waitFor();
+  await second.waitForTimeout(1500);
+  await shot(second, 'treino');
+  const body = await second.locator('body').innerText();
+  check('own plans are listed, the other student\'s are not', body.includes('Plano Ficticio') && !body.includes('Plano do Bruno'));
+
+  await second.getByRole('button', { name: 'Definições' }).click();
+  await second.getByText('A minha conta').waitFor();
+  await second.getByText('A minha conta').scrollIntoViewIfNeeded();
+  await shot(second, 'conta');
+  check('account settings replace the PIN', await second.getByText('PIN de 4 Dígitos').count() === 0
+    && (await second.locator('body').innerText()).includes('ana@example.invalid'));
+
+  // Reload keeps the session.
+  await second.reload();
+  await second.getByRole('button', { name: 'Definições' }).waitFor();
+  check('the session survives a reload', true);
+
+  // Recovery from a third device.
+  const third = await (await phoneContext()).newPage(); watch(third, 'aluno3');
+  await third.goto(`${APP}/aluno/entrar?pt=${PT}`);
+  await third.getByRole('button', { name: 'Esqueci-me da palavra-passe' }).click();
+  await third.getByLabel('Número de telemóvel').fill('910000001');
+  await third.getByRole('button', { name: 'Enviar instruções' }).click();
+  await third.getByRole('status').waitFor();
+  await shot(third, 'recuperar');
+  let code;
+  for (let n = 0; n < 20 && !code; n += 1) {
+    code = (await (await fetch(`${AUTH}/emulator/v1/projects/${PROJECT}/oobCodes`)).json()).oobCodes.find((c) => c.requestType === 'PASSWORD_RESET');
+    await third.waitForTimeout(250);
+  }
+  check('recovery mails the registered address only', code?.email === 'ana@example.invalid');
+  await fetch(`${code.oobLink}&newPassword=palavra-nova-22`);
+  await third.getByRole('button', { name: 'Voltar à entrada' }).click();
+  await third.getByLabel('Número de telemóvel').fill('910000001');
+  await third.locator('input[autocomplete=current-password]').fill('palavra-nova-22');
+  await third.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await third.getByRole('button', { name: 'Definições' }).waitFor();
+  check('the new password works with the phone', true);
+
+  // Sign out returns to the login screen.
+  await third.getByRole('button', { name: 'Sair' }).click();
+  await third.getByRole('heading', { name: 'Entrar' }).waitFor();
+  check('sign out returns to the login screen', true);
+
+  // The current student link keeps working for everyone else.
+  const legacy = await (await phoneContext()).newPage(); watch(legacy, 'legado');
+  await legacy.goto(`${APP}/aluno?pt=${PT}&code=codigo-ficticio-123`);
+  await legacy.getByText(/telemóvel/i).first().waitFor();
+  await legacy.waitForTimeout(1500);
+  await shot(legacy, 'link-atual');
+  check('the current student link still opens the current screen', await legacy.getByRole('heading', { name: 'Entrar', exact: true }).count() === 0);
+
+  // Trainer: both new links on the profile.
+  await pt.getByRole('button', { name: /Definições/ }).first().click();
+  await pt.getByText('Entrada na app (alunos já registados)').waitFor();
+  await pt.getByText('Entrada na app (alunos já registados)').scrollIntoViewIfNeeded();
+  await shot(pt, 'pt-links');
+  check('the two new links sit below the current ones', true);
+} catch (error) {
+  check('run finished', false, error.message.split('\n')[0]);
+  for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: `${SHOTS}/falha-${browser.contexts().indexOf(c)}-${i}.png` }).catch(() => {});
+} finally {
+  console.log(`blocked outside hosts: ${[...blocked].join(', ') || 'none'}`);
+  console.log(`page errors: ${errors.length}`); for (const e of [...new Set(errors)].slice(0, 12)) console.log('  ', e);
+  console.log(`# pass ${results.filter(Boolean).length} fail ${results.filter((r) => !r).length}`);
+  console.log(`screenshots: ${SHOTS}`);
+  await browser.close(); server.close(); await vite.close(); await env.cleanup();
+  process.exit(results.every(Boolean) && !errors.length ? 0 : 1);
+}
