@@ -2,7 +2,9 @@ package com.example
 
 import com.example.data.model.WorkoutPlanRecord
 import com.example.data.model.findRelatedWorkoutPlans
+import com.example.data.model.newPlanGroupId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // Fictional data only. "Related" decides what "Apagar da plataforma" deletes.
@@ -58,12 +60,20 @@ class RelatedWorkoutPlansTest {
         assertEquals(listOf("a", "b"), relatedIds(a, listOf(a, b)))
     }
 
+    // A shared creation time is not proof of a link: copies without sourcePlanId stay.
     @Test
-    fun legacyCopiesFromTheSameBatchStayRelated() {
+    fun plansWithoutLineageAreNeverRelatedByCreationTime() {
         val a = plan("a", "aluno_a", createdAtMillis = 7_000L)
         val b = plan("b", "aluno_b", createdAtMillis = 7_000L)
-        val later = plan("later", "aluno_c", createdAtMillis = 9_000L)
-        assertEquals(listOf("a", "b"), relatedIds(a, listOf(a, b, later)))
+        assertEquals(listOf("a"), relatedIds(a, listOf(a, b)))
+        assertEquals(listOf("b"), relatedIds(b, listOf(a, b)))
+    }
+
+    @Test
+    fun groupsCreatedInTheSameMillisecondGetDifferentLineageIds() {
+        val ids = (0 until 50).map { newPlanGroupId(1_000L) }.toSet()
+        assertEquals(50, ids.size)
+        assertTrue(ids.all { Regex("^grp_1000_[a-z0-9]{6,}$").matches(it) })
     }
 
     @Test
@@ -82,14 +92,7 @@ class RelatedWorkoutPlansTest {
     }
 
     @Test
-    fun sameNameAndTimestampForOneStudentIsKeptApart() {
-        val a = plan("a", "aluno_a")
-        val b = plan("b", "aluno_a")
-        assertEquals(listOf("a"), relatedIds(a, listOf(a, b)))
-    }
-
-    @Test
-    fun unassignedModelIsNeverRelatedByTimestamp() {
+    fun unassignedModelIsNeverRelatedByNameOrTime() {
         val model = plan("model", "")
         val assigned = plan("assigned", "aluno_a")
         assertEquals(listOf("model"), relatedIds(model, listOf(model, assigned)))

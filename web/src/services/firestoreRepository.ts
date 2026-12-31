@@ -49,6 +49,7 @@ import {
   WorkoutPlanRecord,
   buildPlanDeletionBatches,
   findRelatedWorkoutPlans,
+  newPlanGroupId,
   isPtOnlyPersonalSession,
   isSuperAdminEmail,
   normalizeTrainingType,
@@ -3014,7 +3015,7 @@ export async function createWorkoutPlansForClients(
   }
   const cleanFromDate = normalizeIsoDateOrEmpty(availableFromDate);
   const cleanUntilDate = normalizeIsoDateOrEmpty(activeUntilDate);
-  const sharedSourceId = uniqueIds.length > 1 ? `grp_${now}` : '';
+  const sharedSourceId = uniqueIds.length > 1 ? newPlanGroupId(now) : '';
   const writes: Array<[DocumentReference, Record<string, unknown>]> = uniqueIds.map((cid) => [
     doc(subcol(uid, 'workout_plans')),
     {

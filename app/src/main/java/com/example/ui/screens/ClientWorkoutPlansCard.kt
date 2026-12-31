@@ -293,7 +293,9 @@ fun ClientWorkoutPlansCard(
                     }
                     Button(
                         onClick = {
-                            viewModel.deleteWorkoutPlanFromPlatform(target)
+                            // No copy was shown, so remove only this plan.
+                            if (hasOtherCopies) viewModel.deleteWorkoutPlanFromPlatform(target)
+                            else viewModel.deleteWorkoutPlan(target.id)
                             deleteConfirmPlan = null
                         },
                         colors = ButtonDefaults.buttonColors(

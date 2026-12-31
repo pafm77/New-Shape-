@@ -2875,7 +2875,7 @@ class FirestoreStudioRepository(
         } else {
             val cleanDate = normalizeAvailableFromDate(availableFromDate)
             val cleanUntil = normalizeAvailableFromDate(activeUntilDate)
-            val sharedSourceId = if (uniqueIds.size > 1) "grp_$now" else ""
+            val sharedSourceId = if (uniqueIds.size > 1) newPlanGroupId(now) else ""
             uniqueIds.chunked(400).forEach { chunk ->
                 val batch = db.batch()
                 chunk.forEach { cid ->

@@ -290,28 +290,21 @@ export function findRelatedWorkoutPlans(
   targetPlan: WorkoutPlanRecord,
   allPlans: WorkoutPlanRecord[]
 ): WorkoutPlanRecord[] {
+  // Only the lineage recorded in sourcePlanId links plans. Name and creation time
+  // are never proof, so older copies without it are removed one by one.
   const rootId = (targetPlan.sourcePlanId || '').trim() || targetPlan.id;
-  const targetTitle = targetPlan.title.trim().toLowerCase();
-  const targetSplit = (targetPlan.splitLabel || '').trim().toLowerCase();
 
   return allPlans.filter((p) => {
     if (p.id === targetPlan.id) return true;
     const pSource = (p.sourcePlanId || '').trim();
-    if (rootId && (p.id === rootId || pSource === rootId || pSource === targetPlan.id)) {
-      return true;
-    }
-    // Legacy copies have no sourcePlanId. A matching name is not proof of a link.
-    // Accept only the signature of the old batch writers: same millisecond, different
-    // students. Anything less certain is left in place.
-    if (pSource || (targetPlan.sourcePlanId || '').trim()) return false;
-    if (!targetPlan.createdAtMillis || p.createdAtMillis !== targetPlan.createdAtMillis) return false;
-    const client = (p.clientId || '').trim();
-    const targetClient = (targetPlan.clientId || '').trim();
-    if (!client || !targetClient || client === targetClient) return false;
-    const pTitle = p.title.trim().toLowerCase();
-    const pSplit = (p.splitLabel || '').trim().toLowerCase();
-    return Boolean(targetTitle) && pTitle === targetTitle && pSplit === targetSplit;
+    return Boolean(rootId) && (p.id === rootId || pSource === rootId || pSource === targetPlan.id);
   });
+}
+
+/** Lineage id shared by the copies of one group creation. Random, so two groups never merge. */
+export function newPlanGroupId(now: number): string {
+  const random = Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(36)).join('');
+  return `grp_${now}_${random}`;
 }
 
 export interface PlanDeletionBatch {
