@@ -6,6 +6,15 @@ on:
       - release/new-shape-2.0
       - development/new-shape-2.0.1
       - development/claude
+    # Documentation cannot change a test result.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+
+# A newer push on the same branch makes the older run obsolete. Nothing here deploys.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -21,6 +30,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Run web unit tests
         run: node --experimental-strip-types --test web/tests/rep-average.test.mjs web/tests/pt-dashboard-stats.test.mjs web/tests/live-coaching.test.mjs web/tests/message-templates.test.mjs web/tests/workout-plan-share.test.mjs web/tests/secondary-bundle-patch.test.mjs web/tests/achievements.test.mjs web/tests/workout-plan-related.test.mjs web/tests/workout-plan-deletion.test.mjs web/tests/phone.test.mjs
       - name: Install web dependencies
