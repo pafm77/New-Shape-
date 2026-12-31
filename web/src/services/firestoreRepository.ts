@@ -23,6 +23,7 @@ import {
 import { db } from '../firebase';
 import { eraseStudentAccess } from './studentAccountRuntime';
 import { confirmedBySession, type OccupancyCandidate } from './occupancy';
+import { planItemBatches } from './planItemBatches';
 import type { SecondaryBundlePatch } from './secondaryBundlePatch';
 import {
   AnnouncementReadRecord,
@@ -665,7 +666,7 @@ export function subscribeStudioData(
 /** One-time fetch (getDocs): Exercises (PT only), Workout Plans & Items, Load Logs, and Feedback. */
 export async function fetchTrainingBundle(
   uid: string,
-  options: { scopedClientId?: string | null; includeExercises?: boolean } = {}
+  options: { scopedClientId?: string | null; includeExercises?: boolean; checkedPerPlan?: boolean } = {}
 ): Promise<{
   exercises: ExerciseRecord[];
   workoutPlans: WorkoutPlanRecord[];
@@ -673,7 +674,7 @@ export async function fetchTrainingBundle(
   workoutLoadLogs: WorkoutLoadLogRecord[];
   workoutFeedback: WorkoutFeedbackRecord[];
 }> {
-  const { scopedClientId = null, includeExercises = false } = options;
+  const { scopedClientId = null, includeExercises = false, checkedPerPlan = false } = options;
 
   const workoutPlanItemMapper = (id: string, d: Record<string, unknown>): WorkoutPlanItemRecord => ({
     id,
@@ -758,12 +759,7 @@ export async function fetchTrainingBundle(
       .map((d) => workoutPlanItemMapper(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => a.orderIndex - b.orderIndex);
   } else if (scopedClientId && workoutPlans.length > 0) {
-    const planIds = Array.from(new Set(workoutPlans.map((p) => p.id)));
-    const chunks: string[][] = [];
-    // 8 per query: per-student rules check each plan, and allow 10 checks.
-    for (let i = 0; i < planIds.length; i += 8) {
-      chunks.push(planIds.slice(i, i + 8));
-    }
+    const chunks = planItemBatches(workoutPlans.map((p) => p.id), checkedPerPlan);
     const itemSnaps = await Promise.all(
       chunks.map((chunk) =>
         getDocs(query(subcol(uid, 'workout_plan_items'), where('planId', 'in', chunk)))

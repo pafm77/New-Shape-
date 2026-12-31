@@ -808,6 +808,7 @@ export function App() {
           const res = await repo.fetchTrainingBundle(studioUid, {
             scopedClientId: externalScopedClientId,
             includeExercises: isStudioOwner,
+            checkedPerPlan: Boolean(account),
           });
           if (!current()) return;
           setExercises(res.exercises);
