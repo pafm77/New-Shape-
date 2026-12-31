@@ -11,6 +11,12 @@
     }
 
     // ---- Individual student accounts ----
+    // The old shared link signs devices in with addresses of this form. It only
+    // picks which check runs first, to read fewer documents. It grants nothing.
+    function isPortalDevice() {
+      return request.auth != null &&
+        request.auth.token.get('email', '').matches('.*@portal[.]newshape[.]local');
+    }
     function studioPath(userId, col, id) {
       return /databases/$(database)/documents/users/$(userId)/$(col)/$(id);
     }
