@@ -37,3 +37,8 @@ Guias de trabalho lidos de cópias fora do repositório. Sem hooks, plugins ou d
 
 Argent: não instalado.
 Testes: manter `node --test` (Web) e JUnit (Android), já usados pelo projeto. Vitest e Testing Library não estão instalados.
+
+## Estado após NS-CLAUDE-002
+- Ponto de continuação em `docs/NS-CLAUDE-002.md`. Trabalho do Claude em `development/claude` (base 2.0.1); correção de perda de planos no PR #5, em rascunho.
+- `security/student-accounts/` é um protótipo de emulador. Não publicar as suas regras.
+- Cópias de segurança contêm dados pessoais: nunca dentro do repositório (`docs/RECUPERACAO.md`).
