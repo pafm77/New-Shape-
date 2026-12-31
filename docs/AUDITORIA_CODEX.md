@@ -1,6 +1,7 @@
 # Dossiê para auditoria independente (Codex)
 
-31 de dezembro de 2026. Preparado pelo Claude na NS-CLAUDE-004. Nada foi
+31 de dezembro de 2026. Preparado pelo Claude na NS-CLAUDE-004 e atualizado na
+NS-CLAUDE-005. Nada foi
 publicado, integrado na `main` ou aplicado a dados reais.
 
 O repositório é público: a fragilidade de privacidade do acesso atual dos alunos
@@ -12,13 +13,16 @@ regras.
 | | A. Correção urgente de perda de planos | B. Candidata 2.0.1 com login individual |
 |---|---|---|
 | Onde | PR #5 (rascunho), `claude/wizardly-brown-r7jd5x` | `development/claude` |
-| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `ebd46b673044bf9e15670510aafdefc13e7e3a5c` |
+| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `cf33655e1333d2c534903f81d251d3a6981571d6` |
 | Base | `main` `3f5f76d` | `main` `3f5f76d`, com 2.0.1 (`bf59112`) e A |
 | Publicar exige | merge e APK | o mesmo, mais regras, Worker, convites e transição |
 | Depende da outra | **não** | contém A |
 
-Os commits de `development/claude` posteriores a `ebd46b6` só mudam documentação.
-Confirmar com `git diff --name-only ebd46b6 origin/development/claude`.
+Os commits de `development/claude` posteriores a `cf33655` só mudam documentação.
+Confirmar com `git diff --name-only cf33655 origin/development/claude`.
+
+Há uma terceira proposta, separada das duas e sem código da aplicação: a dos
+minutos de CI, em `development/claude-actions`.
 
 **A pode ser aprovada sozinha.**
 
@@ -50,7 +54,7 @@ ao mesmo tempo; Android antigo a escrever sem `templatePlanId`.
 
 ### Alterações desde a produção
 
-Em `app/` e `web/src/`: 37 ficheiros, +4077 −546. `firestore.rules` é igual à da
+Em `app/` e `web/src/`: 37 ficheiros, +4126 −546. `firestore.rules` é igual à da
 `main`.
 
 - 2.0.1 (outros agentes): conquistas, vários planos por aluno, janelas de PDF,
@@ -59,6 +63,10 @@ Em `app/` e `web/src/`: 37 ficheiros, +4077 −546. `firestore.rules` é igual �
 - Login por telemóvel e palavra-passe, convites, recuperação e transição,
   **desligados** sem `VITE_STUDENT_AUTH_URL`.
 - Deploy bloqueado nas branches de trabalho (`vercel.json`).
+- NS-CLAUDE-005: **Eliminar** um aluno retira também o acesso, os convites, o
+  índice do telemóvel e a linha da D1; o registo novo usa o texto de consentimento
+  atual; reconstrução da D1 (`worker/rebuild.mjs`); cópia guiada
+  (`scripts/backup/copia.cjs`); demonstração local (`e2e/demo.mjs`).
 
 ### Arquitetura do login
 
@@ -87,6 +95,7 @@ Detalhe: [`security/student-accounts/README.md`](../security/student-accounts/RE
 | Aluno desativado ou com acesso retirado deixa de ler | `rules.test.cjs`, `accounts.test.cjs` |
 | Convite expira, não se reutiliza e não serve outra ficha | `accounts.test.cjs` |
 | Registos existentes ficam byte a byte iguais | `accounts.test.cjs` |
+| Apagar um aluno não deixa acesso nem telefone, e um número partilhado fica | `accounts.test.cjs`, `run.mjs` |
 | Recusa de acessos do treinador e do aluno iguais à produção | `firestore.test.js` com as duas regras |
 | Sessão de aluno nunca vira pedido de treinador | `run.mjs`, `student-session-marker.test.mjs` |
 
@@ -99,6 +108,8 @@ tentativas, que um terceiro que saiba o número pode provocar.
 
 - O login só cria documentos novos.
 - Associação de planos: ver A.
+- Apagar um aluno: o acesso sai primeiro. Se os dados falharem a seguir, repetir
+  **Eliminar**. A conta em Authentication fica e apaga-se na consola.
 - Ativação repetida não duplica contas nem fichas.
 - Reversão ensaiada com um aluno fictício ativado:
   [tabela](VALIDACAO_DISPOSITIVOS.md#reversão). Depois de haver ativações, voltar
@@ -116,24 +127,27 @@ de 50 a 80% não está demonstrada.
 
 - [Worker](AVALIACAO_WORKER.md): 3 a 6 ms de CPU em `workerd` local; serve para
   piloto, sem prova para produção.
-- [Actions e repositório privado](REPOSITORIO_PRIVADO.md): 2 507 minutos em
-  dezembro; proposta não aplicada, simulada em cerca de 1 020.
+- [Actions e repositório privado](REPOSITORIO_PRIVADO.md): cerca de 2 565 minutos
+  em dezembro. A proposta corrigida dá cerca de 1 420 com quatro execuções
+  completas; não está aplicada. A estimativa de 1 020 foi retirada.
+- [Recuperação do login](RECUPERACAO_LOGIN.md): reconstrução da D1 ensaiada com
+  500 linhas fictícias numa D1 local.
 
 ### Backup e recuperação
 
-[`RECUPERACAO.md`](RECUPERACAO.md). Ferramenta cifrada, só de leitura na origem;
+[`RECUPERACAO.md`](RECUPERACAO.md) e [guia simples](GUIA_COPIA_E_CONSUMO.md). Ferramenta cifrada, só de leitura na origem;
 o restauro só aceita o emulador. Ensaiada com dados fictícios. **Nunca correu
 contra um projeto real.** As contas do Firebase Auth não vão na cópia Firestore.
 
-## Testes em `ebd46b6`
+## Testes em `cf33655`
 
 | Conjunto | Resultado local | No CI |
 |---|---|---|
-| Emuladores: contas, Worker, regras, leituras, cliente, backup | 67/67 | sim |
-| `firestore.test.js` com regras de produção | 16/16 | sim |
-| `firestore.test.js` com regras geradas | 16/16 | sim |
+| Emuladores: contas, Worker, regras, leituras, cliente, backup | 76/76 | sim |
+| `firestore.test.js` com regras de produção e com as geradas | não repetido localmente | sim |
 | Web, unitários | 46/46 | sim |
-| Browser (Chromium) e emuladores | 56/56, 0 erros de página (duas execuções) | **não** |
+| Browser (Chromium) e emuladores | 60/60, 0 erros de página | **não** |
+| Demonstração local (`DEMO_CHECK=1`) | passou em `190743a` | **não** |
 | Android: compilação e JUnit | — | sim |
 | Android em emulador (arranque e atualização) | **não corrido nesta candidata** | o workflow só existe nas branches dos outros agentes |
 
@@ -150,11 +164,13 @@ no início do ficheiro).
    antigo fechado.
 3. Não há cópia de segurança real comprovada.
 4. Plano Firebase e faturação da base de dados por confirmar.
-5. Nada testado em telemóveis reais, iPhone, caixa de e-mail real ou WhatsApp.
-6. Worker: CPU e limites do Firebase só se medem publicado; falta reconstruir a D1
-   em caso de perda.
-7. RGPD: Cloudflare como novo subcontratante; e-mails em claro na D1; a
-   fragilidade atual precisa de avaliação jurídica, sem assumir que houve
+5. Nada testado em telemóveis reais, iPhone, caixa de e-mail real ou WhatsApp
+   ([lista](LISTA_VALIDACAO.md)).
+6. Worker: CPU e limites do Firebase só se medem publicado; a reconstrução da D1
+   nunca correu numa D1 alojada.
+7. RGPD ([base para a avaliação](PRIVACIDADE_RGPD.md)): sem aviso de privacidade
+   nem prazos de conservação; Cloudflare como novo subcontratante; e-mails em claro
+   na D1; a fragilidade atual precisa de avaliação jurídica, sem assumir que houve
    violação.
 8. Android: a app nativa não tem login de aluno; o APK e a assinatura dependem do
    Pedro.

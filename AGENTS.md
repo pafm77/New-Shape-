@@ -59,3 +59,9 @@ Testes: manter `node --test` (Web) e JUnit (Android), já usados pelo projeto. V
 - PR #5 é independente da candidata e continua em rascunho.
 - Não voltar a uma versão anterior ao login individual depois de haver alunos ativados (`docs/VALIDACAO_DISPOSITIVOS.md`).
 - Ferramentas usadas: Superpowers 7.1.0 e Stop Slop. Argent não instalado.
+
+## Estado após NS-CLAUDE-005
+- Ponto de continuação em `docs/NS-CLAUDE-005.md`. Candidata `cf33655`; PR #5 em rascunho.
+- Proposta de CI na branch `development/claude-actions`; não a copiar sem o dono do workflow.
+- Ao apagar alunos, manter a limpeza do login individual (`eraseStudentAccess`).
+- Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.
