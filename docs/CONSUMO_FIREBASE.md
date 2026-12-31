@@ -25,10 +25,20 @@ Contas simples sobre estes números:
 
 ## Como o Enterprise conta
 
-Unidades de 4 KiB de dados **percorridos**, com o mínimo de 1 por operação
+Unidades de 4 KiB, com o mínimo de 1 por operação
 ([preços](https://cloud.google.com/firestore/enterprise/pricing)). Não cria
-índices sozinho: sem índice, cada consulta percorre a coleção inteira. A
-simulação anterior contava documentos, como no Standard, e deixou de valer.
+índices sozinho.
+
+- **Sem índice**, a consulta percorre a coleção inteira e os bytes somam-se.
+- **Com índice**, somam-se as entradas do índice, mas **cada documento
+  encontrado paga pelo menos 1 unidade**
+  ([exemplos](https://firebase.google.com/docs/firestore/enterprise/pricing-examples):
+  128 entradas de 256 bytes e 128 documentos de 4 KiB são 136 unidades).
+
+Por isso um índice só compensa quando a consulta devolve uma parte pequena da
+coleção (menos de cerca de 1 em 8, com documentos de 500 bytes). A
+NS-CLAUDE-006 somava os documentos devolvidos e prometia mais do que os índices
+dão. Corrigido na NS-CLAUDE-007.
 
 Li estes pontos em excertos de pesquisa da documentação oficial; os sites estão
 bloqueados neste ambiente.
@@ -37,13 +47,15 @@ bloqueados neste ambiente.
 
 | Causa | O que está provado | O que é hipótese |
 |---|---|---|
-| Consultas sem índice percorrem tudo o que se acumulou | É a regra de faturação do Enterprise | Que a base não tem índices. Ver [índices](INDICES_FIRESTORE.md) |
+| Consultas sem índice percorrem tudo o que se acumulou | Regra de faturação do Enterprise; o separador Índices está vazio (confirmado pelo Pedro) | Que isto explica a maior parte do consumo |
 | Criar, atribuir ou duplicar um plano voltava a ler todos os planos, exercícios, cargas e comentários | Código, Web e Android; reproduzido no browser | Que pesa nos picos (bate certo com dias de preparação de planos) |
 | Várias gravações seguidas disparavam recargas em paralelo (Web) | Código | Com que frequência acontecia |
 | A app do treinador reescrevia a contagem de vagas | Reproduzido: uma aula cheia passou de 2 para 0 | Que acontece também por as marcações ainda não terem chegado |
 | Muitos alunos abrem a app quando sai a semana | | Hipótese, sem dados |
 
-O Query Insights da consola confirma ou afasta a primeira, que é a maior.
+O Query Insights mostrou só 3 consultas em 24 horas e nada em 30 dias, por isso
+não diz quais pesam mais. O separador **Explanation** da consola mede uma
+consulta concreta ([índices](INDICES_FIRESTORE.md)).
 
 ## O que foi alterado (só em `development/claude`)
 
@@ -90,15 +102,15 @@ Até 8 planos por aluno (os índices não mudam o resultado):
 
 | Alunos | Baixa | Média | Alta |
 |---|---|---|---|
-| 50 | 750 (2%) | 3 750 (8%) | 10 550 (21%) |
-| 100 | 1 500 (3%) | 7 500 (15%) | 21 100 (42%) |
-| 200 | 3 000 (6%) | 15 000 (30%) | 42 200 (84%) |
-| 500 | 7 500 (15%) | 37 500 (75%) | 105 500 (211%) |
+| 50 | 750 (2%) | 6 700 (13%) | 19 400 (39%) |
+| 100 | 1 500 (3%) | 13 400 (27%) | 38 800 (78%) |
+| 200 | 3 000 (6%) | 26 800 (54%) | 77 600 (155%) |
+| 500 | 7 500 (15%) | 67 000 (134%) | 194 000 (388%) |
 
 **Sem o índice em `workout_plan_items.planId`, o login novo não deve ser
 lançado:** acima de 8 planos, cada grupo a mais percorre os exercícios de todos
-os alunos. Com a quota atual, mesmo com índices, 200 ou mais alunos com
-utilização alta não cabem.
+os alunos. Com a quota atual, mesmo com índices, 100 alunos com muitos planos
+e utilização alta já ficam perto do limite e 200 não cabem.
 
 ## Peso dos índices numa abertura (ilustrativo)
 
@@ -107,13 +119,14 @@ documentos de 500 bytes. Não é uma medição.
 
 | Alunos | Sem índices | Com índices |
 |---|---|---|
-| 50 | 669 | 22 |
-| 100 | 1 304 | 22 |
-| 200 | 2 573 | 22 |
-| 500 | 6 381 | 22 |
+| 50 | 669 | 141 |
+| 100 | 1 304 | 141 |
+| 200 | 2 573 | 141 |
+| 500 | 6 381 | 141 |
 
-Mostra a ordem de grandeza: sem índices, o custo de cada abertura cresce com os
-alunos e com o histórico; com índices, depende só do que o aluno recebe.
+"Com índices" inclui só os três que compensam para o aluno (marcações,
+respostas da semana e avisos lidos). O custo deixa de crescer com o número de
+alunos. As aulas continuam a ser percorridas por inteiro.
 
 ## Objetivos
 
