@@ -12,6 +12,7 @@ export type SecondaryBundlePatch =
   | { kind: 'exerciseDelete'; id: string }
   | { kind: 'planUpdateSchedule'; id: string; availableFromDate: string; activeUntilDate?: string }
   | { kind: 'plansDelete'; planIds: string[]; itemIds?: string[] }
+  | { kind: 'plansAdd'; plans: WorkoutPlanRecord[]; items: WorkoutPlanItemRecord[] }
   | {
       kind: 'planItemUpsert';
       record: WorkoutPlanItemRecord;
@@ -31,6 +32,20 @@ export type SecondaryBundlePatch =
   | { kind: 'feedbackDelete'; id: string }
   | { kind: 'templateUpdateBody'; templateKey: string; body: string }
   | { kind: 'paymentDelete'; id: string };
+
+/** Plans and exercises exactly as just written, so the screen needs no new read. */
+export function plansAddPatch(
+  writes: Array<{ id: string; data: Record<string, unknown> }>
+): Extract<SecondaryBundlePatch, { kind: 'plansAdd' }> {
+  const plans: WorkoutPlanRecord[] = [];
+  const items: WorkoutPlanItemRecord[] = [];
+  for (const { id, data } of writes) {
+    const { createdAt: _createdAt, updatedAt: _updatedAt, ...fields } = data;
+    if ('planId' in fields) items.push({ id, ...fields } as unknown as WorkoutPlanItemRecord);
+    else plans.push({ id, ...fields } as unknown as WorkoutPlanRecord);
+  }
+  return { kind: 'plansAdd', plans, items };
+}
 
 export function sortExercises(list: ExerciseRecord[]): ExerciseRecord[] {
   return [...list].sort(
@@ -69,6 +84,12 @@ export function applyWorkoutPlansPatch(
     });
     return changed ? next : current;
   }
+  if (patch.kind === 'plansAdd') {
+    const added = new Set(patch.plans.map((p) => p.id));
+    return [...current.filter((p) => !added.has(p.id)), ...patch.plans].sort(
+      (a, b) => b.createdAtMillis - a.createdAtMillis
+    );
+  }
   if (patch.kind === 'plansDelete') {
     const planIdSet = new Set(patch.planIds);
     const next = current.filter((p) => !planIdSet.has(p.id));
@@ -86,6 +107,12 @@ export function applyWorkoutPlanItemsPatch(
     const itemIdSet = new Set(patch.itemIds ?? []);
     const next = current.filter((i) => !planIdSet.has(i.planId) && !itemIdSet.has(i.id));
     return next.length === current.length ? current : next;
+  }
+  if (patch.kind === 'plansAdd') {
+    const added = new Set(patch.items.map((i) => i.id));
+    return [...current.filter((i) => !added.has(i.id)), ...patch.items].sort(
+      (a, b) => a.orderIndex - b.orderIndex
+    );
   }
   if (patch.kind === 'planItemUpsert') {
     const prevPatch = patch.updatedPrevious;

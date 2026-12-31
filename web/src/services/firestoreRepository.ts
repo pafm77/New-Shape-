@@ -24,7 +24,7 @@ import { db } from '../firebase';
 import { eraseStudentAccess } from './studentAccountRuntime';
 import { confirmedBySession, type OccupancyCandidate } from './occupancy';
 import { planItemBatches } from './planItemBatches';
-import type { SecondaryBundlePatch } from './secondaryBundlePatch';
+import { plansAddPatch, type SecondaryBundlePatch } from './secondaryBundlePatch';
 import {
   AnnouncementReadRecord,
   AttendanceStatus,
@@ -1139,6 +1139,12 @@ async function commitWrites(writes: Array<[DocumentReference, Record<string, unk
     writes.slice(i, i + 400).forEach(([ref, payload]) => batch.set(ref, payload));
     await batch.commit();
   }
+}
+
+/** New plans and their exercises: written, then added to the screen as written. */
+async function commitPlans(writes: Array<[DocumentReference, Record<string, unknown>]>) {
+  await commitWrites(writes);
+  notifyBundlePatch('training', plansAddPatch(writes.map(([ref, data]) => ({ id: ref.id, data }))));
 }
 
 export async function ensureSeeded(uid: string, isSuperAdmin = false): Promise<void> {
@@ -3007,19 +3013,23 @@ export async function createWorkoutPlansForClients(
   const now = Date.now();
   if (uniqueIds.length === 0) {
     // Unassigned draft / reusable template plan (not attached to any student yet)
-    await setDoc(doc(subcol(uid, 'workout_plans')), {
-      userId: uid,
-      clientId: '',
-      title: cleanTitle,
-      splitLabel: cleanSplit,
-      availableFromDate: '',
-      activeUntilDate: '',
-      sourcePlanId: '',
-      createdAtMillis: now,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-    notifyBundleDirty('training');
+    await commitPlans([
+      [
+        doc(subcol(uid, 'workout_plans')),
+        {
+          userId: uid,
+          clientId: '',
+          title: cleanTitle,
+          splitLabel: cleanSplit,
+          availableFromDate: '',
+          activeUntilDate: '',
+          sourcePlanId: '',
+          createdAtMillis: now,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+      ],
+    ]);
     return 0;
   }
   const cleanFromDate = normalizeIsoDateOrEmpty(availableFromDate);
@@ -3040,8 +3050,7 @@ export async function createWorkoutPlansForClients(
       updatedAt: serverTimestamp(),
     },
   ]);
-  await commitWrites(writes);
-  notifyBundleDirty('training');
+  await commitPlans(writes);
   return uniqueIds.length;
 }
 
@@ -3107,8 +3116,7 @@ export async function assignWorkoutPlanToClients(
     });
   });
 
-  await commitWrites(writes);
-  notifyBundleDirty('training');
+  await commitPlans(writes);
   return uniqueTargets.length;
 }
 
@@ -3175,8 +3183,7 @@ export async function duplicateWorkoutPlan(
     ]);
   });
 
-  await commitWrites(writes);
-  notifyBundleDirty('training');
+  await commitPlans(writes);
   return newPlanRef.id;
 }
 
@@ -3260,8 +3267,7 @@ export async function assignWorkoutPlansToClient(
     });
   });
 
-  await commitWrites(writes);
-  notifyBundleDirty('training');
+  await commitPlans(writes);
   return uniquePlans.length;
 }
 
@@ -3356,8 +3362,7 @@ export async function assignWorkoutPlansToClients(
 
   if (planCopies === 0) return { planCopies: 0, clientCount: 0 };
 
-  await commitWrites(writes);
-  notifyBundleDirty('training');
+  await commitPlans(writes);
   return { planCopies, clientCount: affectedClients.size };
 }
 

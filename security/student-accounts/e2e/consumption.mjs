@@ -1,7 +1,9 @@
-// The trainer's app may repair the number of places taken in a class. It must never
-// lower it just because older bookings are outside the four weeks it downloads.
+// Two things the trainer's app does to the database, checked in a real browser:
+// - repairing the places taken in a class must never lower them just because older
+//   bookings are outside the four weeks it downloads;
+// - saving a plan must add it to the screen without reading every plan again.
 // Same setup as run.mjs (fictional data, emulators, real app in a browser):
-//   node --experimental-strip-types security/student-accounts/e2e/occupancy.mjs
+//   node --experimental-strip-types security/student-accounts/e2e/consumption.mjs
 import { createRequire } from 'node:module';
 import { APP, PT, env, weekKey, server, startWeb } from './stage.mjs';
 
@@ -18,6 +20,8 @@ const booking = (sessionId, clientId, daysAgo) => ({ userId: PT, sessionId, week
   requestedAtMillis: Date.now() - daysAgo * day, createdAt: new Date(), updatedAt: new Date() });
 await env.withSecurityRulesDisabled(async (ctx) => {
   const db = ctx.firestore();
+  // An existing studio: no sample data to load on first entry.
+  await db.doc(`${u}/settings/studio`).set({ seeded: true, cutoffMinutes: 120, reminderLeadMinutes: 60 }, { merge: true });
   // Full class, booked six weeks ago: the app does not download these bookings.
   await db.doc(`${u}/sessions/cheia`).set(session(2, 5));
   await db.doc(`${u}/bookings/antiga1`).set(booking('cheia', 'ana', 42));
@@ -51,6 +55,23 @@ try {
   check('a full class booked long ago stays full', full.bookedCount === 2, `bookedCount=${full.bookedCount}`);
   check('the full class is not rewritten', full.updatedAt.toMillis() === before.updatedAt.toMillis());
   check('a wrong count is still repaired', (await stored('errada')).bookedCount === 1, `bookedCount=${(await stored('errada')).bookedCount}`);
+
+  // Save a plan. A change made behind the app's back would only show up if it
+  // read the other plans again.
+  await pt.getByRole('button', { name: /Treino/ }).first().click();
+  await pt.getByText('Plano Ficticio 1', { exact: true }).first().waitFor();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`${u}/workout_plans/plano_2`).update({ title: 'Alterado fora da app' });
+  });
+  await pt.getByTitle('Duplicar plano como cópia independente').first().click();
+  await pt.getByPlaceholder('Ex.: Treino A (Cópia)').fill('Copia Ficticia');
+  await pt.getByRole('button', { name: /^(Duplicar|Criar cópia)/ }).last().click();
+  await pt.getByText('Copia Ficticia').first().waitFor({ timeout: 15000 });
+  await pt.waitForTimeout(2000);
+  const page = await pt.locator('body').innerText();
+  check('the saved copy is on screen', page.includes('Copia Ficticia'));
+  check('saving it did not read the other plans again', !page.includes('Alterado fora da app'));
+  await pt.screenshot({ path: `${process.env.E2E_SHOTS || '/tmp'}/pt-treino.png` });
 } catch (error) {
   check('run finished', false, error.message.split('\n')[0]);
 } finally {
