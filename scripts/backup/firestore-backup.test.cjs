@@ -58,7 +58,8 @@ test('export keeps every document, subcollections and exact value types', async 
 test('restore into an empty database reproduces the backup and its links', async () => {
   await seed();
   const file = tool.saveBackup(await tool.exportDocuments(target()), tmp());
-  assert.equal((fs.statSync(file).mode & 0o077), 0, 'readable by the owner only');
+  // Windows ignores these bits: there the file takes the permissions of the user's folder.
+  if (process.platform !== 'win32') assert.equal((fs.statSync(file).mode & 0o077), 0, 'readable by the owner only');
   const backup = tool.loadBackup(file);
   await clear('restauro');
   const restored = target('restauro');
