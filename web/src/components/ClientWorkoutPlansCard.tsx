@@ -214,7 +214,6 @@ export const ClientWorkoutPlansCard: React.FC<ClientWorkoutPlansCardProps> = ({
             const count = await repo.assignWorkoutPlansToClient(
               uid,
               selectedPlans,
-              workoutPlanItems,
               client.id,
               availableFromDate,
               activeUntilDate
@@ -295,7 +294,7 @@ export const ClientWorkoutPlansCard: React.FC<ClientWorkoutPlansCardProps> = ({
                     onClick={async () => {
                       setDeletingPlanId(deleteTargetPlan.id);
                       try {
-                        await repo.deleteWorkoutPlan(uid, deleteTargetPlan.id, workoutPlanItems);
+                        await repo.deleteWorkoutPlan(uid, deleteTargetPlan.id);
                         setDeleteTargetPlan(null);
                         onBanner(`Plano "${deleteTargetPlan.title}" removido de ${client.name}.`);
                       } catch (err) {
@@ -317,7 +316,7 @@ export const ClientWorkoutPlansCard: React.FC<ClientWorkoutPlansCardProps> = ({
                       // No copy was shown, so remove only this plan: a copy created
                       // meanwhile on another device must survive.
                       if (!hasOtherCopies) {
-                        await repo.deleteWorkoutPlan(uid, deleteTargetPlan.id, workoutPlanItems);
+                        await repo.deleteWorkoutPlan(uid, deleteTargetPlan.id);
                         setDeleteTargetPlan(null);
                         onBanner(`Plano "${deleteTargetPlan.title}" removido.`);
                         return;

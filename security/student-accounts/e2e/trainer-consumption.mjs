@@ -179,6 +179,15 @@ try {
   check('the report can be made once the data is there', await page.getByRole('button', { name: 'Relatório PDF' }).isEnabled());
   await step('Separador Treino', () => nav(/Treino/));
   await step('Separador Avaliação', () => nav(/Avalia/));
+  // Meanwhile, a student records new loads on their phone.
+  await studio(async (db) => {
+    const all = (await db.collection(`${u}/workout_plan_items`).get()).docs;
+    for (let i = 0; i < all.length; i += 400) {
+      const batch = db.batch();
+      all.slice(i, i + 400).forEach((d) => batch.update(d.ref, { loadKg: '99' }));
+      await batch.commit();
+    }
+  });
   await step('Duplicar um plano', async () => {
     await nav(/Treino/);
     await page.getByTitle('Duplicar plano como cópia independente').first().click();
@@ -187,12 +196,53 @@ try {
     await page.getByText('Copia Ficticia').first().waitFor();
   });
 
+  let copyId = '';
+  await studio(async (db) => {
+    copyId = (await db.collection(`${u}/workout_plans`).where('title', '==', 'Copia Ficticia').get()).docs[0].id;
+    const items = (await db.collection(`${u}/workout_plan_items`).where('planId', '==', copyId).get()).docs;
+    const loads = [...new Set(items.map((d) => d.data().loadKg))].join(', ');
+    check('the copy has the loads recorded on another device', items.length === 8 && loads === '99', `${items.length} exercises, loads ${loads}`);
+  });
+
   await step('Fechar e voltar a abrir', reopen);
   await step('…Alunos', () => nav(/Alunos/));
   await step('…ficha', record);
   await step('…Treino', () => nav(/Treino/));
   check('reopening soon after does not read the training data again', steps.slice(-3).every((s) => heavy(s) === 0), `${steps.slice(-3).reduce((sum, s) => sum + heavy(s), 0)} units`);
   check('what the trainer saved is in the copy on the device', await visible('Copia Ficticia'));
+
+  const refresh = () => page.getByRole('button', { name: /Atualizar/ }).first().click({ timeout: 10000 });
+  await studio((db) => db.doc(`${u}/workout_plans/${copyId}`).update({ title: 'Nome dado noutro aparelho' }));
+  let said = false;
+  await step('Atualizar à mão', async () => {
+    await refresh();
+    said = await visible('Dados atualizados'); // the notice goes away after a few seconds
+  });
+  check('the refresh button shows a change made on another device', await visible('Nome dado noutro aparelho'));
+  check('the refresh button says it finished', said);
+  await context.setOffline(true);
+  await refresh();
+  check('without network the button says so and the screen keeps the data', (await visible('Não foi possível atualizar')) && (await visible('Nome dado noutro aparelho')));
+  await context.setOffline(false);
+  await settle();
+  // A phone: the button sits above the content and must not widen the page.
+  for (const width of [360, 412]) {
+    const phone = await context.newPage();
+    phone.addLocatorHandler(phone.getByRole('button', { name: /Bom Ano Novo/ }), (popup) => popup.click());
+    await phone.setViewportSize({ width, height: 780 });
+    await phone.goto(`${APP}/painel`);
+    await phone.getByRole('button', { name: /Alunos/ }).last().click();
+    await phone.getByText('Aluno 01 Ficticio').first().click();
+    const button = phone.getByRole('button', { name: 'Atualizar dados' });
+    await button.waitFor();
+    await phone.waitForTimeout(1500);
+    const right = await phone.evaluate(() => Math.max(...[...document.querySelectorAll('header button, button[aria-label="Atualizar dados"]')].filter((b) => b.getBoundingClientRect().width).map((b) => Math.round(b.getBoundingClientRect().right))));
+    check(`the refresh button fits a ${width} px phone`, right <= width, `rightmost button ends at ${right}`);
+    if (process.env.E2E_SHOTS) await phone.screenshot({ path: `${process.env.E2E_SHOTS}/trainer-${width}.png`, clip: { x: 0, y: 0, width, height: 260 } });
+    await phone.close();
+  }
+  await page.evaluate(() => { window.__fs = []; });
+  seen = 0;
 
   await step('Recarregar a página e abrir Treino', async () => {
     await page.reload(); seen = 0;

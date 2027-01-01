@@ -1177,24 +1177,27 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               itemCount={workoutPlanItems.filter((i) => i.planId === assignPlan.id).length}
               onClose={() => setAssignPlan(null)}
               onAssign={async (targetIds, availableFromDate, activeUntilDate) => {
-                const count = await repo.assignWorkoutPlanToClients(
-                  uid,
-                  assignPlan,
-                  workoutPlanItems,
-                  targetIds,
-                  availableFromDate,
-                  activeUntilDate
-                );
-                setAssignPlan(null);
-                const parts: string[] = [];
-                if (availableFromDate) parts.push(`início ${formatIsoPt(availableFromDate)}`);
-                if (activeUntilDate) parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
-                const schedSuffix = parts.length > 0 ? ` (${parts.join(' · ')})` : '';
-                onBanner(
-                  count === 1
-                    ? `Plano atribuído a 1 aluno${schedSuffix}!`
-                    : `Plano atribuído a ${count} alunos${schedSuffix}!`
-                );
+                try {
+                  const count = await repo.assignWorkoutPlanToClients(
+                    uid,
+                    assignPlan,
+                    targetIds,
+                    availableFromDate,
+                    activeUntilDate
+                  );
+                  setAssignPlan(null);
+                  const parts: string[] = [];
+                  if (availableFromDate) parts.push(`início ${formatIsoPt(availableFromDate)}`);
+                  if (activeUntilDate) parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
+                  const schedSuffix = parts.length > 0 ? ` (${parts.join(' · ')})` : '';
+                  onBanner(
+                    count === 1
+                      ? `Plano atribuído a 1 aluno${schedSuffix}!`
+                      : `Plano atribuído a ${count} alunos${schedSuffix}!`
+                  );
+                } catch (err) {
+                  onBanner(err instanceof Error ? err.message : 'Erro ao atribuir o plano.');
+                }
               }}
             />
           )}
@@ -1208,28 +1211,31 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               itemCountByPlanId={itemCountByPlanId}
               onClose={() => setShowAssignExistingForClient(false)}
               onConfirm={async (selectedPlans, availableFromDate, activeUntilDate) => {
-                const count = await repo.assignWorkoutPlansToClient(
-                  uid,
-                  selectedPlans,
-                  workoutPlanItems,
-                  effectiveClient.id,
-                  availableFromDate,
-                  activeUntilDate
-                );
-                setShowAssignExistingForClient(false);
-                const parts: string[] = [];
-                if (availableFromDate && availableFromDate > todayIso) {
-                  parts.push(`acesso em ${formatIsoPt(availableFromDate)}`);
+                try {
+                  const count = await repo.assignWorkoutPlansToClient(
+                    uid,
+                    selectedPlans,
+                    effectiveClient.id,
+                    availableFromDate,
+                    activeUntilDate
+                  );
+                  setShowAssignExistingForClient(false);
+                  const parts: string[] = [];
+                  if (availableFromDate && availableFromDate > todayIso) {
+                    parts.push(`acesso em ${formatIsoPt(availableFromDate)}`);
+                  }
+                  if (activeUntilDate) {
+                    parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
+                  }
+                  const schedSuffix = parts.length > 0 ? ` · ${parts.join(' · ')}` : '';
+                  onBanner(
+                    count === 1
+                      ? `1 plano adicionado a ${effectiveClient.name}${schedSuffix} ✓`
+                      : `${count} planos adicionados a ${effectiveClient.name}${schedSuffix} ✓`
+                  );
+                } catch (err) {
+                  onBanner(err instanceof Error ? err.message : 'Erro ao atribuir o plano.');
                 }
-                if (activeUntilDate) {
-                  parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
-                }
-                const schedSuffix = parts.length > 0 ? ` · ${parts.join(' · ')}` : '';
-                onBanner(
-                  count === 1
-                    ? `1 plano adicionado a ${effectiveClient.name}${schedSuffix} ✓`
-                    : `${count} planos adicionados a ${effectiveClient.name}${schedSuffix} ✓`
-                );
               }}
             />
           )}
@@ -1242,26 +1248,29 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
               itemCountByPlanId={itemCountByPlanId}
               onClose={() => setShowBulkAssignModels(false)}
               onAssign={async (selectedPlans, targetIds, availableFromDate, activeUntilDate) => {
-                const { planCopies, clientCount } = await repo.assignWorkoutPlansToClients(
-                  uid,
-                  selectedPlans,
-                  workoutPlanItems,
-                  targetIds,
-                  availableFromDate,
-                  activeUntilDate
-                );
-                setShowBulkAssignModels(false);
-                const parts: string[] = [];
-                if (availableFromDate && availableFromDate > todayIso) {
-                  parts.push(`início ${formatIsoPt(availableFromDate)}`);
+                try {
+                  const { planCopies, clientCount } = await repo.assignWorkoutPlansToClients(
+                    uid,
+                    selectedPlans,
+                    targetIds,
+                    availableFromDate,
+                    activeUntilDate
+                  );
+                  setShowBulkAssignModels(false);
+                  const parts: string[] = [];
+                  if (availableFromDate && availableFromDate > todayIso) {
+                    parts.push(`início ${formatIsoPt(availableFromDate)}`);
+                  }
+                  if (activeUntilDate) {
+                    parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
+                  }
+                  const schedSuffix = parts.length > 0 ? ` (${parts.join(' · ')})` : '';
+                  onBanner(
+                    `${planCopies} plano(s) atribuído(s) a ${clientCount} aluno(s)${schedSuffix} ✓`
+                  );
+                } catch (err) {
+                  onBanner(err instanceof Error ? err.message : 'Erro ao atribuir o plano.');
                 }
-                if (activeUntilDate) {
-                  parts.push(`ativo até ${formatIsoPt(activeUntilDate)}`);
-                }
-                const schedSuffix = parts.length > 0 ? ` (${parts.join(' · ')})` : '';
-                onBanner(
-                  `${planCopies} plano(s) atribuído(s) a ${clientCount} aluno(s)${schedSuffix} ✓`
-                );
               }}
             />
           )}
@@ -1283,7 +1292,6 @@ export const PtTrainingSection: React.FC<PtTrainingSectionProps> = ({
                 await repo.duplicateWorkoutPlan(
                   uid,
                   duplicatePlan,
-                  workoutPlanItems,
                   targetClientId,
                   title,
                   splitLabel,

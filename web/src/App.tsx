@@ -21,6 +21,7 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
   RotateCcw,
   Scale,
   Settings,
@@ -795,7 +796,8 @@ export function App() {
     !(isExternalStudentPortal && !externalScopedClientId);
 
   const loadSecondaryBundle = useCallback(
-    async (bundle: repo.SecondaryBundleKey, force = false) => {
+    // 'manual' is the refresh button: only an answer from the server counts.
+    async (bundle: repo.SecondaryBundleKey, force: boolean | 'manual' = false) => {
       if (!canFetchSecondary || !studioUid) return;
       if (!force && loadedBundlesRef.current[bundle]) return;
       if (bundle === 'templates' && !isStudioOwner) return;
@@ -807,13 +809,16 @@ export function App() {
       const token = bundleGate.begin(bundle);
       if (!token) return;
       const current = () => bundleGate.isCurrent(bundle, token);
+      const serverOnly = force === 'manual';
+      let failed = false;
       try {
         if (bundle === 'training') {
           const res = await repo.fetchTrainingBundle(studioUid, {
             scopedClientId: externalScopedClientId,
             includeExercises: isStudioOwner,
             checkedPerPlan: Boolean(account),
-            fresh: force,
+            fresh: Boolean(force),
+            serverOnly,
           });
           if (!current()) return;
           setDeviceCopy((prev) => ({ ...prev, training: res.fetchedAt }));
@@ -823,7 +828,7 @@ export function App() {
           setWorkoutLoadLogs(res.workoutLoadLogs);
           setWorkoutFeedback(res.workoutFeedback);
         } else if (bundle === 'assessments') {
-          const res = await repo.fetchAssessmentsBundle(studioUid, externalScopedClientId, force);
+          const res = await repo.fetchAssessmentsBundle(studioUid, externalScopedClientId, Boolean(force), serverOnly);
           if (!current()) return;
           setDeviceCopy((prev) => ({ ...prev, assessments: res.fetchedAt }));
           setAssessments(res.assessments);
@@ -850,10 +855,13 @@ export function App() {
         }
         setLoadedBundles((prev) => (prev[bundle] ? prev : { ...prev, [bundle]: true }));
       } catch (err) {
-        if (current()) handleFirestoreError(err);
+        failed = true;
+        // The refresh button reports its own failure and keeps what is on screen.
+        if (current() && !serverOnly) handleFirestoreError(err);
       } finally {
         if (bundleGate.finish(bundle, token)) void loadSecondaryBundle(bundle, true);
       }
+      return !failed;
     },
     [canFetchSecondary, studioUid, externalScopedClientId, isStudioOwner, isSuperAdmin, bundleGate]
   );
@@ -967,6 +975,32 @@ export function App() {
     isSuperAdmin,
     loadSecondaryBundle,
   ]);
+
+  const [refreshing, setRefreshing] = useState(false);
+  // Reads again what is already open. Bookings, clients and settings are live.
+  const refreshData = async () => {
+    const offline = 'Não foi possível atualizar. Verifica a ligação; os dados no ecrã são os anteriores.';
+    if (!navigator.onLine) {
+      showBanner(offline);
+      return;
+    }
+    setRefreshing(true);
+    const open = (Object.keys(loadedBundlesRef.current) as repo.SecondaryBundleKey[]).filter(
+      (bundle) => loadedBundlesRef.current[bundle]
+    );
+    const results = await Promise.all(open.map((bundle) => loadSecondaryBundle(bundle, 'manual')));
+    setRefreshing(false);
+    showBanner(results.includes(false) ? offline : 'Dados atualizados.');
+  };
+
+  const canRefresh =
+    loadedBundles.training || loadedBundles.assessments || loadedBundles.payments || loadedBundles.announcements;
+
+  // When the training data or assessments on screen came from the copy on the device.
+  const copiedAt = Math.min(deviceCopy.training ?? Infinity, deviceCopy.assessments ?? Infinity);
+  const copyTime = Number.isFinite(copiedAt)
+    ? new Date(copiedAt).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })
+    : '';
 
   // The student list needs none of the training data: a record does.
   const loadStudentRecord = useCallback(() => {
@@ -1886,6 +1920,18 @@ export function App() {
             >
               {includeFullHistory ? 'Histórico completo' : 'Modo económico · 4 sem.'}
             </span>
+            {canRefresh && (
+              <button
+                type="button"
+                onClick={() => void refreshData()}
+                disabled={refreshing}
+                title="Ler outra vez planos, avaliações e pagamentos"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#323238] bg-[#1B1B1E] px-3 py-1 text-[11px] font-bold text-[#A1A1AA] transition hover:border-[#EAB308] hover:text-[#F4F4F5] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3 w-3 text-[#EAB308] ${refreshing ? 'animate-spin' : ''}`} />
+                Atualizar{copyTime && ` · dados das ${copyTime}`}
+              </button>
+            )}
             {pendingQueue.length > 0 && (
               <button
                 type="button"
@@ -1974,6 +2020,20 @@ export function App() {
         </header>
 
         <main className="mx-auto max-w-[1440px] px-4 py-5 space-y-4 md:px-6 xl:px-8">
+          {canRefresh && (
+            <div className="-mt-2 flex justify-end md:hidden">
+              <button
+                type="button"
+                onClick={() => void refreshData()}
+                disabled={refreshing}
+                aria-label="Atualizar dados"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#323238] bg-[#1B1B1E] px-3 py-1 text-[11px] font-bold text-[#A1A1AA] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3 w-3 text-[#EAB308] ${refreshing ? 'animate-spin' : ''}`} />
+                Atualizar{copyTime && ` · dados das ${copyTime}`}
+              </button>
+            </div>
+          )}
           {quotaExceeded && (
             <div className="flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-[#F59E0B] bg-[#3D2E10] px-4 py-3 text-xs text-[#FDE68A]">
               <div className="space-y-1">

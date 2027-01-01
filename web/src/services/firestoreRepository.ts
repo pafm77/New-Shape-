@@ -665,6 +665,56 @@ export function subscribeStudioData(
   };
 }
 
+function mapPlanItem(uid: string, id: string, d: Record<string, unknown>): WorkoutPlanItemRecord {
+  return {
+  id,
+  userId: String(d.userId ?? uid),
+  planId: String(d.planId ?? ''),
+  exerciseId: String(d.exerciseId ?? ''),
+  exerciseName: String(d.exerciseName ?? ''),
+  muscleGroup: String(d.muscleGroup ?? ''),
+  sets: Number(d.sets ?? 3),
+  reps: String(d.reps ?? '10-12'),
+  loadKg: String(d.loadKg ?? ''),
+  lastLoadKg: typeof d.lastLoadKg === 'string' ? d.lastLoadKg : '',
+  lastRepsDone: typeof d.lastRepsDone === 'string' ? d.lastRepsDone : '',
+  lastLoggedAtMillis: Number(d.lastLoggedAtMillis ?? 0),
+  restSeconds: Number(d.restSeconds ?? 90),
+  notes: String(d.notes ?? ''),
+  orderIndex: Number(d.orderIndex ?? 0),
+  supersetGroup: typeof d.supersetGroup === 'string' ? d.supersetGroup : '',
+  };
+}
+
+/**
+ * The plans to copy and their exercises as they are now. The screen may be
+ * showing an older read: another device, or a student logging a load, changes them.
+ */
+async function currentPlanSource(uid: string, plans: WorkoutPlanRecord[]) {
+  const planSnaps = await Promise.all(plans.map((p) => getDoc(doc(subcol(uid, 'workout_plans'), p.id))));
+  const current = planSnaps.map((snap, i): WorkoutPlanRecord => {
+    if (!snap.exists()) throw new Error('Este plano já não existe. Toca em Atualizar.');
+    const d = snap.data() as Record<string, unknown>;
+    return {
+      ...plans[i],
+      clientId: String(d.clientId ?? ''),
+      title: String(d.title ?? ''),
+      splitLabel: String(d.splitLabel ?? ''),
+      sourcePlanId: typeof d.sourcePlanId === 'string' ? d.sourcePlanId : '',
+    };
+  });
+  return { plans: current, items: await currentPlanItems(uid, current.map((p) => p.id)) };
+}
+
+async function currentPlanItems(uid: string, planIds: string[]): Promise<WorkoutPlanItemRecord[]> {
+  const snaps = await Promise.all(
+    planItemBatches(planIds, false).map((chunk) =>
+      getDocs(query(subcol(uid, 'workout_plan_items'), where('planId', 'in', chunk)))
+    )
+  );
+  return snaps.flatMap((s) => s.docs.map((d) => mapPlanItem(uid, d.id, d.data() as Record<string, unknown>)));
+}
+
 /**
  * A trainer's module: the copy on the device if it was fetched moments ago
  * (see bundleCache), the server otherwise. Students always ask the server.
@@ -673,14 +723,15 @@ function readTrainerModule(
   uid: string,
   bundle: 'training' | 'assessments',
   sources: Array<Query | null>,
-  fresh: boolean
+  fresh: boolean,
+  serverOnly: boolean
 ) {
   return loadSnapshots({
     key: `ns_module_copy:${uid}:${bundle}`,
     sources,
     storage: typeof localStorage === 'undefined' ? undefined : localStorage,
     fromCache: (source) => getDocsFromCache(source),
-    fromServer: (source) => getDocs(source),
+    fromServer: (source) => (serverOnly ? getDocsFromServer(source) : getDocs(source)),
     now: Date.now(),
     reloaded:
       (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type ===
@@ -697,6 +748,7 @@ export async function fetchTrainingBundle(
     includeExercises?: boolean;
     checkedPerPlan?: boolean;
     fresh?: boolean;
+    serverOnly?: boolean;
   } = {}
 ): Promise<{
   fetchedAt: number | null;
@@ -706,26 +758,9 @@ export async function fetchTrainingBundle(
   workoutLoadLogs: WorkoutLoadLogRecord[];
   workoutFeedback: WorkoutFeedbackRecord[];
 }> {
-  const { scopedClientId = null, includeExercises = false, checkedPerPlan = false, fresh = false } = options;
+  const { scopedClientId = null, includeExercises = false, checkedPerPlan = false, fresh = false, serverOnly = false } = options;
 
-  const workoutPlanItemMapper = (id: string, d: Record<string, unknown>): WorkoutPlanItemRecord => ({
-    id,
-    userId: String(d.userId ?? uid),
-    planId: String(d.planId ?? ''),
-    exerciseId: String(d.exerciseId ?? ''),
-    exerciseName: String(d.exerciseName ?? ''),
-    muscleGroup: String(d.muscleGroup ?? ''),
-    sets: Number(d.sets ?? 3),
-    reps: String(d.reps ?? '10-12'),
-    loadKg: String(d.loadKg ?? ''),
-    lastLoadKg: typeof d.lastLoadKg === 'string' ? d.lastLoadKg : '',
-    lastRepsDone: typeof d.lastRepsDone === 'string' ? d.lastRepsDone : '',
-    lastLoggedAtMillis: Number(d.lastLoggedAtMillis ?? 0),
-    restSeconds: Number(d.restSeconds ?? 90),
-    notes: String(d.notes ?? ''),
-    orderIndex: Number(d.orderIndex ?? 0),
-    supersetGroup: typeof d.supersetGroup === 'string' ? d.supersetGroup : '',
-  });
+  const workoutPlanItemMapper = (id: string, d: Record<string, unknown>) => mapPlanItem(uid, id, d);
 
   const plansSource = scopedClientId
     ? query(subcol(uid, 'workout_plans'), where('clientId', '==', scopedClientId))
@@ -751,7 +786,7 @@ export async function fetchTrainingBundle(
         snapshots: await Promise.all(sources.map((s) => (s ? getDocs(s) : Promise.resolve(null)))),
         fetchedAt: null,
       }
-    : await readTrainerModule(uid, 'training', sources, fresh);
+    : await readTrainerModule(uid, 'training', sources, fresh, serverOnly);
   const [exSnap, , , , ptItemsSnap] = snapshots;
   const [plansSnap, loadLogsSnap, feedbackSnap] = [snapshots[1]!, snapshots[2]!, snapshots[3]!];
 
@@ -862,7 +897,8 @@ export async function fetchTrainingBundle(
 export async function fetchAssessmentsBundle(
   uid: string,
   scopedClientId: string | null = null,
-  fresh = false
+  fresh = false,
+  serverOnly = false
 ): Promise<{ assessments: PhysicalAssessmentRecord[]; fetchedAt: number | null }> {
   const { snapshots, fetchedAt } = scopedClientId
     ? {
@@ -871,7 +907,7 @@ export async function fetchAssessmentsBundle(
         ],
         fetchedAt: null,
       }
-    : await readTrainerModule(uid, 'assessments', [subcol(uid, 'physical_assessments')], fresh);
+    : await readTrainerModule(uid, 'assessments', [subcol(uid, 'physical_assessments')], fresh, serverOnly);
   const assessments: PhysicalAssessmentRecord[] = snapshots[0]!.docs
     .map((docSnap) => {
       const d = docSnap.data() as Record<string, unknown>;
@@ -3101,16 +3137,16 @@ export async function createWorkoutPlansForClients(
 
 export async function assignWorkoutPlanToClients(
   uid: string,
-  sourcePlan: WorkoutPlanRecord,
-  sourceItems: WorkoutPlanItemRecord[],
+  plan: WorkoutPlanRecord,
   targetClientIds: string[],
   availableFromDate = '',
   activeUntilDate = ''
 ): Promise<number> {
   const uniqueTargets = Array.from(
-    new Set(targetClientIds.filter((cid) => cid && cid !== sourcePlan.clientId))
+    new Set(targetClientIds.filter((cid) => cid && cid !== plan.clientId))
   );
   if (uniqueTargets.length === 0) return 0;
+  const { plans: [sourcePlan], items: sourceItems } = await currentPlanSource(uid, [plan]);
   const cleanFromDate = normalizeIsoDateOrEmpty(availableFromDate);
   const cleanUntilDate = normalizeIsoDateOrEmpty(activeUntilDate);
   const lineageId = ((sourcePlan.sourcePlanId || '').trim() || sourcePlan.id).slice(0, 128);
@@ -3168,7 +3204,6 @@ export async function assignWorkoutPlanToClients(
 export async function duplicateWorkoutPlan(
   uid: string,
   sourcePlan: WorkoutPlanRecord,
-  sourceItems: WorkoutPlanItemRecord[],
   targetClientId: string,
   title: string,
   splitLabel: string,
@@ -3184,6 +3219,7 @@ export async function duplicateWorkoutPlan(
   const cleanFromDate = cleanClientId ? normalizeIsoDateOrEmpty(availableFromDate) : '';
   const cleanUntilDate = cleanClientId ? normalizeIsoDateOrEmpty(activeUntilDate) : '';
   const now = Date.now();
+  const { items: sourceItems } = await currentPlanSource(uid, [sourcePlan]);
   const sortedItems = sourceItems
     .filter((i) => i.planId === sourcePlan.id)
     .sort((a, b) => a.orderIndex - b.orderIndex);
@@ -3235,7 +3271,6 @@ export async function duplicateWorkoutPlan(
 export async function assignWorkoutPlansToClient(
   uid: string,
   sourcePlans: WorkoutPlanRecord[],
-  allPlanItems: WorkoutPlanItemRecord[],
   targetClientId: string,
   availableFromDate = '',
   activeUntilDate = ''
@@ -3252,12 +3287,14 @@ export async function assignWorkoutPlansToClient(
     uniquePlans.push(plan);
   });
   if (uniquePlans.length === 0) return 0;
+  const source = await currentPlanSource(uid, uniquePlans);
+  uniquePlans.splice(0, uniquePlans.length, ...source.plans);
 
   const cleanFromDate = normalizeIsoDateOrEmpty(availableFromDate);
   const cleanUntilDate = normalizeIsoDateOrEmpty(activeUntilDate);
   const now = Date.now();
   const itemsByPlan = new Map<string, WorkoutPlanItemRecord[]>();
-  allPlanItems.forEach((item) => {
+  source.items.forEach((item) => {
     if (!seenIds.has(item.planId)) return;
     const list = itemsByPlan.get(item.planId) || [];
     list.push(item);
@@ -3319,7 +3356,6 @@ export async function assignWorkoutPlansToClient(
 export async function assignWorkoutPlansToClients(
   uid: string,
   sourcePlans: WorkoutPlanRecord[],
-  allPlanItems: WorkoutPlanItemRecord[],
   targetClientIds: string[],
   availableFromDate = '',
   activeUntilDate = ''
@@ -3337,12 +3373,14 @@ export async function assignWorkoutPlansToClients(
     uniquePlans.push(plan);
   });
   if (uniquePlans.length === 0) return { planCopies: 0, clientCount: 0 };
+  const source = await currentPlanSource(uid, uniquePlans);
+  uniquePlans.splice(0, uniquePlans.length, ...source.plans);
 
   const cleanFromDate = normalizeIsoDateOrEmpty(availableFromDate);
   const cleanUntilDate = normalizeIsoDateOrEmpty(activeUntilDate);
   const now = Date.now();
   const itemsByPlan = new Map<string, WorkoutPlanItemRecord[]>();
-  allPlanItems.forEach((item) => {
+  source.items.forEach((item) => {
     if (!seenPlanIds.has(item.planId)) return;
     const list = itemsByPlan.get(item.planId) || [];
     list.push(item);
@@ -3441,10 +3479,10 @@ export async function updateWorkoutPlanSchedule(
 
 export async function deleteWorkoutPlan(
   uid: string,
-  planId: string,
-  items: WorkoutPlanItemRecord[]
+  planId: string
 ): Promise<void> {
-  const deletedItemIds = items.filter((i) => i.planId === planId).map((i) => i.id);
+  // Read now, so that exercises added on another device are not left behind.
+  const deletedItemIds = (await currentPlanItems(uid, [planId])).map((i) => i.id);
   const refsToDelete: DocumentReference[] = deletedItemIds.map((id) =>
     doc(subcol(uid, 'workout_plan_items'), id)
   );
