@@ -1,0 +1,54 @@
+name: Backup tool checks (no deploy)
+
+# Fictitious data and the local emulator only. Nothing here reaches a real project.
+on:
+  push:
+    branches:
+      - development/claude-backup
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      # The Node version installed on the computer that will make the copy.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '26.15.1'
+      - name: Install ephemeral emulator tooling
+        run: npm install --prefix "$RUNNER_TEMP/ns-tools" --no-audit --no-fund --save-exact firebase-tools@14.27.0
+      - name: Copy, restore and compare (isolated demo-new-shape)
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$RUNNER_TEMP/ns-tools/node_modules/.bin:$PATH"
+          printf '%s' '{"emulators":{"firestore":{"host":"127.0.0.1","port":8085},"ui":{"enabled":false}}}' > ns-ci-emulator.json
+          firebase emulators:exec --config ns-ci-emulator.json --project demo-new-shape --only firestore \
+            "node --test --test-concurrency=1 scripts/backup/firestore-backup.test.cjs scripts/backup/copia.test.cjs scripts/backup/exclusivo.test.cjs"
+      - name: Rehearse the guided copy in a real Windows console
+        if: runner.os == 'Windows'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$RUNNER_TEMP/ns-tools/node_modules/.bin:$PATH"
+          python -m pip install --quiet pywinpty==3.1.2
+          firebase emulators:exec --config ns-ci-emulator.json --project demo-new-shape --only firestore \
+            "node scripts/backup/windows-check/seed.cjs && python scripts/backup/windows-check/terminal.py"
