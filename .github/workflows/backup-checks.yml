@@ -40,7 +40,9 @@ jobs:
       - name: Copy, restore and compare (isolated demo-new-shape)
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          export PATH="$JAVA_HOME/bin:$RUNNER_TEMP/ns-tools/node_modules/.bin:$PATH"
+          # PATH is split on ":", so Windows paths must be converted first.
+          if command -v cygpath >/dev/null; then export PATH="$(cygpath -u "$JAVA_HOME")/bin:$PATH"; else export PATH="$JAVA_HOME/bin:$PATH"; fi
+          firebase() { node "$RUNNER_TEMP/ns-tools/node_modules/firebase-tools/lib/bin/firebase.js" "$@"; }
           printf '%s' '{"emulators":{"firestore":{"host":"127.0.0.1","port":8085},"ui":{"enabled":false}}}' > ns-ci-emulator.json
           firebase emulators:exec --config ns-ci-emulator.json --project demo-new-shape --only firestore \
             "node --test --test-concurrency=1 scripts/backup/firestore-backup.test.cjs scripts/backup/copia.test.cjs scripts/backup/exclusivo.test.cjs"
@@ -48,7 +50,9 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          export PATH="$JAVA_HOME/bin:$RUNNER_TEMP/ns-tools/node_modules/.bin:$PATH"
+          # PATH is split on ":", so Windows paths must be converted first.
+          if command -v cygpath >/dev/null; then export PATH="$(cygpath -u "$JAVA_HOME")/bin:$PATH"; else export PATH="$JAVA_HOME/bin:$PATH"; fi
+          firebase() { node "$RUNNER_TEMP/ns-tools/node_modules/firebase-tools/lib/bin/firebase.js" "$@"; }
           python -m pip install --quiet pywinpty==3.1.2
           firebase emulators:exec --config ns-ci-emulator.json --project demo-new-shape --only firestore \
             "node scripts/backup/windows-check/seed.cjs && python scripts/backup/windows-check/terminal.py"
