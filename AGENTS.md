@@ -84,3 +84,11 @@ Testes: manter `node --test` (Web) e JUnit (Android), já usados pelo projeto. V
 - `web/src/services/bundleCache.ts`: cópia de 10 minutos só para o treinador. Não a estender a pagamentos ou marcações sem autorização.
 - Medir com `security/student-accounts/e2e/trainer-consumption.mjs`.
 - Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.
+
+## Estado após NS-CLAUDE-009
+- Ponto de continuação em `docs/NS-CLAUDE-009.md`; passos do Pedro em `docs/PROCEDIMENTO_PEDRO.md`. Código da candidata em `502fa4c`; PR #5 em rascunho, a juntar com *merge commit*.
+- Atribuir, duplicar e eliminar planos leem a origem no servidor. Não voltar a passar os exercícios carregados no ecrã.
+- No Android, uma gravação aplica-se com `SecondaryBundlePatch`; o registo devolvido tem de ser igual ao gravado.
+- Antes de concluir alterações a dados, correr `security/student-accounts/e2e/preservation.mjs`.
+- Com mais de 100 alunos fictícios, usar `VITE_E2E_ONE_QUERY_AT_A_TIME=1` no ensaio do treinador.
+- Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.

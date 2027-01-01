@@ -56,7 +56,8 @@ Com 100 alunos: ver só a lista passa de 3 070 para 1 279; eliminar um aluno, de
 Com 200 alunos não há resultado válido: o emulador aborta o canal ao passar de
 10 000 mensagens pendentes (versões 1.19.8 e 1.23.0) e a app recebe listas
 vazias do aparelho. Essas respostas não ficaram guardadas como cópia. É um
-limite do emulador; não o observámos num projeto real, que não foi testado.
+limite do emulador; não o observámos num projeto real, que não foi testado. A
+[NS-CLAUDE-009](NS-CLAUDE-009.md#200-alunos-no-emulador) contornou-o.
 
 **Não sabemos com que frequência acontece cada situação**, por isso isto não se
 converte numa percentagem mensal. A meta de 50 a 80% continua **por

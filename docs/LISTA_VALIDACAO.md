@@ -42,7 +42,13 @@ Antes: [cópia de segurança](GUIA_COPIA_E_CONSUMO.md).
 - [ ] Alunos → abrir uma ficha: aparece «A carregar planos de treino…» e depois
       os planos; o botão do relatório só responde nessa altura (Web e APK).
 - [ ] Fechar a app, registar uma carga como aluno de teste, reabrir: o registo
-      pode demorar até 10 minutos a aparecer; recarregar a página mostra-o já.
+      pode demorar até 10 minutos a aparecer; tocar em **Atualizar** mostra-o já.
+- [ ] Mudar um plano num aparelho e tocar em **Atualizar** no outro: aparece a
+      mudança. Sem rede, o aviso diz que não atualizou (Web).
+- [ ] APK: acrescentar dois exercícios, agrupar, separar e registar uma carga: o
+      ecrã mostra o resultado sem fechar a app, e continua igual depois de
+      **Atualizar**.
+- [ ] APK: o botão **Atualizar** cabe no ecrã e não tapa nada.
 
 Os pontos que escrevem dados usam a base **real**: fazer só com alunos de teste
 criados por ti, ou no ambiente de ensaio.

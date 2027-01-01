@@ -76,6 +76,12 @@ e avaliações, a Web reaproveita durante 10 minutos o que já está no aparelho
 eliminação de um aluno deixou de reler os exercícios plano a plano. Medições em
 [NS-CLAUDE-008](NS-CLAUDE-008.md).
 
+Na NS-CLAUDE-009, duplicar ou atribuir um plano passou a ler os exercícios no
+momento (245 unidades com 50 alunos; antes 0) e há um botão **Atualizar** que só
+gasta quando é tocado. No Android, gravar um exercício, uma carga, um agrupamento
+ou uma avaliação deixou de reler os módulos (cerca de 880 unidades por gravação
+com 50 alunos, estimativa). Medições em [NS-CLAUDE-009](NS-CLAUDE-009.md#consumo).
+
 **Nada disto está publicado.** A app em produção gasta o mesmo que antes.
 
 ## Login individual: impacto recalculado

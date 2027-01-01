@@ -1,7 +1,7 @@
 # Dossiê para auditoria independente (Codex)
 
-31 de dezembro de 2026. Preparado pelo Claude na NS-CLAUDE-004 e atualizado na
-NS-CLAUDE-005, 006, 007 e 008. Nada foi
+1 de janeiro de 2027. Preparado pelo Claude na NS-CLAUDE-004 e atualizado na
+NS-CLAUDE-005, 006, 007, 008 e 009. Nada foi
 publicado, integrado na `main` ou aplicado a dados reais.
 
 O repositório é público: a fragilidade de privacidade do acesso atual dos alunos
@@ -13,14 +13,18 @@ regras.
 | | A. Correção urgente de perda de planos | B. Candidata 2.0.1 com login individual |
 |---|---|---|
 | Onde | PR #5 (rascunho), `claude/wizardly-brown-r7jd5x` | `development/claude` |
-| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `7174aa6` (código da app, NS-CLAUDE-008) |
+| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `502fa4c` (código da app, NS-CLAUDE-009) |
 | Base | `main` `3f5f76d` | `main` `3f5f76d`, com 2.0.1 (`bf59112`) e A |
 | Publicar exige | merge e APK | o mesmo, mais regras, Worker, convites e transição |
 | Depende da outra | **não** | contém A |
 
-Os commits de `development/claude` posteriores a `7174aa6` só mudam
+Os commits de `development/claude` posteriores a `502fa4c` só mudam ensaios e
 documentação. Confirmar com
-`git diff --name-only 7174aa6 origin/development/claude`.
+`git diff --name-only 502fa4c origin/development/claude`.
+
+Riscos por nível (P0 a P3), funcionalidades por concluir e etapas até publicar:
+[NS-CLAUDE-009](NS-CLAUDE-009.md). Juntar A à `main` com *merge commit*; com
+*squash* a candidata fica com 5 conflitos.
 
 A proposta de índices (NS-CLAUDE-007) está em `development/claude-indices`,
 `6228987`, sobre `c531a56`. Não altera a app e não cria índices.
@@ -59,7 +63,7 @@ ao mesmo tempo; Android antigo a escrever sem `templatePlanId`.
 ### Alterações desde a produção
 
 Em `app/` e `web/src/`, confirmar o total com
-`git diff --stat origin/main 7174aa6 -- app web/src`. `firestore.rules` é igual à da
+`git diff --stat origin/main 502fa4c -- app web/src`. `firestore.rules` é igual à da
 `main`.
 
 - 2.0.1 (outros agentes): conquistas, vários planos por aluno, janelas de PDF,
@@ -94,7 +98,17 @@ em `App.tsx`; gravações que usam dados já carregados (`deleteWorkoutPlan`,
 atribuir e duplicar planos): com a cópia, um exercício acrescentado noutro
 aparelho nos últimos 10 minutos pode ficar órfão ou fora da cópia do plano. O
 mesmo já acontecia num separador aberto há muito tempo, porque estes módulos só
-são lidos uma vez por sessão; `deleteClientAccount` com `in` (Web e Android).
+são lidos uma vez por sessão (corrigido na 009 para atribuir, duplicar e eliminar);
+`deleteClientAccount` com `in` (Web e Android).
+
+- NS-CLAUDE-009: botão **Atualizar** (Web e Android); atribuir, duplicar e
+  eliminar planos leem a origem no momento; no Android, as gravações aplicam-se
+  no ecrã sem recarregar os módulos.
+
+**Auditar em especial (009):** `currentPlanSource` (Web e Android); no
+`NewShapeViewModel`, `applyToTraining` e os registos devolvidos por
+`addExerciseToPlan`, `updateWorkoutPlanItemLoad`, `linkExerciseWithPrevious` e
+`ungroupSupersetBlock`, que têm de ser iguais ao que ficou gravado.
 
 ### Arquitetura do login
 
@@ -190,9 +204,9 @@ nem cria índices. As contas do Firebase Auth não vão na cópia Firestore.
 
 ## Testes em `48e59d0`
 
-Os da `7174aa6` estão em [NS-CLAUDE-008](NS-CLAUDE-008.md#testes): Web 71/71,
-browser 11/11 (com 50 e com 100 alunos), 60/60 e 5/5, CI verde (Web, Android e
-Firestore). Com 200 alunos o emulador falha; ficou por validar.
+Os da candidata atual estão em [NS-CLAUDE-009](NS-CLAUDE-009.md#testes): Web
+71/71, browser 17/17 (50 e 200 alunos), preservação 7/7, login 60/60, emuladores
+88/88, regras 16/16 e CI (Web, Android e Firestore). A tabela abaixo é histórica.
 
 | Conjunto | Resultado local | No CI |
 |---|---|---|
