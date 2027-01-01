@@ -16,7 +16,7 @@ const { copy } = require('./copia.cjs');
 
 const EMULATOR = `http://${host}:${port}`;
 const SOURCE = 'newshape-ensaio';
-const OTHERS = ['leonidas-ensaio', 'vicecity-ensaio'];
+const OTHERS = ['outra-app-a', 'outra-app-b'];
 const RESTORED = 'restauro-ensaio';
 const prefixOf = (database) => `projects/${projectId}/databases/${database}/documents`;
 const PASSPHRASE = 'frase-ficticia-bem-longa';
@@ -109,8 +109,8 @@ function google(requests) {
 test('the guided copy takes New Shape whole, restores it identical and leaves the other apps untouched', async (t) => {
   for (const database of [SOURCE, RESTORED, ...OTHERS]) await clear(database);
   await put(SOURCE, newShape());
-  await put(OTHERS[0], { 'users/pt/clients/c1': { name: s('Outra aplicação') }, 'socios/um': { name: s('Socio Ficticio') } });
-  await put(OTHERS[1], { 'jogadores/um': { nome: s('Jogador Ficticio') }, 'jogadores/um/partidas/p': { pontos: i(3) } });
+  await put(OTHERS[0], { 'users/pt/clients/c1': { name: s('Outra aplicação') }, 'pessoas/um': { name: s('Pessoa Ficticia') } });
+  await put(OTHERS[1], { 'registos/um': { nome: s('Registo Ficticio') }, 'registos/um/itens/p': { pontos: i(3) } });
   const before = { source: await walk(SOURCE), others: await Promise.all(OTHERS.map((name) => walk(name))) };
   assert.equal(before.source.size, Object.keys(newShape()).length, 'the walk sees every seeded document');
 
