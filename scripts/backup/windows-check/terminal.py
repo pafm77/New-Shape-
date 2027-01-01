@@ -49,7 +49,10 @@ answer('Escreve COPIAR', 'COPIAR')
 wait_for('revoke')
 time.sleep(2)
 plain = re.sub(r'\x1b\[[0-9;?]*[A-Za-z]', '', screen)
+sys.stdout.reconfigure(encoding='utf-8')  # the runner's default would garble the log
 print(plain)
+if 'ligações partidas' not in plain or 'não aparece' not in plain:
+    sys.exit('Portuguese accents did not reach the console intact')
 if secret in plain or 'segredo' in plain:
     sys.exit('the passphrase was shown on screen')
 folder = os.path.join(env['USERPROFILE'], 'newshape-backup')
