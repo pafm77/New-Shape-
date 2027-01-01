@@ -160,7 +160,7 @@ const heavy = (s) => HEAVY.reduce((sum, name) => sum + (s.by[name] ?? 0), 0);
 const last = () => steps[steps.length - 1];
 let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed += 1; console.log(`${ok ? 'ok ' : 'NOT OK '} ${name}${detail ? ` — ${detail}` : ''}`); };
-const visible = (content) => page.getByText(content, { exact: false }).first().waitFor({ timeout: 15000 }).then(() => true, () => false);
+const visible = (content) => page.getByText(content, { exact: false }).first().waitFor({ timeout: STUDENTS > 100 ? 90000 : 15000 }).then(() => true, () => false);
 const studio = (run) => env.withSecurityRulesDisabled((ctx) => run(ctx.firestore()));
 const reopen = async () => { await page.close(); seen = 0; await open(); await page.getByRole('button', { name: /Alunos/ }).first().waitFor(); };
 

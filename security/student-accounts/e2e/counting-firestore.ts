@@ -21,7 +21,16 @@ const read = <T>(kind: string, target: unknown, run: () => Promise<T>): Promise<
 };
 
 export const getDoc = ((ref: any) => read('server', ref, () => real.getDoc(ref))) as typeof real.getDoc;
-export const getDocs = ((q: any) => read('server', q, () => real.getDocs(q))) as typeof real.getDocs;
+// Large test studios only: the emulator drops its channel beyond 10 000 pending
+// messages (one per document), so the queries wait for each other.
+let previous: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
+  if (!import.meta.env.VITE_E2E_ONE_QUERY_AT_A_TIME) return run();
+  const next = previous.then(run, run);
+  previous = next.catch(() => {});
+  return next;
+};
+export const getDocs = ((q: any) => read('server', q, () => inTurn(() => real.getDocs(q)))) as typeof real.getDocs;
 export const getDocsFromServer = ((q: any) => read('server', q, () => real.getDocsFromServer(q))) as typeof real.getDocsFromServer;
 export const getDocsFromCache = ((q: any) => read('cache', q, () => real.getDocsFromCache(q))) as typeof real.getDocsFromCache;
 export const onSnapshot = ((ref: any, ...rest: any[]) => {
