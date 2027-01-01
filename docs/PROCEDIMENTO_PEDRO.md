@@ -2,24 +2,16 @@
 
 Quatro passos, por esta ordem. Não avances se o passo anterior falhar.
 
-## 1. Cópia de segurança (no teu computador, cerca de 20 minutos)
+## 1. Cópia de segurança (no ASUS, cerca de 20 minutos)
 
-Entre as **05:00 e as 07:00**. Segue o [guia da cópia](GUIA_COPIA_E_CONSUMO.md):
-descarregar o ZIP da branch `development/claude`, `gcloud auth login` e
-`node scripts/backup/copia.cjs`.
+Entre as **05:00 e as 07:00**. Segue a [cópia no ASUS](BACKUP_ASUS.md):
+`node scripts\backup\copia.cjs --apenas-newshape`. Leva só a base New Shape,
+sem contas de utilizador.
 
 ## 2. Validar a cópia
 
-- [ ] Apareceu a linha «Guardado e relido: …», com o número de documentos e contas.
-- [ ] O número de fichas faz sentido para os alunos que tens.
-- [ ] A frase de cifra e os parâmetros das palavras-passe estão no gestor de
-      palavras-passe.
-- [ ] Opcional, mais tarde: abrir outra vez o ficheiro
-      (`node scripts/backup/firestore-backup.cjs check --file <ficheiro.enc>`).
-- [ ] Opcional: [ensaio de restauro](RECUPERACAO.md#provar-o-restauro-com-a-cópia-real-autorização-à-parte)
-      num emulador do teu computador.
-
-Envia-me só a linha «Guardado e relido». Nunca o ficheiro, a frase ou os parâmetros.
+Os pontos de [confirmar que a cópia serve](BACKUP_ASUS.md#confirmar-que-a-cópia-serve).
+Envia-me só a linha «Guardado e relido». Nunca o ficheiro, a frase ou a chave.
 
 ## 3. Atualizar
 

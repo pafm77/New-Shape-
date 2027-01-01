@@ -92,3 +92,9 @@ Testes: manter `node --test` (Web) e JUnit (Android), já usados pelo projeto. V
 - Antes de concluir alterações a dados, correr `security/student-accounts/e2e/preservation.mjs`.
 - Com mais de 100 alunos fictícios, usar `VITE_E2E_ONE_QUERY_AT_A_TIME=1` no ensaio do treinador.
 - Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.
+
+## Estado após NS-BACKUP-001
+- Ponto de continuação em `docs/NS-BACKUP-001.md`. Entrega separada: `development/claude-backup`.
+- A cópia real lê só a base New Shape. Não voltar a juntar código de contas à ferramenta: o Firebase Authentication é partilhado com outras aplicações. Copiar contas precisa de aprovação do Pedro.
+- Não escrever nomes das outras aplicações em ficheiros do repositório.
+- Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. Argent não instalado.

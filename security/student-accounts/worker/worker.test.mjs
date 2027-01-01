@@ -19,6 +19,7 @@ const auth = require('firebase/auth');
 const fsdk = require('firebase/firestore');
 const lib = require('../accounts.cjs');
 const backupTool = require('../../../scripts/backup/firestore-backup.cjs');
+const accountsEmulator = require('../accounts-emulator.cjs');
 
 const STUDIO = 'pt_ficticio';
 const AUTH = 'http://127.0.0.1:9099';
@@ -292,7 +293,7 @@ const emptyDatabase = () => {
 async function backupNow() {
   const store = backupTool.emulatorTarget(`${target.host}:${target.port}`, target.projectId, '(default)');
   const backup = await backupTool.exportDocuments(store);
-  backup.accounts = await backupTool.exportAccounts(backupTool.emulatorAuth('127.0.0.1:9099', target.projectId));
+  backup.accounts = await accountsEmulator.exportAccounts(accountsEmulator.emulatorAuth('127.0.0.1:9099', target.projectId));
   return backup;
 }
 const rowsOf = (database) => database.prepare('SELECT studio, uid, client_id, email, pending_email FROM logins ORDER BY uid').all()

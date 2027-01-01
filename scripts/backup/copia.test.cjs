@@ -10,25 +10,27 @@ const { copy } = require('./copia.cjs');
 const TOKEN = 'chave-temporaria-ficticia';
 // 05:00 in Lisbon is late in the day the quota counts (it ends around 08:00).
 const LATE = new Date('2026-01-15T05:00:00Z');
-function setup(t, { answers = ['20', '9000', 'sim'], secrets = ['uma frase bem longa', 'uma frase bem longa'], now = LATE, gcloud, databases } = {}) {
+function setup(t, { answers = ['20', '9000', 'sim'], secrets = ['uma frase bem longa', 'uma frase bem longa'], now = LATE, gcloud, argv = ['--apenas-newshape'] } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ns-home-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const calls = [];
   const printed = [];
+  const commands = [];
   const deps = {
+    argv,
     home,
     now: () => now,
     say: (line) => printed.push(line),
     ask: async () => answers.shift(),
     askHidden: async () => secrets.shift(),
     exec: (command) => {
+      commands.push(command);
       if (gcloud === 'missing') throw new Error('not found');
-      if (command.startsWith('gcloud auth print-access-token')) return `${TOKEN}\n`;
-      return databases ?? 'projects/p/databases/ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c\n';
+      return `${TOKEN}\n`;
     },
     backup: async (argv, env) => { calls.push({ argv, env }); },
   };
-  return { home, calls, printed, deps };
+  return { home, calls, printed, commands, deps };
 }
 const modes = (calls) => calls.map((c) => c.argv[0]);
 
@@ -79,17 +81,31 @@ test('a size typed with a comma is understood', async (t) => {
   assert.equal(calls[0].argv[calls[0].argv.indexOf('--stored-mb') + 1], '1.5');
 });
 
-test('other databases in the project are reported', async (t) => {
-  const { printed, deps } = setup(t, {
-    databases: 'projects/p/databases/(default)\nprojects/p/databases/ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c\n',
-  });
+test('without the explicit option nothing happens at all', async (t) => {
+  for (const argv of [[], ['--tudo']]) {
+    const { calls, commands, deps } = setup(t, { argv });
+    await assert.rejects(copy(deps), /--apenas-newshape/);
+    assert.deepEqual([calls, commands], [[], []]);
+  }
+});
+
+test('only the temporary key is asked of gcloud: nothing about other databases or accounts', async (t) => {
+  const { commands, printed, deps } = setup(t);
   await copy(deps);
-  assert.match(printed.join('\n'), /outra\(s\) base\(s\).*\(default\)/);
+  assert.deepEqual(commands, ['gcloud auth print-access-token']);
+  assert.doesNotMatch(printed.join('\n'), /hash|outra\(s\) base/i);
+  assert.match(printed.join('\n'), /Sem contas/);
+});
+
+test('a home folder synced to the cloud is refused before anything else', async (t) => {
+  const { home, calls, commands, deps } = setup(t);
+  await assert.rejects(copy({ ...deps, home: path.join(home, 'OneDrive') }), /sincronizada/);
+  assert.deepEqual([calls, commands], [[], []]);
 });
 
 test('a destination inside the code folder is refused', async (t) => {
   const { calls, deps } = setup(t);
-  await assert.rejects(copy({ ...deps, home: __dirname }), /pasta do código/);
+  await assert.rejects(copy({ ...deps, home: __dirname }), /code folder|pasta do código|inside-repository/);
   assert.deepEqual(calls, []);
   fs.rmSync(path.join(__dirname, 'newshape-backup'), { recursive: true, force: true });
 });

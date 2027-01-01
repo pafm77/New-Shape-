@@ -8,8 +8,8 @@ const path = require('node:path');
 const { requireSyntheticTestTarget } = require('../firestore-test-target.cjs');
 const { projectId, host, port } = requireSyntheticTestTarget();
 const tool = require('./firestore-backup.cjs');
+const NEW_SHAPE = ['--project', tool.NEW_SHAPE.project, '--database', tool.NEW_SHAPE.database];
 
-const AUTH_HOST = '127.0.0.1:9099';
 const DATABASE = 'ai-studio-ensaio'; // the app uses a named database, not "(default)"
 const target = (database = DATABASE, project = projectId) => tool.emulatorTarget(`${host}:${port}`, project, database);
 const s = (v) => ({ stringValue: v });
@@ -58,7 +58,8 @@ test('export keeps every document, subcollections and exact value types', async 
 test('restore into an empty database reproduces the backup and its links', async () => {
   await seed();
   const file = tool.saveBackup(await tool.exportDocuments(target()), tmp());
-  assert.equal((fs.statSync(file).mode & 0o077), 0, 'readable by the owner only');
+  // Windows ignores these bits: there the file takes the permissions of the user's folder.
+  if (process.platform !== 'win32') assert.equal((fs.statSync(file).mode & 0o077), 0, 'readable by the owner only');
   const backup = tool.loadBackup(file);
   await clear('restauro');
   const restored = target('restauro');
@@ -88,7 +89,7 @@ test('a changed or damaged backup file is refused', async () => {
 async function withFetch(fake, run) {
   const real = global.fetch;
   const requests = [];
-  global.fetch = (input, options) => { requests.push({ url: String(input), body: options?.body && JSON.parse(options.body) }); return fake(real, input, options); };
+  global.fetch = (input, options) => { requests.push({ url: String(input), method: options?.method ?? 'GET', body: options?.body && JSON.parse(options.body) }); return fake(real, input, options); };
   try { await run(requests); } finally { global.fetch = real; }
 }
 const answer = (body, status = 200) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
@@ -137,7 +138,7 @@ test('the estimate comes from the stored size and reads nothing', async () => {
 });
 
 test('a real copy that does not fit in the day is refused before reading', async () => {
-  const copyArgs = ['copy', '--real', '--project', 'x', '--database', 'y', '--out', tmp()];
+  const copyArgs = ['copy', '--real', ...NEW_SHAPE, '--out', tmp()];
   const env = { NS_ACCESS_TOKEN: 'chave-ficticia', NS_BACKUP_PASSPHRASE: 'frase-ficticia-longa' };
   await withFetch((real, ...args) => real(...args), async (requests) => {
     await assert.rejects(tool.main(copyArgs, env), /--stored-mb/);
@@ -174,29 +175,116 @@ test('the copy command writes an encrypted file that reads back whole', async ()
   assert.equal(tool.loadBackup(path.join(dir, name), { passphrase: env.NS_BACKUP_PASSPHRASE }).documents.length, Object.keys(DOCS).length + 1);
 });
 
-test('accounts come back with the same identifier and password', async () => {
-  const auth = tool.emulatorAuth(AUTH_HOST, projectId);
-  const rest = (action, body) => fetch(`http://${AUTH_HOST}/identitytoolkit.googleapis.com/v1/accounts:${action}?key=x`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const clearAccounts = () => fetch(`http://${AUTH_HOST}/emulator/v1/projects/${projectId}/accounts`, { method: 'DELETE' });
-  await clearAccounts();
-  const credentials = { email: 'ana@example.invalid', password: 'palavra-ficticia', returnSecureToken: true };
-  const original = await (await rest('signUp', credentials)).json();
-  const accounts = await tool.exportAccounts(auth);
-  assert.equal(accounts.length, 1);
-  assert.ok(accounts[0].passwordHash, 'the password travels only as a hash');
-  await clearAccounts();
-  assert.equal((await rest('signInWithPassword', credentials)).status, 400);
-  await tool.restoreAccounts(auth, accounts);
-  const restored = await (await rest('signInWithPassword', credentials)).json();
-  assert.equal(restored.localId, original.localId);
-  await assert.rejects(tool.restoreAccounts({ ...auth, emulator: false }, accounts), /emulator-only/);
-});
-
 test('real projects cannot be restored and backups cannot be saved inside a repository', async () => {
   const real = { base: 'https://firestore.googleapis.com/v1', prefix: 'projects/x/databases/y', emulator: false, token: 'x' };
   await assert.rejects(tool.restoreDocuments(real, { documents: [] }), /emulator-only/);
   assert.throws(() => tool.saveBackup({ documents: [] }, __dirname), /inside-repository/);
-  await assert.rejects(tool.main(['copy', '--real', '--project', 'x', '--database', 'y', '--out', tmp()], {}), /NS_ACCESS_TOKEN/);
+  await assert.rejects(tool.main(['copy', '--real', ...NEW_SHAPE, '--out', tmp()], {}), /NS_ACCESS_TOKEN/);
   assert.throws(() => tool.emulatorTarget('firestore.googleapis.com:443', projectId, DATABASE), /local emulator/);
+});
+
+// --- NS-BACKUP-001: only the New Shape database, never the accounts ---
+const REAL_QUERY = `https://firestore.googleapis.com/v1/projects/${tool.NEW_SHAPE.project}/databases/${tool.NEW_SHAPE.database}/documents:runQuery`;
+const ENV = { NS_ACCESS_TOKEN: 'chave-ficticia', NS_BACKUP_PASSPHRASE: 'frase-ficticia-longa' };
+const realCopy = (out, extra = []) => ['copy', '--real', ...NEW_SHAPE, '--out', out, '--stored-mb', '5', '--used-today', '0', ...extra];
+const oneDocument = () => answer([{ document: { name: `${tool.NEW_SHAPE.prefix}/users/pt`, fields: {} } }]);
+const yes = async () => 'COPIAR';
+/** Runs with the console captured, so nothing personal can slip into it unnoticed. */
+async function printed(run) {
+  const lines = [];
+  const real = console.log;
+  console.log = (line) => lines.push(String(line));
+  try { await run(); } finally { console.log = real; }
+  return lines.join('\n');
+}
+
+test('the tool has no way to read or write accounts', () => {
+  assert.deepEqual(Object.keys(tool).filter((name) => /account|auth/i.test(name)), []);
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, 'firestore-backup.cjs'), 'utf8'), /identitytoolkit|accounts:/);
+});
+
+test('a real copy sends one read, to the New Shape database and nowhere else', async () => {
+  assert.equal(tool.NEW_SHAPE.database, 'ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c');
+  await withFetch(oneDocument(), async (requests) => {
+    await printed(() => tool.main(realCopy(tmp()), ENV, yes));
+    assert.deepEqual(requests.map((r) => [r.method, r.url]), [['POST', REAL_QUERY]]);
+  });
+});
+
+test('a real copy of any other database or project is refused before any request', async () => {
+  const others = [
+    ['--project', tool.NEW_SHAPE.project, '--database', 'outra-base'],
+    ['--project', tool.NEW_SHAPE.project, '--database', '(default)'],
+    ['--project', 'outro-projeto', '--database', tool.NEW_SHAPE.database],
+  ];
+  await withFetch(oneDocument(), async (requests) => {
+    for (const other of others) {
+      await assert.rejects(tool.main(['copy', '--real', ...other, '--out', tmp(), '--stored-mb', '5', '--used-today', '0'], ENV, yes), /New Shape/);
+    }
+    assert.equal(requests.length, 0);
+  });
+});
+
+test('nothing is ever written to a real project', async () => {
+  const real = { base: 'https://firestore.googleapis.com/v1', prefix: tool.NEW_SHAPE.prefix, emulator: false, token: 'x' };
+  await withFetch(answer({}), async (requests) => {
+    await assert.rejects(tool.writeDocuments(real, [{ path: 'users/pt', fields: {} }]), /emulator-only/);
+    await assert.rejects(tool.main(['restore', '--real', ...NEW_SHAPE, '--file', 'x'], ENV), /emulator-only/);
+    assert.equal(requests.length, 0);
+  });
+});
+
+test('the destination is checked before a single read is spent', async () => {
+  const base = tmp();
+  const synced = ['OneDrive', 'OneDrive - Empresa', 'Dropbox', 'Google Drive', 'iCloudDrive'].map((name) => path.join(base, name, 'copias'));
+  synced.forEach((dir) => fs.mkdirSync(dir, { recursive: true }));
+  await withFetch(oneDocument(), async (requests) => {
+    for (const dir of synced) await assert.rejects(tool.main(realCopy(dir), ENV, yes), /sincronizada/, dir);
+    await assert.rejects(tool.main(realCopy(path.join(base, 'nao-existe')), ENV, yes), /não existe/);
+    await assert.rejects(tool.main(realCopy(__dirname), ENV, yes), /inside-repository|code folder/);
+    await assert.rejects(tool.main(realCopy('\\\\servidor\\partilha'), ENV, yes), /de rede/);
+    assert.equal(requests.length, 0);
+  });
+  assert.throws(() => tool.saveBackup({ documents: [] }, synced[0]), /sincronizada/);
+});
+
+test('a real copy needs a long passphrase and the word COPIAR', async () => {
+  await withFetch(oneDocument(), async (requests) => {
+    await assert.rejects(tool.main(realCopy(tmp()), { NS_ACCESS_TOKEN: 'x' }, async () => 'curta'), /12 caracteres/);
+    await assert.rejects(tool.main(realCopy(tmp()), ENV, async () => 'copiar'), /Cancelado/);
+    assert.equal(requests.length, 0);
+  });
+});
+
+test('an empty answer is not saved as a copy', async () => {
+  const dir = tmp();
+  await withFetch(answer([{ readTime: '2026-01-01T00:00:00Z' }]), async () => {
+    await assert.rejects(tool.main(realCopy(dir), ENV, yes), /sem documentos/);
+  });
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('the summary counts documents by collection and prints no content', async () => {
+  await seed();
+  const dir = tmp();
+  const env = { FIRESTORE_EMULATOR_HOST: `${host}:${port}`, NS_BACKUP_PASSPHRASE: 'frase-ficticia-longa' };
+  const copyLines = await printed(() => tool.main(['copy', '--project', projectId, '--database', DATABASE, '--out', dir], env));
+  const file = path.join(dir, fs.readdirSync(dir)[0]);
+  const checkLines = await printed(() => tool.main(['check', '--file', file], env));
+  for (const lines of [copyLines, checkLines]) {
+    assert.match(lines, /users\/clients 1/);
+    assert.match(lines, /users\/clients\/history 2/);
+    assert.match(lines, /users\/workout_plans 1/);
+    assert.doesNotMatch(lines, /Ficticia|0910000001|Treino A/);
+  }
+});
+
+test('an older copy that holds accounts is reported when checked', async () => {
+  await seed();
+  const backup = await tool.exportDocuments(target());
+  backup.accounts = [{ localId: 'um', email: 'ana@example.invalid' }];
+  const file = tool.saveBackup(backup, tmp(), { passphrase: 'frase-ficticia-longa' });
+  const lines = await printed(() => tool.main(['check', '--file', file], { NS_BACKUP_PASSPHRASE: 'frase-ficticia-longa' }));
+  assert.match(lines, /1 contas de autenticação/);
+  assert.doesNotMatch(lines, /example\.invalid/);
 });

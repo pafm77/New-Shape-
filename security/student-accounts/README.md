@@ -70,7 +70,8 @@ Se a segunda parte falhar, repetir `Eliminar`.
 
 ## Transição (cada passo de publicação precisa de autorização)
 
-1. Cópia de segurança e prova de restauro ([RECUPERACAO](../../docs/RECUPERACAO.md)).
+1. Cópia de segurança e prova de restauro ([cópia](../../docs/BACKUP_ASUS.md)). A
+   cópia das contas, ainda por aprovar, tem de existir antes de haver ativações.
 2. Confirmar na consola que as regras publicadas são iguais a `firestore.rules`.
 3. Criar a conta Cloudflare, a base D1 e o segredo `PHONE_PEPPER`; publicar o Worker (`worker/wrangler.example.toml`).
 4. Publicar `student-accounts.rules`. O acesso atual continua aberto.

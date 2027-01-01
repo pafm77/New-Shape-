@@ -22,7 +22,7 @@ Candidata testada (SHA): ________  Data: ______  Aparelho e versão: ___________
 ## 1. APK: atualização por cima (Android real)
 
 Como [compilar e assinar](VALIDACAO_DISPOSITIVOS.md#apk-compilar-e-assinar-com-a-chave-original).
-Antes: [cópia de segurança](GUIA_COPIA_E_CONSUMO.md).
+Antes: [cópia de segurança](BACKUP_ASUS.md).
 
 - [ ] Anotar versão, número de alunos, um plano de um aluno e a agenda da semana.
 - [ ] As duas linhas `SHA-256` de `apksigner` são iguais.

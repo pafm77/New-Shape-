@@ -25,7 +25,7 @@ isso é uma decisão tua.
 
 ## APK: compilar e assinar com a chave original
 
-Antes, fazer a [cópia de segurança](RECUPERACAO.md) e abrir a app atual com rede,
+Antes, fazer a [cópia de segurança](BACKUP_ASUS.md) e abrir a app atual com rede,
 para sincronizar.
 
 PowerShell, na pasta do código, com o teu `google-services.json` em `app/`:

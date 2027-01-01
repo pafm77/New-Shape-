@@ -3,6 +3,11 @@
 Só se aplica depois de o login por telemóvel estar publicado. Ensaiado com dados
 fictícios; **nunca correu numa conta Cloudflare nem num projeto Firebase reais**.
 
+**Falta uma peça antes de ligar o login:** a cópia de segurança já não leva contas
+(NS-BACKUP-001), e a reconstrução abaixo precisa delas. A cópia só das contas da
+New Shape está [proposta](BACKUP_ASUS.md#contas-de-utilizador-operação-à-parte-por-aprovar),
+por aprovar e por escrever.
+
 ## O que se pode perder, e o que não
 
 | Onde | Guarda | Se se perder |
@@ -34,8 +39,8 @@ wrangler d1 time-travel restore newshape-student-login --timestamp="2027-01-01T0
 
 Publicar precisa de autorização do Pedro, como da primeira vez.
 
-1. Fazer uma [cópia nova](GUIA_COPIA_E_CONSUMO.md). Uma cópia antiga deixa de
-   fora quem ativou a conta depois dela.
+1. Fazer uma cópia nova, **com as contas** (a operação à parte). Uma cópia antiga
+   deixa de fora quem ativou a conta depois dela.
 2. Gerar um segredo novo no gestor de palavras-passe (32 caracteres).
 3. Reconstruir, numa pasta fora do código:
 
@@ -74,7 +79,7 @@ desativadas e números inválidos.
 | **Conta do treinador** apagada | **crítico**: os dados do estúdio estão guardados sob o identificador dessa conta. Uma conta nova não os vê. Só a importação com o mesmo identificador resolve |
 
 Importar contas usa `firebase auth:import` com os parâmetros de hash guardados à
-parte ([cópia](RECUPERACAO.md#se-a-recuperação-for-das-contas)). **Nunca foi
+parte. **Nunca foi
 ensaiado num projeto real** e uma importação sobrepõe contas com o mesmo
 identificador: só com um plano aprovado. Não apagar contas na consola.
 

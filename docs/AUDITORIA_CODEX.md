@@ -195,12 +195,13 @@ regra das 30 000 escritas antes de construir um índice.
 
 ### Backup e recuperação
 
-[`RECUPERACAO.md`](RECUPERACAO.md) e [guia simples](GUIA_COPIA_E_CONSUMO.md). Ferramenta cifrada, só de leitura na origem; o
-restauro só aceita o emulador. Faz uma única consulta, recusa quando o dia
-passaria de 35 000 unidades, para sem repetir com a quota esgotada e não grava
-respostas incompletas. **Nunca correu contra um projeto real**. Os testes da
-ferramenta passam no emulador 1.23.0 em modo Enterprise, que não conta unidades
-nem cria índices. As contas do Firebase Auth não vão na cópia Firestore.
+[`BACKUP_ASUS.md`](BACKUP_ASUS.md) e [NS-BACKUP-001](NS-BACKUP-001.md). Entrega
+separada em `development/claude-backup`, sobre a `main`; os mesmos ficheiros estão
+aqui. Leitura real só da base New Shape, uma consulta, sem código de contas.
+**Nunca correu contra um projeto real.**
+
+**Auditar em especial:** `checkDestination`, a recusa de outra base ou projeto em
+`main`, e `exclusivo.test.cjs`.
 
 ## Testes em `48e59d0`
 

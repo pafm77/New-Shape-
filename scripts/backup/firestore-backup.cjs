@@ -1,10 +1,18 @@
 'use strict';
 // Free Firestore backup over the REST API, so integer, decimal and timestamp
 // types survive exactly. Export only reads. Restore works on the emulator only.
-// The backup holds personal data: keep it out of the repository.
+// A real copy reads the New Shape database and nothing else: other apps share the
+// project, and its sign-in accounts belong to all of them, so this tool has no
+// code for accounts at all.
+// The backup holds personal data: it stays encrypted on this computer.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+
+const PROJECT = 'gen-lang-client-0155852066';
+const DATABASE = 'ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c'; // same as app/ and web/
+const NEW_SHAPE = Object.freeze({ project: PROJECT, database: DATABASE, prefix: `projects/${PROJECT}/databases/${DATABASE}/documents` });
+const CODE = path.resolve(__dirname, '../..'); // a ZIP download has no .git
 
 // Firestore Enterprise counts reads in 4 KiB units of data scanned, and without
 // indexes every query scans the whole collection. So the copy is one single query.
@@ -30,23 +38,7 @@ function realTarget(project, database, token) {
   return { base: 'https://firestore.googleapis.com/v1', prefix: `projects/${project}/databases/${database}/documents`, emulator: false, token };
 }
 
-async function call(target, url, body) {
-  const response = await fetch(url, {
-    method: body ? 'POST' : 'GET',
-    headers: {
-      Authorization: `Bearer ${target.token}`,
-      'Content-Type': 'application/json',
-      // A personal gcloud token needs the project named for the Auth API.
-      ...(!target.emulator && target.project ? { 'x-goog-user-project': target.project } : {}),
-    },
-    body: body && JSON.stringify(body),
-    redirect: 'error',
-  });
-  // Response bodies can contain personal data, so only the status is reported.
-  if (!response.ok) throw failure(response.status);
-  return response.json();
-}
-
+// Response bodies can contain personal data, so only the status is reported.
 // No retries anywhere: a second attempt would spend the quota again.
 const failure = (status) => new Error(status === 429
   ? 'quota-exceeded 429: a quota do dia acabou. Nada foi guardado; não repitas hoje.'
@@ -58,18 +50,23 @@ const url = (target, suffix) => `${target.base}/${target.prefix}${suffix}`;
 // parent document no longer exists.
 const EVERYTHING = { from: [{ allDescendants: true }] };
 
-async function exportDocuments(target, { maxBytes = Infinity } = {}) {
-  const response = await fetch(url(target, ':runQuery'), {
+const post = async (target, suffix, body) => {
+  const response = await fetch(url(target, suffix), {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${target.token}`,
       'Content-Type': 'application/json',
       ...(!target.emulator && target.project ? { 'x-goog-user-project': target.project } : {}),
     },
-    body: JSON.stringify({ structuredQuery: EVERYTHING }),
+    body: JSON.stringify(body),
     redirect: 'error',
   });
   if (!response.ok) throw failure(response.status);
+  return response;
+};
+
+async function exportDocuments(target, { maxBytes = Infinity } = {}) {
+  const response = await post(target, ':runQuery', { structuredQuery: EVERYTHING });
   const chunks = [];
   let bytes = 0;
   for await (const chunk of response.body) {
@@ -93,36 +90,10 @@ async function exportDocuments(target, { maxBytes = Infinity } = {}) {
   return { prefix: target.prefix, documents };
 }
 
-// ---- Firebase Auth accounts (not part of Firestore) ----
-function emulatorAuth(hostPort, project) {
-  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(hostPort)) throw new Error('A local emulator address is required');
-  return { base: `http://${hostPort}/identitytoolkit.googleapis.com/v1/projects/${project}`, project, emulator: true, token: 'owner' };
-}
-const realAuth = (project, token) =>
-  ({ base: `https://identitytoolkit.googleapis.com/v1/projects/${project}`, project, emulator: false, token });
-
-async function exportAccounts(auth) {
-  const accounts = [];
-  let pageToken = '';
-  do {
-    const page = await call(auth, `${auth.base}/accounts:batchGet?maxResults=500${pageToken ? `&nextPageToken=${encodeURIComponent(pageToken)}` : ''}`);
-    accounts.push(...(page.users ?? []));
-    pageToken = page.users?.length ? page.nextPageToken : '';
-  } while (pageToken);
-  return accounts;
-}
-
-async function restoreAccounts(auth, accounts) {
-  if (!auth.emulator) throw new Error('restore is emulator-only');
-  for (let i = 0; i < accounts.length; i += 500) {
-    const result = await call(auth, `${auth.base}/accounts:batchCreate`, { users: accounts.slice(i, i + 500) });
-    if (result.error?.length) throw new Error(`restore-failed: ${result.error.length} accounts`);
-  }
-}
-
 async function writeDocuments(target, documents, precondition) {
+  if (!target.emulator) throw new Error('restore is emulator-only');
   for (let i = 0; i < documents.length; i += 200) {
-    await call(target, url(target, ':commit'), {
+    await post(target, ':commit', {
       writes: documents.slice(i, i + 200).map((d) => ({
         update: { name: `${target.prefix}/${d.path}`, fields: d.fields },
         ...(precondition ? { currentDocument: precondition } : {}),
@@ -193,6 +164,45 @@ function insideRepository(dir) {
   }
 }
 
+// Folders that a sync program would send elsewhere.
+const SYNCED = /^(onedrive($| ?-)|dropbox($| )|google ?drive($| ?-)|my drive$|o meu disco$|icloud ?drive)/i;
+
+// Checked before anything is read, so a bad folder never costs quota.
+function checkDestination(dir, { env = process.env } = {}) {
+  if (!dir) throw new Error('falta --out: a pasta onde guardar a cópia');
+  const network = () => new Error('Pasta de rede recusada: a cópia fica neste computador.');
+  if (/^(\\\\|\/\/)/.test(dir)) throw network();
+  let real;
+  try { real = fs.realpathSync(dir); } catch { throw new Error(`A pasta não existe: ${dir}`); }
+  if (/^(\\\\|\/\/)/.test(real)) throw network();
+  const inside = (parent) => {
+    const relative = path.relative(parent, real);
+    return !relative.startsWith('..') && !path.isAbsolute(relative);
+  };
+  if (real.split(/[\\/]/).some((part) => SYNCED.test(part)) || (env.OneDrive && inside(env.OneDrive))) {
+    throw new Error('Pasta sincronizada com a nuvem recusada: a cópia não pode sair deste computador.');
+  }
+  if (insideRepository(real)) throw new Error('refusing to save personal data inside-repository');
+  if (inside(CODE)) throw new Error('refusing to save personal data inside the code folder');
+  const probe = path.join(real, `.ensaio-${process.pid}-${Date.now()}`);
+  try { fs.writeFileSync(probe, '', { flag: 'wx' }); fs.unlinkSync(probe); } catch { throw new Error(`Não consigo escrever na pasta: ${dir}`); }
+  return real;
+}
+
+// Collection names and counts only, never ids or content.
+function summary(backup) {
+  const counts = new Map();
+  const studios = new Set();
+  for (const { path: name } of backup.documents) {
+    const parts = name.split('/');
+    const collection = parts.filter((_, i) => i % 2 === 0).join('/');
+    counts.set(collection, (counts.get(collection) ?? 0) + 1);
+    if (parts[0] === 'users') studios.add(parts[1]);
+  }
+  return [`Estúdios (contas de treinador referidas): ${studios.size}. Por coleção:`,
+    ...[...counts].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, count]) => `  ${name} ${count}`)].join('\n');
+}
+
 // AES-256-GCM with a key derived from the passphrase. Layout: magic, salt, iv, tag, data.
 const MAGIC = Buffer.from('NSBK1');
 const keyFrom = (passphrase, salt) => crypto.scryptSync(passphrase, salt, 32, { N: 2 ** 15, maxmem: 64 * 1024 * 1024 });
@@ -217,7 +227,7 @@ function decrypt(bytes, passphrase) {
 }
 
 function saveBackup(backup, dir, { passphrase, now = new Date() } = {}) {
-  if (insideRepository(dir)) throw new Error('refusing to save personal data inside-repository');
+  checkDestination(dir);
   const name = `newshape-${now.toISOString().replace(/[:.]/g, '-')}.json${passphrase ? '.enc' : ''}`;
   const file = path.join(dir, name);
   const content = JSON.stringify({
@@ -266,7 +276,11 @@ async function main(argv, env, ask = askHidden) {
   const passphrase = async () => env.NS_BACKUP_PASSPHRASE || ask('Frase de cifra (não aparece ao escrever): ');
   if (mode === 'check') {
     const backup = loadBackup(file, { passphrase: await passphrase() });
-    console.log(`Ficheiro íntegro: ${backup.documents.length} documentos, ${backup.accounts?.length ?? 0} contas, ${brokenLinks(backup).length} ligações já partidas`);
+    console.log(`Ficheiro íntegro: ${backup.documents.length} documentos, ${brokenLinks(backup).length} ligações já partidas.`);
+    console.log(summary(backup));
+    if (backup.accounts?.length) {
+      console.log(`ATENÇÃO: este ficheiro tem ${backup.accounts.length} contas de autenticação do projeto, que podem incluir as de outras aplicações. Foi feito com a ferramenta antiga.`);
+    }
     return;
   }
 
@@ -279,16 +293,16 @@ async function main(argv, env, ask = askHidden) {
   }
 
   let target;
-  let auth;
   if (flags.real) {
     if (mode !== 'copy') throw new Error('restore and verify are emulator-only');
+    if (project !== NEW_SHAPE.project || database !== NEW_SHAPE.database) {
+      throw new Error('Esta ferramenta só copia a base New Shape. Não li nada.');
+    }
     if (!env.NS_ACCESS_TOKEN) throw new Error('NS_ACCESS_TOKEN is required to read a real project');
     target = { ...realTarget(project, database, env.NS_ACCESS_TOKEN), project };
-    auth = realAuth(project, env.NS_ACCESS_TOKEN);
   } else {
-    if (!env.FIRESTORE_EMULATOR_HOST) throw new Error('set FIRESTORE_EMULATOR_HOST, or pass --real to read a real project');
+    if (!env.FIRESTORE_EMULATOR_HOST) throw new Error('set FIRESTORE_EMULATOR_HOST, or pass --real to read the New Shape database');
     target = emulatorTarget(env.FIRESTORE_EMULATOR_HOST, project, database);
-    auth = env.FIREBASE_AUTH_EMULATOR_HOST && emulatorAuth(env.FIREBASE_AUTH_EMULATOR_HOST, project);
   }
 
   if (mode === 'copy') {
@@ -299,42 +313,33 @@ async function main(argv, env, ask = askHidden) {
       // The answer is wordier than the stored data; ten times over means the size was wrong.
       maxBytes = Math.max(20, Number(flags['stored-mb']) * 10) * 1024 * 1024;
     }
+    checkDestination(out);
     const secret = await passphrase();
     if (flags.real) {
-      if (secret.length < 12) throw new Error('use a passphrase with at least 12 characters');
-      if (!flags.yes && (await ask('Escreve COPIAR para ler os dados reais: ')) !== 'COPIAR') throw new Error('cancelled');
+      if (secret.length < 12) throw new Error('A frase precisa de pelo menos 12 caracteres. Não li nada.');
+      if (!flags.yes && (await ask('Escreve COPIAR para ler os dados reais: ')) !== 'COPIAR') throw new Error('Cancelado. Não li nada.');
     }
     const backup = await exportDocuments(target, { maxBytes });
-    if (auth) backup.accounts = await exportAccounts(auth);
+    if (!backup.documents.length) throw new Error('A base respondeu sem documentos: não guardei nada. Confirma a base na consola.');
     const saved = saveBackup(backup, out, { passphrase: secret });
     const check = loadBackup(saved, { passphrase: secret });
-    const redacted = (check.accounts ?? []).filter((a) => a.passwordHash === Buffer.from('REDACTED').toString('base64')).length;
-    console.log(`Guardado e relido: ${check.documents.length} documentos, ${check.accounts?.length ?? 0} contas, ${brokenLinks(check).length} ligações partidas.`);
-    if (redacted) console.log(`ATENÇÃO: ${redacted} contas sem resumo da palavra-passe (falta permissão). Essas contas não seriam recuperáveis.`);
+    console.log(`Guardado e relido: ${check.documents.length} documentos, ${brokenLinks(check).length} ligações partidas.`);
+    console.log(summary(check));
     console.log(saved);
     return;
   }
 
   const backup = loadBackup(file, { passphrase: env.NS_BACKUP_PASSPHRASE || (file.endsWith('.enc') ? await passphrase() : undefined) });
-  if (mode === 'restore') {
-    await restoreDocuments(target, backup);
-    if (auth && backup.accounts) await restoreAccounts(auth, backup.accounts);
-  }
+  if (mode === 'restore') await restoreDocuments(target, backup);
   const current = await exportDocuments(target);
   const diff = compare(backup, current);
   const links = brokenLinks(current).length - brokenLinks(backup).length;
   console.log(`Expected ${backup.documents.length}, found ${current.documents.length}; missing ${diff.missing.length}, extra ${diff.extra.length}, different ${diff.different.length}, new broken links ${links}`);
-  if (auth && backup.accounts) {
-    const restored = new Set((await exportAccounts(auth)).map((a) => a.localId));
-    const lost = backup.accounts.filter((a) => !restored.has(a.localId)).length;
-    console.log(`Accounts expected ${backup.accounts.length}, missing ${lost}`);
-    if (lost) process.exitCode = 1;
-  }
   if (diff.missing.length || diff.extra.length || diff.different.length) process.exitCode = 1;
 }
 
 module.exports = {
-  checkBudget, estimateUnits, emulatorAuth, exportAccounts, restoreAccounts,
+  NEW_SHAPE, checkBudget, checkDestination, estimateUnits,
   emulatorTarget, exportDocuments, writeDocuments, restoreDocuments, compare, brokenLinks, saveBackup, loadBackup, main,
   insideRepository, askHidden,
 };

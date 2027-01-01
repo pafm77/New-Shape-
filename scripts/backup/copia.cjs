@@ -1,8 +1,9 @@
 'use strict';
-// Guided copy of the real data, run by the owner on their own computer:
+// Guided copy of the New Shape database, run by the owner on their own computer:
 //   gcloud auth login
-//   node scripts/backup/copia.cjs
-// It only reads. The work is done by firestore-backup.cjs; this gets the
+//   node scripts/backup/copia.cjs --apenas-newshape
+// It only reads that database: no sign-in accounts, nothing about the other apps
+// of the project. The work is done by firestore-backup.cjs; this gets the
 // temporary key, shows the cost first and asks for the passphrase twice.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -10,8 +11,7 @@ const path = require('node:path');
 const { execSync } = require('node:child_process');
 const tool = require('./firestore-backup.cjs');
 
-const PROJECT = 'gen-lang-client-0155852066';
-const DATABASE = 'ai-studio-android-newshape-d075cea5-72ee-42bf-9cf2-fa777e0d0a4c';
+const OPTION = '--apenas-newshape';
 const CODE = path.resolve(__dirname, '../..');
 
 const visibleAsk = (question) => new Promise((resolve) => {
@@ -21,14 +21,19 @@ const visibleAsk = (question) => new Promise((resolve) => {
 
 async function copy(deps = {}) {
   const {
-    home = os.homedir(), say = console.log, ask = visibleAsk, askHidden = tool.askHidden, now = () => new Date(),
+    argv = process.argv.slice(2), home = os.homedir(), say = console.log, ask = visibleAsk, askHidden = tool.askHidden, now = () => new Date(),
     exec = (command) => execSync(command, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
-    backup = (argv, env) => tool.main(argv, env, ask),
+    backup = (args, env) => tool.main(args, env, ask),
   } = deps;
 
+  if (argv.length !== 1 || argv[0] !== OPTION) {
+    throw new Error(`Indica o que copiar: node scripts/backup/copia.cjs ${OPTION}\n(só a base Firestore New Shape, sem contas de utilizador). Não fiz nada.`);
+  }
   const out = path.join(home, 'newshape-backup');
   const relative = path.relative(CODE, out);
   if (!relative.startsWith('..') && !path.isAbsolute(relative)) throw new Error('A cópia não pode ficar dentro da pasta do código.');
+  fs.mkdirSync(out, { recursive: true, mode: 0o700 });
+  tool.checkDestination(out);
 
   let token;
   try {
@@ -38,16 +43,9 @@ async function copy(deps = {}) {
   }
   if (!token) throw new Error('Chave vazia. Corre primeiro: gcloud auth login');
 
-  try {
-    const others = exec(`gcloud firestore databases list --project=${PROJECT} --format="value(name)"`)
-      .split('\n').map((line) => line.trim().split('/').pop()).filter((name) => name && name !== DATABASE);
-    if (others.length) say(`ATENÇÃO: o projeto tem outra(s) base(s), que esta cópia não inclui: ${others.join(', ')}. Avisa antes de confiar na cópia.`);
-  } catch {
-    say('Não consegui listar as bases de dados do projeto; sigo com a base da app.');
-  }
-
-  const target = ['--real', '--project', PROJECT, '--database', DATABASE];
+  const target = ['--real', '--project', tool.NEW_SHAPE.project, '--database', tool.NEW_SHAPE.database];
   const env = { NS_ACCESS_TOKEN: token };
+  say('Vou copiar só a base Firestore New Shape. Sem contas de utilizador; as outras bases do projeto não são lidas.');
   // The quota day ends at midnight in California, about 08:00 in Portugal.
   const californiaHour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/Los_Angeles' }).format(now()));
   if (californiaHour < 21) {
@@ -63,11 +61,10 @@ async function copy(deps = {}) {
   if (first.length < 12) throw new Error('A frase precisa de pelo menos 12 caracteres. Nada foi copiado.');
   if (await askHidden('Repete a frase: ') !== first) throw new Error('As duas frases não são iguais. Nada foi copiado.');
 
-  fs.mkdirSync(out, { recursive: true, mode: 0o700 });
   await backup(['copy', ...target, '--out', out, '--stored-mb', storedMb, '--used-today', usedToday], { ...env, NS_BACKUP_PASSPHRASE: first });
   say('');
-  say('Falta um passo à mão: guardar os «Parâmetros de hash da palavra-passe» da consola no gestor de palavras-passe.');
   say(`A cópia está em ${out}. Não a envies a ninguém nem a serviços de IA.`);
+  say('Para não deixar a sessão aberta neste computador: gcloud auth revoke');
 }
 
 module.exports = { copy };
