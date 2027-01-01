@@ -76,3 +76,11 @@ Testes: manter `node --test` (Web) e JUnit (Android), já usados pelo projeto. V
 - Ponto de continuação em `docs/NS-CLAUDE-007.md`. Proposta de índices em `development/claude-indices`; nenhum criado.
 - No Enterprise, cada documento encontrado por um índice paga pelo menos 1 unidade: um índice numa consulta que devolve muito fica mais caro. Não criar índices sem autorização nem publicar índices com `firebase deploy`.
 - Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.
+
+## Estado após NS-CLAUDE-008
+- Ponto de continuação em `docs/NS-CLAUDE-008.md`. Código da candidata em `7174aa6`; PR #5 em rascunho.
+- Sem índices, cada consulta paga a coleção inteira: não paginar nem pedir aluno a aluno para «poupar».
+- A lista de alunos não carrega planos nem avaliações; a ficha carrega-os. Não voltar a carregá-los ao abrir o separador.
+- `web/src/services/bundleCache.ts`: cópia de 10 minutos só para o treinador. Não a estender a pagamentos ou marcações sem autorização.
+- Medir com `security/student-accounts/e2e/trainer-consumption.mjs`.
+- Ferramentas usadas: Superpowers 7.1.0 (TDD e verificação) e Stop Slop. UI UX Pro Max não usado. Argent não instalado.

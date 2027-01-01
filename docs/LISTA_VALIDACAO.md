@@ -39,6 +39,10 @@ Antes: [cópia de segurança](GUIA_COPIA_E_CONSUMO.md).
 - [ ] Apagar um plano «da plataforma» num par de planos de teste: **os de outros
       alunos ficam**.
 - [ ] Mensagens WhatsApp continuam a abrir com o texto certo.
+- [ ] Alunos → abrir uma ficha: aparece «A carregar planos de treino…» e depois
+      os planos; o botão do relatório só responde nessa altura (Web e APK).
+- [ ] Fechar a app, registar uma carga como aluno de teste, reabrir: o registo
+      pode demorar até 10 minutos a aparecer; recarregar a página mostra-o já.
 
 Os pontos que escrevem dados usam a base **real**: fazer só com alunos de teste
 criados por ti, ou no ambiente de ensaio.

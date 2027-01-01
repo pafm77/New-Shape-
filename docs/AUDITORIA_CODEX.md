@@ -1,7 +1,7 @@
 # Dossiê para auditoria independente (Codex)
 
 31 de dezembro de 2026. Preparado pelo Claude na NS-CLAUDE-004 e atualizado na
-NS-CLAUDE-005, 006 e 007. Nada foi
+NS-CLAUDE-005, 006, 007 e 008. Nada foi
 publicado, integrado na `main` ou aplicado a dados reais.
 
 O repositório é público: a fragilidade de privacidade do acesso atual dos alunos
@@ -13,14 +13,14 @@ regras.
 | | A. Correção urgente de perda de planos | B. Candidata 2.0.1 com login individual |
 |---|---|---|
 | Onde | PR #5 (rascunho), `claude/wizardly-brown-r7jd5x` | `development/claude` |
-| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `48e59d08db801f46afdf26ac3356def5c077f714` |
+| SHA exato | `88c3a52151b4e74f2ef76dbae9a89da06ce0028a` | `7174aa6` (código da app, NS-CLAUDE-008) |
 | Base | `main` `3f5f76d` | `main` `3f5f76d`, com 2.0.1 (`bf59112`) e A |
 | Publicar exige | merge e APK | o mesmo, mais regras, Worker, convites e transição |
 | Depende da outra | **não** | contém A |
 
-Os commits de `development/claude` posteriores a `48e59d0` não tocam na app
-(`app/`, `web/`, regras): mudam documentação, o modelo de custos e um teste.
-Confirmar com `git diff --name-only 48e59d0 origin/development/claude`.
+Os commits de `development/claude` posteriores a `7174aa6` só mudam
+documentação. Confirmar com
+`git diff --name-only 7174aa6 origin/development/claude`.
 
 A proposta de índices (NS-CLAUDE-007) está em `development/claude-indices`,
 `6228987`, sobre `c531a56`. Não altera a app e não cria índices.
@@ -58,7 +58,8 @@ ao mesmo tempo; Android antigo a escrever sem `templatePlanId`.
 
 ### Alterações desde a produção
 
-Em `app/` e `web/src/`: 43 ficheiros, +4565 −730. `firestore.rules` é igual à da
+Em `app/` e `web/src/`, confirmar o total com
+`git diff --stat origin/main 7174aa6 -- app web/src`. `firestore.rules` é igual à da
 `main`.
 
 - 2.0.1 (outros agentes): conquistas, vários planos por aluno, janelas de PDF,
@@ -81,6 +82,19 @@ Em `app/` e `web/src/`: 43 ficheiros, +4565 −730. `firestore.rules` é igual �
 `onPlansAdded` no `NewShapeViewModel`; `exportDocuments` na ferramenta de cópia.
 O defeito da contagem de vagas **também está em produção**, e o PR #5 não o
 corrige.
+
+- NS-CLAUDE-008: a lista de alunos deixa de carregar planos e avaliações; cópia
+  no aparelho durante 10 minutos (só Web, só treinador); eliminação de um aluno
+  lê os exercícios por grupos de 30 planos. Medição e limites em
+  [NS-CLAUDE-008](NS-CLAUDE-008.md).
+
+**Auditar em especial (008):** `web/src/services/bundleCache.ts` (quando a cópia
+é aceite, contagem de documentos, resposta sem rede); o efeito de `deviceCopy`
+em `App.tsx`; gravações que usam dados já carregados (`deleteWorkoutPlan`,
+atribuir e duplicar planos): com a cópia, um exercício acrescentado noutro
+aparelho nos últimos 10 minutos pode ficar órfão ou fora da cópia do plano. O
+mesmo já acontecia num separador aberto há muito tempo, porque estes módulos só
+são lidos uma vez por sessão; `deleteClientAccount` com `in` (Web e Android).
 
 ### Arquitetura do login
 
@@ -175,6 +189,10 @@ ferramenta passam no emulador 1.23.0 em modo Enterprise, que não conta unidades
 nem cria índices. As contas do Firebase Auth não vão na cópia Firestore.
 
 ## Testes em `48e59d0`
+
+Os da `7174aa6` estão em [NS-CLAUDE-008](NS-CLAUDE-008.md#testes): Web 71/71,
+browser 11/11 (com 50 e com 100 alunos), 60/60 e 5/5, CI verde (Web, Android e
+Firestore). Com 200 alunos o emulador falha; ficou por validar.
 
 | Conjunto | Resultado local | No CI |
 |---|---|---|

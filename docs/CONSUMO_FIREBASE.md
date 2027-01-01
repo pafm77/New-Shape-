@@ -71,6 +71,11 @@ A correção das vagas faz uma consulta às marcações quando há aulas futuras
 desacordo. Sem índice em `bookings.sessionId`, essa consulta percorre todas as
 marcações, no máximo uma vez por abertura e por conjunto de aulas.
 
+Na NS-CLAUDE-008, na área do treinador: a lista de alunos deixou de ler planos
+e avaliações, a Web reaproveita durante 10 minutos o que já está no aparelho e a
+eliminação de um aluno deixou de reler os exercícios plano a plano. Medições em
+[NS-CLAUDE-008](NS-CLAUDE-008.md).
+
 **Nada disto está publicado.** A app em produção gasta o mesmo que antes.
 
 ## Login individual: impacto recalculado
