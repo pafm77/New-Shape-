@@ -681,3 +681,47 @@ fun planRecordsFromWrites(
     }
     return plans to items
 }
+
+/** Two exercises done without rest between them: the values written and shown. */
+fun linkedItems(
+    previous: WorkoutPlanItemRecord,
+    current: WorkoutPlanItemRecord,
+    newGroupKey: String
+): List<WorkoutPlanItemRecord> {
+    val key = previous.supersetGroup.trim()
+        .ifBlank { current.supersetGroup.trim() }
+        .ifBlank { newGroupKey }
+        .take(40)
+    val rest = if (current.restSeconds <= 0) 90 else current.restSeconds.coerceIn(0, 600)
+    return listOf(
+        previous.copy(supersetGroup = key, restSeconds = 0),
+        current.copy(supersetGroup = key, restSeconds = rest)
+    )
+}
+
+/** A block of grouped exercises taken apart, each with a rest again. */
+fun ungroupedItems(block: List<WorkoutPlanItemRecord>): List<WorkoutPlanItemRecord> {
+    val fallbackRest = block.lastOrNull()?.restSeconds?.takeIf { it > 0 } ?: 60
+    return block.map {
+        it.copy(supersetGroup = "", restSeconds = if (it.restSeconds == 0) fallbackRest else it.restSeconds.coerceIn(0, 600))
+    }
+}
+
+/** The "last load" to store when a load is recorded; null leaves the stored one. */
+fun lastLoadAfter(previous: String?, load: String): String? {
+    val before = previous?.trim()?.take(40).orEmpty()
+    return when {
+        before.isNotBlank() && before != load -> before
+        before.isBlank() && load.isNotBlank() -> load
+        else -> null
+    }
+}
+
+/** What recording a load wrote, for the screen. */
+data class LoadWrite(
+    val loadKg: String,
+    val lastLoadKg: String?,
+    val lastRepsDone: String?,
+    val loggedAtMillis: Long,
+    val log: WorkoutLoadLogRecord?
+)

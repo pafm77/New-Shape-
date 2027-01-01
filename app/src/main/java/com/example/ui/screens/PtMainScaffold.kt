@@ -420,53 +420,76 @@ fun PtMainScaffold(
                         .fillMaxHeight(),
                     contentAlignment = Alignment.TopCenter
                 ) {
-                    Box(modifier = Modifier.fillMaxSize().widthIn(max = 840.dp)) {
-                        when (selectedTab) {
-                            0 -> PtHomeTab(
-                                state = state,
-                                viewModel = viewModel,
-                                requestedSubTab = requestedHomeSubTab,
-                                onJumpToPtApprovals = {
-                                    if (state.isSuperAdmin) {
-                                        mgmtInitialSubTab = 3
-                                        selectedTab = 4
-                                    }
-                                },
-                                onJumpToFinance = {
-                                    if (state.isSuperAdmin) {
-                                        mgmtInitialSubTab = 0
-                                        selectedTab = 4
-                                    }
-                                },
-                                onJumpToFidelizacoes = {
-                                    mgmtInitialSubTab = if (state.isSuperAdmin) 2 else 1
-                                    selectedTab = 4
-                                },
-                                onJumpToAttendance = {
-                                    mgmtInitialSubTab = if (state.isSuperAdmin) 1 else 0
-                                    selectedTab = 4
-                                },
-                                onJumpToAssessment = { cid ->
-                                    openClientAssessment(cid)
+                    Column(modifier = Modifier.fillMaxSize().widthIn(max = 840.dp)) {
+                        // The tabs that read on demand: the trainer can ask for the data again.
+                        if (selectedTab != 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = { viewModel.refreshOpenData() },
+                                    modifier = Modifier.testTag("pt_refresh_data_btn")
+                                ) {
+                                    Icon(
+                                        Icons.Default.Refresh,
+                                        contentDescription = null,
+                                        tint = NewShapeGold,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Atualizar", style = MaterialTheme.typography.labelSmall, color = TextSecondaryDark)
                                 }
-                            )
-                            1 -> PtClientsTab(
-                                state = state,
-                                viewModel = viewModel,
-                                onJumpToWorkout = { selectedTab = 2 }
-                            )
-                            2 -> PtTrainingTab(state = state, viewModel = viewModel)
-                            3 -> PtAssessmentTab(
-                                state = state,
-                                viewModel = viewModel,
-                                initialClientId = assessmentClientId,
-                                jumpNonce = assessmentJumpNonce
-                            )
-                            4 -> PtManagementTab(
-                                state = state,
-                                viewModel = viewModel,
-                                initialSubTab = mgmtInitialSubTab
-                            )
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            when (selectedTab) {
+                                0 -> PtHomeTab(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    requestedSubTab = requestedHomeSubTab,
+                                    onJumpToPtApprovals = {
+                                        if (state.isSuperAdmin) {
+                                            mgmtInitialSubTab = 3
+                                            selectedTab = 4
+                                        }
+                                    },
+                                    onJumpToFinance = {
+                                        if (state.isSuperAdmin) {
+                                            mgmtInitialSubTab = 0
+                                            selectedTab = 4
+                                        }
+                                    },
+                                    onJumpToFidelizacoes = {
+                                        mgmtInitialSubTab = if (state.isSuperAdmin) 2 else 1
+                                        selectedTab = 4
+                                    },
+                                    onJumpToAttendance = {
+                                        mgmtInitialSubTab = if (state.isSuperAdmin) 1 else 0
+                                        selectedTab = 4
+                                    },
+                                    onJumpToAssessment = { cid ->
+                                        openClientAssessment(cid)
+                                    }
+                                )
+                                1 -> PtClientsTab(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onJumpToWorkout = { selectedTab = 2 }
+                                )
+                                2 -> PtTrainingTab(state = state, viewModel = viewModel)
+                                3 -> PtAssessmentTab(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    initialClientId = assessmentClientId,
+                                    jumpNonce = assessmentJumpNonce
+                                )
+                                4 -> PtManagementTab(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    initialSubTab = mgmtInitialSubTab
+                                )
+                            }
                         }
                     }
                 }

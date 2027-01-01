@@ -264,11 +264,9 @@ class NewShapeViewModel(
 
         // New plans go straight to the screen. A load already running is repeated once.
         repository.onPlansAdded = { plans, items ->
-            if (trainingGate.isLoaded && !trainingGate.isRunning) {
+            applyToTraining {
                 _workoutPlans.value = SecondaryBundlePatch.addPlans(_workoutPlans.value, plans)
                 _workoutPlanItems.value = SecondaryBundlePatch.addPlanItems(_workoutPlanItems.value, items)
-            } else {
-                ensureTrainingLoaded(force = true)
             }
         }
 
@@ -291,6 +289,24 @@ class NewShapeViewModel(
                 }
             }
         }
+    }
+
+    /** A write the server confirmed goes straight to the screen; a load already running is repeated once. */
+    private fun applyToTraining(patch: () -> Unit) {
+        if (trainingGate.isLoaded && !trainingGate.isRunning) patch() else ensureTrainingLoaded(force = true)
+    }
+
+    private fun applyToAssessments(patch: () -> Unit) {
+        if (assessmentsGate.isLoaded && !assessmentsGate.isRunning) patch() else ensureAssessmentsLoaded(force = true)
+    }
+
+    /** Reads again what is already open. Bookings, clients and settings are live. */
+    fun refreshOpenData() {
+        if (paymentsGate.hasStartedOrLoaded) ensurePaymentsLoaded(force = true)
+        if (trainingGate.hasStartedOrLoaded) ensureTrainingLoaded(force = true)
+        if (assessmentsGate.hasStartedOrLoaded) ensureAssessmentsLoaded(force = true)
+        if (announcementsGate.hasStartedOrLoaded) ensureAnnouncementsLoaded(force = true)
+        _statusBanner.value = "A atualizar os dados…"
     }
 
     fun toggleFullHistory() {
@@ -1648,8 +1664,8 @@ class NewShapeViewModel(
         if (name.isBlank()) return
         viewModelScope.launch {
             repository.addCustomExercise(name, muscleGroup, equipment, instructions)
-                .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                .onSuccess { created ->
+                    applyToTraining { _exercises.value = SecondaryBundlePatch.upsertExercise(_exercises.value, created) }
                     _statusBanner.value = "Exercício \"$name\" adicionado à biblioteca."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1718,9 +1734,8 @@ class NewShapeViewModel(
         activeUntilDate: String = ""
     ) {
         if (targetClientIds.isEmpty()) return
-        val items = currentData?.workoutPlanItems?.filter { it.planId == sourcePlan.id }.orEmpty()
         viewModelScope.launch {
-            repository.assignWorkoutPlanToClients(sourcePlan, items, targetClientIds, availableFromDate, activeUntilDate)
+            repository.assignWorkoutPlanToClients(sourcePlan, targetClientIds, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
@@ -1748,11 +1763,9 @@ class NewShapeViewModel(
     ) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
-        val items = currentData?.workoutPlanItems?.filter { it.planId == sourcePlan.id }.orEmpty()
         viewModelScope.launch {
             repository.duplicateWorkoutPlan(
                 sourcePlan = sourcePlan,
-                sourceItems = items,
                 targetClientId = targetClientId,
                 title = cleanTitle,
                 splitLabel = splitLabel,
@@ -1779,9 +1792,8 @@ class NewShapeViewModel(
         activeUntilDate: String = ""
     ) {
         if (sourcePlans.isEmpty() || targetClientId.isBlank()) return
-        val allItems = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
-            repository.assignWorkoutPlansToClient(sourcePlans, allItems, targetClientId, availableFromDate, activeUntilDate)
+            repository.assignWorkoutPlansToClient(sourcePlans, targetClientId, availableFromDate, activeUntilDate)
                 .onSuccess { count ->
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
@@ -1809,9 +1821,8 @@ class NewShapeViewModel(
         activeUntilDate: String = ""
     ) {
         if (sourcePlans.isEmpty() || targetClientIds.isEmpty()) return
-        val allItems = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
-            repository.assignWorkoutPlansToClients(sourcePlans, allItems, targetClientIds, availableFromDate, activeUntilDate)
+            repository.assignWorkoutPlansToClients(sourcePlans, targetClientIds, availableFromDate, activeUntilDate)
                 .onSuccess { (planCopies, clientCount) ->
                     val parts = buildList {
                         if (availableFromDate.isNotBlank() && availableFromDate > currentLocalIsoDate()) {
@@ -1866,9 +1877,8 @@ class NewShapeViewModel(
     }
 
     fun deleteWorkoutPlan(planId: String) {
-        val items = currentData?.workoutPlanItems.orEmpty()
         viewModelScope.launch {
-            repository.deleteWorkoutPlan(planId, items)
+            repository.deleteWorkoutPlan(planId)
                 .onSuccess {
                     if (trainingGate.isLoaded) {
                         val ids = setOf(planId)
@@ -1932,8 +1942,10 @@ class NewShapeViewModel(
                 orderIndex = nextOrder,
                 groupWithPreviousItem = prevItem
             )
-                .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                .onSuccess { (created, previous) ->
+                    applyToTraining {
+                        _workoutPlanItems.value = SecondaryBundlePatch.upsertPlanItem(_workoutPlanItems.value, created, previous)
+                    }
                     if (prevItem != null) {
                         _statusBanner.value = "Exercício agrupado sem descanso com \"${prevItem.exerciseName}\"!"
                     }
@@ -1945,8 +1957,10 @@ class NewShapeViewModel(
     fun linkExerciseWithPrevious(prevItem: WorkoutPlanItemRecord, currentItem: WorkoutPlanItemRecord) {
         viewModelScope.launch {
             repository.linkExerciseWithPrevious(prevItem, currentItem)
-                .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                .onSuccess { written ->
+                    applyToTraining {
+                        _workoutPlanItems.value = SecondaryBundlePatch.replacePlanItems(_workoutPlanItems.value, written)
+                    }
                     _statusBanner.value = "Exercícios agrupados (sem descanso entre eles)!"
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1957,8 +1971,10 @@ class NewShapeViewModel(
         if (blockItems.isEmpty()) return
         viewModelScope.launch {
             repository.ungroupSupersetBlock(blockItems)
-                .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                .onSuccess { written ->
+                    applyToTraining {
+                        _workoutPlanItems.value = SecondaryBundlePatch.replacePlanItems(_workoutPlanItems.value, written)
+                    }
                     _statusBanner.value = "Grupo de exercícios separado."
                 }
                 .onFailure { _statusBanner.value = it.localizedMessage }
@@ -1985,8 +2001,14 @@ class NewShapeViewModel(
                 exerciseName = item?.exerciseName.orEmpty(),
                 repsDone = repsDone
             )
-                .onSuccess {
-                    ensureTrainingLoaded(force = true)
+                .onSuccess { written ->
+                    applyToTraining {
+                        _workoutPlanItems.value = SecondaryBundlePatch.patchPlanItemLoad(
+                            _workoutPlanItems.value, itemId, written.loadKg, written.lastLoadKg,
+                            written.lastRepsDone, written.loggedAtMillis
+                        )
+                        written.log?.let { _workoutLoadLogs.value = SecondaryBundlePatch.appendLoadLog(_workoutLoadLogs.value, it) }
+                    }
                     val summary = buildList {
                         if (loadKg.isNotBlank()) add(loadKg)
                         if (!repsDone.isNullOrBlank()) add("${repsDone.trim()} reps")
@@ -2095,8 +2117,10 @@ class NewShapeViewModel(
                 visceralFat = visceralFat,
                 notes = notes
             )
-                .onSuccess {
-                    ensureAssessmentsLoaded(force = true)
+                .onSuccess { created ->
+                    applyToAssessments {
+                        _physicalAssessments.value = SecondaryBundlePatch.upsertAssessment(_physicalAssessments.value, created)
+                    }
                     if (notifyPt) {
                         val parts = mutableListOf(String.format(java.util.Locale.US, "%.1f kg", weightKg))
                         if (bodyFatPct > 0.0) parts += String.format(java.util.Locale.US, "%.1f%% MG", bodyFatPct)

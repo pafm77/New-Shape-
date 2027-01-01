@@ -2784,21 +2784,31 @@ class FirestoreStudioRepository(
     }
 
     // --- Exercises & Workout Plans ---
-    suspend fun addCustomExercise(name: String, muscleGroup: String, equipment: String, instructions: String): Result<Unit> = try {
+    suspend fun addCustomExercise(name: String, muscleGroup: String, equipment: String, instructions: String): Result<ExerciseRecord> = try {
         val uid = requireUserId()
-        userDoc(uid).collection("exercises").document().set(
+        val ref = userDoc(uid).collection("exercises").document()
+        val record = ExerciseRecord(
+            id = ref.id,
+            userId = uid,
+            name = name.trim().take(120),
+            muscleGroup = muscleGroup.take(40),
+            equipment = equipment.trim().take(60),
+            instructions = instructions.trim().take(600),
+            custom = true
+        )
+        ref.set(
             mapOf(
                 "userId" to uid,
-                "name" to name.trim().take(120),
-                "muscleGroup" to muscleGroup.take(40),
-                "equipment" to equipment.trim().take(60),
-                "instructions" to instructions.trim().take(600),
+                "name" to record.name,
+                "muscleGroup" to record.muscleGroup,
+                "equipment" to record.equipment,
+                "instructions" to record.instructions,
                 "custom" to true,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
-        Result.success(Unit)
+        Result.success(record)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -2921,9 +2931,30 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
+    /**
+     * The plans to copy and their exercises as they are now. The screen may be
+     * showing an older read: another device, or a student logging a load, changes them.
+     */
+    private suspend fun currentPlanSource(
+        uid: String,
+        plans: List<WorkoutPlanRecord>
+    ): Pair<List<WorkoutPlanRecord>, List<WorkoutPlanItemRecord>> {
+        val current = plans.map { plan ->
+            val snap = userDoc(uid).collection("workout_plans").document(plan.id).get().await()
+            snap.toObject(WorkoutPlanRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: error("Este plano já não existe. Atualiza e tenta de novo.")
+        }
+        return current to currentPlanItems(uid, current.map { it.id })
+    }
+
+    private suspend fun currentPlanItems(uid: String, planIds: List<String>): List<WorkoutPlanItemRecord> =
+        planIds.chunked(30).flatMap { chunk ->
+            userDoc(uid).collection("workout_plan_items").whereIn("planId", chunk).get().await()
+                .toObjects(WorkoutPlanItemRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }
+
     suspend fun assignWorkoutPlanToClients(
-        sourcePlan: WorkoutPlanRecord,
-        sourceItems: List<WorkoutPlanItemRecord>,
+        plan: WorkoutPlanRecord,
         targetClientIds: List<String>,
         availableFromDate: String = "",
         activeUntilDate: String = ""
@@ -2931,9 +2962,11 @@ class FirestoreStudioRepository(
         val uid = requireUserId()
         val uniqueIds = targetClientIds
             .map { it.trim() }
-            .filter { it.isNotEmpty() && it != sourcePlan.clientId }
+            .filter { it.isNotEmpty() && it != plan.clientId }
             .distinct()
         require(uniqueIds.isNotEmpty()) { "Seleciona pelo menos um aluno." }
+        val (sources, sourceItems) = currentPlanSource(uid, listOf(plan))
+        val sourcePlan = sources.single()
         val sortedItems = sourceItems.sortedBy { it.orderIndex }
         val cleanDate = normalizeAvailableFromDate(availableFromDate)
         val cleanUntil = normalizeAvailableFromDate(activeUntilDate)
@@ -2985,7 +3018,6 @@ class FirestoreStudioRepository(
 
     suspend fun duplicateWorkoutPlan(
         sourcePlan: WorkoutPlanRecord,
-        sourceItems: List<WorkoutPlanItemRecord>,
         targetClientId: String,
         title: String,
         splitLabel: String,
@@ -2999,7 +3031,7 @@ class FirestoreStudioRepository(
         val cleanClientId = targetClientId.trim()
         val cleanDate = if (cleanClientId.isNotEmpty()) normalizeAvailableFromDate(availableFromDate) else ""
         val cleanUntil = if (cleanClientId.isNotEmpty()) normalizeAvailableFromDate(activeUntilDate) else ""
-        val sortedItems = sourceItems.filter { it.planId == sourcePlan.id }.sortedBy { it.orderIndex }
+        val sortedItems = currentPlanSource(uid, listOf(sourcePlan)).second.sortedBy { it.orderIndex }
         val now = System.currentTimeMillis()
         val writes = mutableListOf<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>()
         val newPlanRef = userDoc(uid).collection("workout_plans").document()
@@ -3045,7 +3077,6 @@ class FirestoreStudioRepository(
 
     suspend fun assignWorkoutPlansToClient(
         sourcePlans: List<WorkoutPlanRecord>,
-        allPlanItems: List<WorkoutPlanItemRecord>,
         targetClientId: String,
         availableFromDate: String = "",
         activeUntilDate: String = ""
@@ -3059,17 +3090,15 @@ class FirestoreStudioRepository(
             .distinctBy { it.id }
         require(uniquePlans.isNotEmpty()) { "Seleciona pelo menos um plano de treino." }
 
-        val selectedIds = uniquePlans.map { it.id }.toSet()
-        val itemsByPlan = allPlanItems
-            .filter { it.planId in selectedIds }
-            .groupBy { it.planId }
+        val (freshPlans, freshItems) = currentPlanSource(uid, uniquePlans)
+        val itemsByPlan = freshItems.groupBy { it.planId }
 
         val cleanDate = normalizeAvailableFromDate(availableFromDate)
         val cleanUntil = normalizeAvailableFromDate(activeUntilDate)
         val now = System.currentTimeMillis()
         val writes = mutableListOf<Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>()
 
-        uniquePlans.forEachIndexed { planIdx, sourcePlan ->
+        freshPlans.forEachIndexed { planIdx, sourcePlan ->
             val newPlanRef = userDoc(uid).collection("workout_plans").document()
             val lineageId = sourcePlan.sourcePlanId.trim().ifBlank { sourcePlan.id }.take(128)
             writes += newPlanRef to mapOf(
@@ -3117,7 +3146,6 @@ class FirestoreStudioRepository(
 
     suspend fun assignWorkoutPlansToClients(
         sourcePlans: List<WorkoutPlanRecord>,
-        allPlanItems: List<WorkoutPlanItemRecord>,
         targetClientIds: List<String>,
         availableFromDate: String = "",
         activeUntilDate: String = ""
@@ -3129,10 +3157,8 @@ class FirestoreStudioRepository(
         val uniquePlans = sourcePlans.filter { it.id.isNotBlank() }.distinctBy { it.id }
         require(uniquePlans.isNotEmpty()) { "Seleciona pelo menos um plano de treino." }
 
-        val selectedIds = uniquePlans.map { it.id }.toSet()
-        val itemsByPlan = allPlanItems
-            .filter { it.planId in selectedIds }
-            .groupBy { it.planId }
+        val (freshPlans, freshItems) = currentPlanSource(uid, uniquePlans)
+        val itemsByPlan = freshItems.groupBy { it.planId }
 
         val cleanDate = normalizeAvailableFromDate(availableFromDate)
         val cleanUntil = normalizeAvailableFromDate(activeUntilDate)
@@ -3142,7 +3168,7 @@ class FirestoreStudioRepository(
         var planCopies = 0
 
         uniqueTargets.forEach { targetClientId ->
-            uniquePlans.forEach { sourcePlan ->
+            freshPlans.forEach { sourcePlan ->
                 if (sourcePlan.clientId.trim() == targetClientId) return@forEach
                 val newPlanRef = userDoc(uid).collection("workout_plans").document()
                 val lineageId = sourcePlan.sourcePlanId.trim().ifBlank { sourcePlan.id }.take(128)
@@ -3219,10 +3245,11 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
-    suspend fun deleteWorkoutPlan(planId: String, planItems: List<WorkoutPlanItemRecord>): Result<Unit> = try {
+    suspend fun deleteWorkoutPlan(planId: String): Result<Unit> = try {
         val uid = requireUserId()
         val refs = mutableListOf<com.google.firebase.firestore.DocumentReference>()
-        planItems.filter { it.planId == planId }.forEach { item ->
+        // Read now, so that exercises added on another device are not left behind.
+        currentPlanItems(uid, listOf(planId)).forEach { item ->
             refs += userDoc(uid).collection("workout_plan_items").document(item.id)
         }
         refs += userDoc(uid).collection("workout_plans").document(planId)
@@ -3299,7 +3326,7 @@ class FirestoreStudioRepository(
         notes: String,
         orderIndex: Int,
         groupWithPreviousItem: WorkoutPlanItemRecord? = null
-    ): Result<Unit> = try {
+    ): Result<Pair<WorkoutPlanItemRecord, WorkoutPlanItemRecord?>> = try {
         val uid = requireUserId()
         val col = userDoc(uid).collection("workout_plan_items")
         val groupKey = if (groupWithPreviousItem != null) {
@@ -3318,27 +3345,27 @@ class FirestoreStudioRepository(
                 )
             )
         }
-        batch.set(
-            col.document(),
-            mapOf(
-                "userId" to uid,
-                "planId" to planId,
-                "exerciseId" to exercise.id,
-                "exerciseName" to exercise.name.take(120),
-                "muscleGroup" to exercise.muscleGroup.take(40),
-                "sets" to sets.coerceIn(1, 30),
-                "reps" to reps.trim().ifBlank { "10-12" }.take(40),
-                "loadKg" to loadKg.trim().take(40),
-                "restSeconds" to restSeconds.coerceIn(0, 600),
-                "notes" to notes.trim().take(300),
-                "orderIndex" to orderIndex.coerceIn(0, 200),
-                "supersetGroup" to groupKey,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
+        val newRef = col.document()
+        val payload = mapOf<String, Any>(
+            "userId" to uid,
+            "planId" to planId,
+            "exerciseId" to exercise.id,
+            "exerciseName" to exercise.name.take(120),
+            "muscleGroup" to exercise.muscleGroup.take(40),
+            "sets" to sets.coerceIn(1, 30),
+            "reps" to reps.trim().ifBlank { "10-12" }.take(40),
+            "loadKg" to loadKg.trim().take(40),
+            "restSeconds" to restSeconds.coerceIn(0, 600),
+            "notes" to notes.trim().take(300),
+            "orderIndex" to orderIndex.coerceIn(0, 200),
+            "supersetGroup" to groupKey,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
             )
-        )
+        batch.set(newRef, payload)
         batch.commit().await()
-        Result.success(Unit)
+        val created = planRecordsFromWrites(listOf(newRef.id to payload)).second.single()
+        Result.success(created to groupWithPreviousItem?.copy(supersetGroup = groupKey, restSeconds = 0))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -3349,33 +3376,23 @@ class FirestoreStudioRepository(
     suspend fun linkExerciseWithPrevious(
         prevItem: WorkoutPlanItemRecord,
         currentItem: WorkoutPlanItemRecord
-    ): Result<Unit> = try {
+    ): Result<List<WorkoutPlanItemRecord>> = try {
         val uid = requireUserId()
         val col = userDoc(uid).collection("workout_plan_items")
-        val groupKey = prevItem.supersetGroup.trim()
-            .ifBlank { currentItem.supersetGroup.trim() }
-            .ifBlank { "sg_${System.currentTimeMillis()}" }
-            .take(40)
+        val linked = linkedItems(prevItem, currentItem, "sg_${System.currentTimeMillis()}")
         val batch = db.batch()
-        batch.update(
-            col.document(prevItem.id),
-            mapOf(
-                "supersetGroup" to groupKey,
-                "restSeconds" to 0,
-                "updatedAt" to FieldValue.serverTimestamp()
+        linked.forEach { item ->
+            batch.update(
+                col.document(item.id),
+                mapOf(
+                    "supersetGroup" to item.supersetGroup,
+                    "restSeconds" to item.restSeconds,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
             )
-        )
-        val finalRest = if (currentItem.restSeconds <= 0) 90 else currentItem.restSeconds.coerceIn(0, 600)
-        batch.update(
-            col.document(currentItem.id),
-            mapOf(
-                "supersetGroup" to groupKey,
-                "restSeconds" to finalRest,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-        )
+        }
         batch.commit().await()
-        Result.success(Unit)
+        Result.success(linked)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -3383,24 +3400,23 @@ class FirestoreStudioRepository(
         Result.failure(e)
     }
 
-    suspend fun ungroupSupersetBlock(blockItems: List<WorkoutPlanItemRecord>): Result<Unit> = try {
+    suspend fun ungroupSupersetBlock(blockItems: List<WorkoutPlanItemRecord>): Result<List<WorkoutPlanItemRecord>> = try {
         val uid = requireUserId()
         val col = userDoc(uid).collection("workout_plan_items")
         val batch = db.batch()
-        val fallbackRest = blockItems.lastOrNull()?.restSeconds?.takeIf { it > 0 } ?: 60
-        blockItems.forEach { item ->
-            val restoredRest = if (item.restSeconds == 0) fallbackRest else item.restSeconds.coerceIn(0, 600)
+        val separated = ungroupedItems(blockItems)
+        separated.forEach { item ->
             batch.update(
                 col.document(item.id),
                 mapOf(
                     "supersetGroup" to "",
-                    "restSeconds" to restoredRest,
+                    "restSeconds" to item.restSeconds,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
         }
         batch.commit().await()
-        Result.success(Unit)
+        Result.success(separated)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -3423,10 +3439,9 @@ class FirestoreStudioRepository(
         exerciseId: String = "",
         exerciseName: String = "",
         repsDone: String? = null
-    ): Result<Unit> = try {
+    ): Result<LoadWrite> = try {
         val uid = requireUserId()
         val cleanLoad = loadKg.trim().take(40)
-        val cleanPrev = previousLoadKg?.trim()?.take(40).orEmpty()
         val cleanReps = repsDone?.trim()?.take(40)
         val now = System.currentTimeMillis()
         val payload = mutableMapOf<String, Any>(
@@ -3434,15 +3449,15 @@ class FirestoreStudioRepository(
             "lastLoggedAtMillis" to now,
             "updatedAt" to FieldValue.serverTimestamp()
         )
-        if (cleanPrev.isNotBlank() && cleanPrev != cleanLoad) {
-            payload["lastLoadKg"] = cleanPrev
-        } else if (cleanPrev.isBlank() && cleanLoad.isNotBlank()) {
-            payload["lastLoadKg"] = cleanLoad
+        val lastLoad = lastLoadAfter(previousLoadKg, cleanLoad)
+        if (lastLoad != null) {
+            payload["lastLoadKg"] = lastLoad
         }
         if (cleanReps != null) {
             payload["lastRepsDone"] = cleanReps
         }
         userDoc(uid).collection("workout_plan_items").document(itemId).update(payload).await()
+        var log: WorkoutLoadLogRecord? = null
         if (clientId.isNotBlank() && exerciseName.isNotBlank() && (cleanLoad.isNotBlank() || !cleanReps.isNullOrBlank())) {
             val logPayload = mutableMapOf<String, Any>(
                 "userId" to uid,
@@ -3460,9 +3475,23 @@ class FirestoreStudioRepository(
             if (!cleanReps.isNullOrBlank()) {
                 logPayload["repsDone"] = cleanReps
             }
-            userDoc(uid).collection("workout_load_logs").document().set(logPayload).await()
+            val logRef = userDoc(uid).collection("workout_load_logs").document()
+            logRef.set(logPayload).await()
+            log = WorkoutLoadLogRecord(
+                id = logRef.id,
+                userId = uid,
+                clientId = clientId.take(128),
+                planId = planId.take(128),
+                planItemId = itemId.take(128),
+                exerciseId = exerciseId.take(128),
+                exerciseName = exerciseName.trim().take(120),
+                loadKg = cleanLoad,
+                repsDone = cleanReps.orEmpty(),
+                numericKg = parseLoadKgNumber(cleanLoad),
+                loggedAtMillis = now
+            )
         }
-        Result.success(Unit)
+        Result.success(LoadWrite(cleanLoad, lastLoad, cleanReps, now, log))
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -3587,7 +3616,7 @@ class FirestoreStudioRepository(
         muscleMassKg: Double,
         visceralFat: Double,
         notes: String
-    ): Result<Unit> = try {
+    ): Result<PhysicalAssessmentRecord> = try {
         val uid = requireUserId()
         val safeWeight = weightKg.coerceIn(20.0, 500.0)
         val safeAge = ageYears.coerceIn(5, 120)
@@ -3599,11 +3628,28 @@ class FirestoreStudioRepository(
         val bmi = PhysicalCalculations.calculateBmi(safeWeight, safeHeight).coerceIn(1.0, 150.0)
         val bmr = PhysicalCalculations.calculateBmrMifflinStJeor(safeWeight, safeHeight, safeAge, safeSex).coerceIn(0.0, 10000.0)
 
-        userDoc(uid).collection("physical_assessments").document().set(
+        val ref = userDoc(uid).collection("physical_assessments").document()
+        val record = PhysicalAssessmentRecord(
+            id = ref.id,
+            userId = uid,
+            clientId = clientId,
+            dateMillis = dateMillis.coerceAtLeast(0L),
+            weightKg = safeWeight,
+            ageYears = safeAge,
+            heightCm = safeHeight,
+            sex = safeSex,
+            bodyFatPct = safeFat,
+            muscleMassKg = safeMuscle,
+            visceralFat = safeVisceral,
+            bmi = bmi,
+            bmrKcal = bmr,
+            notes = notes.trim().take(500)
+        )
+        ref.set(
             mapOf(
                 "userId" to uid,
                 "clientId" to clientId,
-                "dateMillis" to dateMillis.coerceAtLeast(0L),
+                "dateMillis" to record.dateMillis,
                 "weightKg" to safeWeight,
                 "ageYears" to safeAge,
                 "heightCm" to safeHeight,
@@ -3613,12 +3659,12 @@ class FirestoreStudioRepository(
                 "visceralFat" to safeVisceral,
                 "bmi" to bmi,
                 "bmrKcal" to bmr,
-                "notes" to notes.trim().take(500),
+                "notes" to record.notes,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
-        Result.success(Unit)
+        Result.success(record)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
