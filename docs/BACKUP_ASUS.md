@@ -14,10 +14,27 @@ Firestore da New Shape e grava um ficheiro cifrado no ASUS.
 
 ## Antes do dia
 
-1. Abre o **cmd** (menu Iniciar → escreve `cmd`) e escreve `node -v`. O ASUS tinha
-   `v26.15.1`, a versão em que isto foi testado.
-2. Instala o [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)
-   (gratuito). Fecha o cmd e abre outro.
+**Não é preciso instalar nem atualizar nada no ASUS.** Estas versões já lá estão
+e foram as ensaiadas:
+
+| Para | Precisa de |
+|---|---|
+| Fazer a cópia | Node.js 26.15.1 e Google Cloud CLI 596.0.2 |
+| Correr os testes ou o restauro de prova (opcionais) | Também Firebase CLI 16.0.1 e Java 25 (no ASUS: 25.0.5.1) |
+
+O Firebase CLI 16.0.1 recusa arrancar com Java anterior ao 25.
+
+1. Usa o **cmd** (menu Iniciar → escreve `cmd`), não o PowerShell: foi no cmd que
+   os comandos deste guia foram ensaiados.
+2. Confirma as versões:
+
+```
+node -v
+gcloud --version
+firebase --version
+java -version
+```
+
 3. Arranja um gestor de palavras-passe para a frase de cifra.
 
 ## No dia, entre as 05:00 e as 07:00
@@ -36,8 +53,19 @@ página, sem dados de alunos.
 
 **2. O código:** descarrega o
 [ZIP desta branch](https://github.com/pafm77/New-Shape-/archive/refs/heads/development/claude-backup.zip),
-extrai-o e apaga cópias antigas deste código. Abre a pasta extraída, escreve
-`cmd` na barra de endereço e carrega em Enter.
+extrai-o para uma pasta nova e apaga cópias antigas deste código. Abre a pasta
+que tem dentro `scripts` e `firebase.json` (o Windows costuma criar duas com o
+mesmo nome, uma dentro da outra), escreve `cmd` na barra de endereço e carrega em
+Enter. Todos os comandos deste guia se escrevem nessa janela.
+
+**Testes (opcionais, sem dados reais):**
+
+```
+firebase emulators:exec --project demo-new-shape --only firestore "node --test --test-concurrency=1 scripts/backup/firestore-backup.test.cjs scripts/backup/copia.test.cjs scripts/backup/exclusivo.test.cjs"
+```
+
+No fim: `pass 33`, `fail 0`. Correm num emulador local; na primeira vez o Firebase
+CLI descarrega-o.
 
 **3. Entra com a conta dona do projeto** (abre o navegador):
 
@@ -120,12 +148,12 @@ medição no ASUS tinha cerca de 1,15 GB livres.
 
 ### Provar que o ficheiro se restaura (opcional, autorização à parte)
 
-Corre no teu computador, num emulador que se apaga ao fechar. Precisa de
-[Java 21](https://adoptium.net) e de `npm install -g firebase-tools`, e ocupa
-bastante mais memória do que a cópia.
+Corre no teu computador, num emulador que se apaga ao fechar. Usa o Firebase CLI
+e o Java 25 que já tens, e ocupa bastante mais memória do que a cópia. Troca só
+`NOME-DO-FICHEIRO`; as barras antes das aspas são precisas.
 
 ```
-firebase emulators:exec --project demo-new-shape --only firestore "node scripts/backup/firestore-backup.cjs restore --project demo-new-shape --database ensaio --file CAMINHO-DO-FICHEIRO.json.enc"
+firebase emulators:exec --project demo-new-shape --only firestore "node scripts/backup/firestore-backup.cjs restore --project demo-new-shape --database ensaio --file \"%USERPROFILE%\newshape-backup\NOME-DO-FICHEIRO.json.enc\""
 ```
 
 Resultado esperado: `missing 0, extra 0, different 0, new broken links 0`.
@@ -170,10 +198,12 @@ Testado só com dados fictícios:
 - Restauro numa base vazia e comparação de todos os documentos e campos,
   percorrendo as bases sem usar a consulta da ferramenta. Mesmas relações.
 - Duas outras bases fictícias no mesmo projeto: sem um pedido, sem uma alteração.
-- Windows (executor do GitHub) com Node 26.15.1, incluindo a cópia guiada num
-  terminal Windows, sem a frase aparecer no ecrã.
+- Windows (executor do GitHub) com Node 26.15.1, Firebase CLI 16.0.1, Java 25 e
+  Google Cloud CLI 596.0.2: os comandos deste guia escritos no cmd, a partir do
+  ZIP, sem a frase aparecer no ecrã. A cópia de ensaio usa um substituto do
+  `gcloud`; com o verdadeiro e sem conta, a ferramenta para sem ler nem gravar.
 
 **Não testado:** o teu projeto real (a consulta única no Firestore Enterprise, as
-permissões da tua conta, o tempo e o tamanho verdadeiros), o ASUS, o `gcloud`
-verdadeiro no Windows e onde a consola mostra o tamanho em MB. Se algum falhar, a
-ferramenta para sem guardar; envia-me só a linha do erro.
+permissões da tua conta, o tempo e o tamanho verdadeiros), o `gcloud` com a tua
+conta e onde a consola mostra o tamanho em MB. Se algum falhar, a ferramenta para
+sem guardar; envia-me só a linha do erro.

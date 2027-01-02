@@ -105,7 +105,7 @@ test('a home folder synced to the cloud is refused before anything else', async 
 
 test('a destination inside the code folder is refused', async (t) => {
   const { calls, deps } = setup(t);
-  await assert.rejects(copy({ ...deps, home: __dirname }), /code folder|pasta do código|inside-repository/);
+  await assert.rejects(copy({ ...deps, home: __dirname }), /dentro da pasta do código/);
   assert.deepEqual(calls, []);
   fs.rmSync(path.join(__dirname, 'newshape-backup'), { recursive: true, force: true });
 });

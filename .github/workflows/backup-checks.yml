@@ -23,7 +23,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -31,28 +31,46 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      # The Node version installed on the computer that will make the copy.
+      # The versions installed on the computer that will make the copy: Node 26.15.1,
+      # Firebase CLI 16.0.1 (needs Java 25) and Google Cloud CLI 596.0.2.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '26.15.1'
       - name: Install ephemeral emulator tooling
-        run: npm install --prefix "$RUNNER_TEMP/ns-tools" --no-audit --no-fund --save-exact firebase-tools@14.27.0
-      - name: Copy, restore and compare (isolated demo-new-shape)
         run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          # PATH is split on ":", so Windows paths must be converted first.
-          if command -v cygpath >/dev/null; then export PATH="$(cygpath -u "$JAVA_HOME")/bin:$PATH"; else export PATH="$JAVA_HOME/bin:$PATH"; fi
-          firebase() { node "$RUNNER_TEMP/ns-tools/node_modules/firebase-tools/lib/bin/firebase.js" "$@"; }
-          printf '%s' '{"emulators":{"firestore":{"host":"127.0.0.1","port":8085},"ui":{"enabled":false}}}' > ns-ci-emulator.json
-          firebase emulators:exec --config ns-ci-emulator.json --project demo-new-shape --only firestore \
-            "node --test --test-concurrency=1 scripts/backup/firestore-backup.test.cjs scripts/backup/copia.test.cjs scripts/backup/exclusivo.test.cjs"
-      - name: Rehearse the guided copy in a real Windows console
+          npm install --prefix "$RUNNER_TEMP/ns-tools" --no-audit --no-fund --save-exact firebase-tools@16.0.1
+          echo "$RUNNER_TEMP/ns-tools/node_modules/.bin" >> "$GITHUB_PATH"
+          java_home="${JAVA_HOME_25_X64:?this runner has no Java 25}"
+          echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
+          # GITHUB_PATH takes native paths, on Windows too.
+          if command -v cygpath >/dev/null; then echo "$java_home\\bin" >> "$GITHUB_PATH"; else echo "$java_home/bin" >> "$GITHUB_PATH"; fi
+          # The same download the guide gives: no .git inside.
+          zips="$RUNNER_TEMP/Pedro Ensaio"
+          mkdir -p "$zips/Downloads" "$zips/OneDrive - Pessoal/Ambiente de Trabalho"
+          curl -sSfL "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.zip" -o "$zips/code.zip"
+          unzip -q "$zips/code.zip" -d "$zips/Downloads"
+          unzip -q "$zips/code.zip" -d "$zips/OneDrive - Pessoal/Ambiente de Trabalho"
+      - name: Copy, restore and compare (Git checkout, ZIP, ZIP inside a synced folder)
+        run: |
+          zips="$RUNNER_TEMP/Pedro Ensaio"
+          name="${GITHUB_REPOSITORY#*/}-$GITHUB_SHA"
+          for dir in "$GITHUB_WORKSPACE" "$zips/Downloads/$name" "$zips/OneDrive - Pessoal/Ambiente de Trabalho/$name"; do
+            cd "$dir"
+            echo "== $dir (.git: $([ -e .git ] && echo yes || echo no))"
+            firebase emulators:exec --project demo-new-shape --only firestore \
+              "node --test --test-concurrency=1 scripts/backup/firestore-backup.test.cjs scripts/backup/copia.test.cjs scripts/backup/exclusivo.test.cjs"
+          done
+      - name: Type the guide's commands in a real Windows console
         if: runner.os == 'Windows'
         run: |
-          export JAVA_HOME="$JAVA_HOME_21_X64"
-          # PATH is split on ":", so Windows paths must be converted first.
-          if command -v cygpath >/dev/null; then export PATH="$(cygpath -u "$JAVA_HOME")/bin:$PATH"; else export PATH="$JAVA_HOME/bin:$PATH"; fi
-          firebase() { node "$RUNNER_TEMP/ns-tools/node_modules/firebase-tools/lib/bin/firebase.js" "$@"; }
           python -m pip install --quiet pywinpty==3.1.2
-          firebase emulators:exec --config ns-ci-emulator.json --project demo-new-shape --only firestore \
+          curl -sSfL https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-596.0.2-windows-x86_64.zip -o "$RUNNER_TEMP/gcloud.zip"
+          unzip -q "$RUNNER_TEMP/gcloud.zip" -d "$RUNNER_TEMP/gcloud"
+          export PATH="$(cygpath -u "$RUNNER_TEMP")/gcloud/google-cloud-sdk/bin:$PATH"
+          # A Windows profile with a space in its name.
+          mkdir -p "$RUNNER_TEMP/Pedro Ensaio/perfil"
+          export USERPROFILE="$(cygpath -w "$RUNNER_TEMP/Pedro Ensaio/perfil")"
+          cd "$RUNNER_TEMP/Pedro Ensaio/Downloads/${GITHUB_REPOSITORY#*/}-$GITHUB_SHA"
+          firebase emulators:exec --project demo-new-shape --only firestore \
             "node scripts/backup/windows-check/seed.cjs && python scripts/backup/windows-check/terminal.py"
+          python scripts/backup/windows-check/guide.py

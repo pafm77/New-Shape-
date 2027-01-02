@@ -44,6 +44,21 @@ async function seed() {
 }
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'ns-backup-'));
 
+// Where this code sits (a Git clone, a ZIP download, a synced Desktop) must not
+// change what is tested, so the guards get folders built for each case.
+/** The tool in a folder of its own. `git` adds the metadata a clone or a worktree has. */
+function copyOfTheTool(git) {
+  const root = tmp();
+  const folder = path.join(root, 'scripts', 'backup');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.copyFileSync(path.join(__dirname, 'firestore-backup.cjs'), path.join(folder, 'firestore-backup.cjs'));
+  if (git === 'directory') fs.mkdirSync(path.join(root, '.git'));
+  if (git === 'file') fs.writeFileSync(path.join(root, '.git'), 'gitdir: noutro-sitio\n');
+  const other = path.join(root, 'copias');
+  fs.mkdirSync(other);
+  return { root, folder, other, tool: require(path.join(folder, 'firestore-backup.cjs')) };
+}
+
 test('export keeps every document, subcollections and exact value types', async () => {
   await seed();
   const backup = await tool.exportDocuments(target());
@@ -175,12 +190,32 @@ test('the copy command writes an encrypted file that reads back whole', async ()
   assert.equal(tool.loadBackup(path.join(dir, name), { passphrase: env.NS_BACKUP_PASSPHRASE }).documents.length, Object.keys(DOCS).length + 1);
 });
 
-test('real projects cannot be restored and backups cannot be saved inside a repository', async () => {
+test('real projects cannot be restored, nor read without a key', async () => {
   const real = { base: 'https://firestore.googleapis.com/v1', prefix: 'projects/x/databases/y', emulator: false, token: 'x' };
   await assert.rejects(tool.restoreDocuments(real, { documents: [] }), /emulator-only/);
-  assert.throws(() => tool.saveBackup({ documents: [] }, __dirname), /inside-repository/);
   await assert.rejects(tool.main(['copy', '--real', ...NEW_SHAPE, '--out', tmp()], {}), /NS_ACCESS_TOKEN/);
   assert.throws(() => tool.emulatorTarget('firestore.googleapis.com:443', projectId, DATABASE), /local emulator/);
+});
+
+test('a folder inside a Git repository is refused, whether .git is a folder or a file', () => {
+  for (const kind of ['directory', 'file']) {
+    const { other } = copyOfTheTool(kind);
+    assert.throws(() => tool.saveBackup({ documents: [] }, other), /inside-repository/, kind);
+    assert.deepEqual(fs.readdirSync(other), []);
+  }
+});
+
+test('the code folder is refused with and without Git metadata', () => {
+  // A ZIP download has no .git: the place of the code is then the only clue.
+  const zip = copyOfTheTool();
+  for (const dir of [zip.root, zip.folder, zip.other]) {
+    assert.throws(() => zip.tool.saveBackup({ documents: [] }, dir), /inside the code folder/, dir);
+  }
+  assert.deepEqual(fs.readdirSync(zip.other), []);
+  const clone = copyOfTheTool('directory');
+  assert.throws(() => clone.tool.saveBackup({ documents: [] }, clone.folder), /inside-repository/);
+  // The folder these tests really run from is refused too, whatever the reason.
+  assert.throws(() => tool.saveBackup({ documents: [] }, __dirname), /inside-repository|inside the code folder|sincronizada/);
 });
 
 // --- NS-BACKUP-001: only the New Shape database, never the accounts ---
@@ -241,7 +276,9 @@ test('the destination is checked before a single read is spent', async () => {
   await withFetch(oneDocument(), async (requests) => {
     for (const dir of synced) await assert.rejects(tool.main(realCopy(dir), ENV, yes), /sincronizada/, dir);
     await assert.rejects(tool.main(realCopy(path.join(base, 'nao-existe')), ENV, yes), /não existe/);
-    await assert.rejects(tool.main(realCopy(__dirname), ENV, yes), /inside-repository|code folder/);
+    await assert.rejects(tool.main(realCopy(copyOfTheTool('directory').other), ENV, yes), /inside-repository/);
+    const zip = copyOfTheTool();
+    await assert.rejects(zip.tool.main(realCopy(zip.other), ENV, yes), /inside the code folder/);
     await assert.rejects(tool.main(realCopy('\\\\servidor\\partilha'), ENV, yes), /de rede/);
     assert.equal(requests.length, 0);
   });
