@@ -48,8 +48,8 @@ jobs:
           zips="$RUNNER_TEMP/Pedro Ensaio"
           mkdir -p "$zips/Downloads" "$zips/OneDrive - Pessoal/Ambiente de Trabalho"
           curl -sSfL "https://github.com/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.zip" -o "$zips/code.zip"
-          unzip -q "$zips/code.zip" -d "$zips/Downloads"
-          unzip -q "$zips/code.zip" -d "$zips/OneDrive - Pessoal/Ambiente de Trabalho"
+          python -m zipfile -e "$zips/code.zip" "$zips/Downloads"
+          python -m zipfile -e "$zips/code.zip" "$zips/OneDrive - Pessoal/Ambiente de Trabalho"
       - name: Copy, restore and compare (Git checkout, ZIP, ZIP inside a synced folder)
         run: |
           zips="$RUNNER_TEMP/Pedro Ensaio"
@@ -65,7 +65,7 @@ jobs:
         run: |
           python -m pip install --quiet pywinpty==3.1.2
           curl -sSfL https://storage.googleapis.com/cloud-sdk-release/google-cloud-cli-596.0.2-windows-x86_64.zip -o "$RUNNER_TEMP/gcloud.zip"
-          unzip -q "$RUNNER_TEMP/gcloud.zip" -d "$RUNNER_TEMP/gcloud"
+          python -m zipfile -e "$RUNNER_TEMP/gcloud.zip" "$RUNNER_TEMP/gcloud"
           export PATH="$(cygpath -u "$RUNNER_TEMP")/gcloud/google-cloud-sdk/bin:$PATH"
           # A Windows profile with a space in its name.
           mkdir -p "$RUNNER_TEMP/Pedro Ensaio/perfil"
