@@ -95,7 +95,7 @@ fill = lambda line: line.replace('NOME-DO-FICHEIRO.json.enc', name)
 typed = [('Frase de cifra', secret)]
 screen, code = run(fill(command('firestore-backup.cjs check')), r'users/workout_plans', typed)
 expect(code == 0 and 'Ficheiro íntegro: 3 documentos' in screen and secret not in screen, 'check failed')
-screen, code = run(fill(command('emulators:exec', 'restore')), r'Script exited \w+ \(code \d+\)', typed)
+screen, code = run(fill(command('emulators:exec', 'firestore-backup.cjs restore')), r'Script exited \w+ \(code \d+\)', typed)
 expect(code == 0 and 'Expected 3, found 3; missing 0, extra 0, different 0, new broken links 0' in screen, 'restore proof failed')
 expect(secret not in screen, 'the passphrase was shown on screen')
 print('ok: the commands in the guide work in cmd, from a ZIP, with the passphrase hidden')
